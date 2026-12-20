@@ -25,6 +25,9 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"SESSION_DRIVER":       "memory",
 			"SMS_SENDER":           "log",
 			"WORKFLOW_STORE":       "memory",
+			// The test client's default host is example.com; the tenancy
+			// middleware must let it through as a platform host.
+			"TENANCY_PLATFORM_HOSTS": "api.localhost,localhost,127.0.0.1,caddy,api,example.com",
 		}),
 		laraveltest.RefreshDatabase,
 	}, with...)

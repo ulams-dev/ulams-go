@@ -16,6 +16,7 @@ import (
 	"app/models"
 	"app/routes"
 	"app/services"
+	"app/tenancy"
 )
 
 func Options() laravel.Options {
@@ -28,7 +29,13 @@ func Options() laravel.Options {
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Web.Append(auth.Session[models.User]{})
+			// The PHP app trusts its proxy (App\Http\Middleware\TrustProxies),
+			// so X-Forwarded-Host decides the tenant host behind the load
+			// balancer.
+			m.Proxies = []string{"*"}
 		},
+
+		Packages: []laravel.Package{tenancy.New()},
 
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,
