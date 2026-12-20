@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Runs one prompt as a fresh session on the local qwen serve daemon, so it shows in the Web Shell.
+"""Drives sessions on the local qwen serve daemon, so they show in the Web Shell.
 
-Usage: qwen_daemon.py <name> <approval mode> <timeout seconds> <log file>  (prompt on stdin)
-Exit codes: 0 finished, 124 timed out (prompt cancelled), 3 daemon unreachable (caller falls back).
+Usage:
+  qwen_daemon.py start <name> <approval mode>   prompt on stdin; prints the session id, does not wait
+  qwen_daemon.py state <session id>             prints active, idle, error, gone or unreachable
+  qwen_daemon.py cancel <session id>
+  qwen_daemon.py log <session id> <file>        writes the transcript as text
+Exit code 3 means the daemon is unreachable.
 The bearer token comes from QWEN_SERVER_TOKEN or ~/.config/qwen-serve.env and is never printed.
 """
 import json, os, sys, time, urllib.request, urllib.error
@@ -69,45 +73,48 @@ def write_log(sid, path):
     os.replace(tmp, path)
 
 
-def main():
-    name, mode, limit, log = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
-    prompt = sys.stdin.read()
-    try:
-        s = call("POST", "/session", {"cwd": CWD, "sessionScope": "thread"})
-    except Exception as e:
-        print("daemon unreachable: %s" % e, file=sys.stderr)
-        return 3
+def start(name, mode, prompt):
+    s = call("POST", "/session", {"cwd": CWD, "sessionScope": "thread"})
     sid = s["sessionId"]
-    with open(log + ".session", "w") as f:
-        f.write(sid + "\n")
     try:
         call("PATCH", "/session/%s/metadata" % sid, {"displayName": "port: " + name})
     except Exception:
         pass
     call("POST", "/session/%s/approval-mode" % sid, {"mode": mode})
     call("POST", "/session/%s/prompt" % sid, {"prompt": [{"type": "text", "text": prompt}]}, timeout=120)
-    start, errors = time.time(), 0
-    while True:
-        time.sleep(15)
-        try:
-            st = call("GET", "/session/%s/status" % sid)
-            errors = 0
-        except Exception:
-            errors += 1
-            if errors > 20:  # daemon gone for 5 minutes
-                return 3
-            continue
-        write_log(sid, log)
-        if not st.get("hasActivePrompt") and not st.get("pendingPromptCount"):
-            write_log(sid, log)
-            return 1 if st.get("hasTurnError") else 0
-        if time.time() - start > limit:
-            try:
-                call("POST", "/session/%s/cancel" % sid, {})
-            except Exception:
-                pass
-            write_log(sid, log)
-            return 124
+    return sid
+
+
+def state(sid):
+    try:
+        st = call("GET", "/session/%s/status" % sid)
+    except urllib.error.HTTPError as e:
+        return "gone" if e.code in (400, 404) else "unreachable"
+    except Exception:
+        return "unreachable"
+    if st.get("hasActivePrompt") or st.get("pendingPromptCount"):
+        return "active"
+    return "error" if st.get("hasTurnError") else "idle"
+
+
+def main():
+    cmd, args = sys.argv[1], sys.argv[2:]
+    try:
+        if cmd == "start":
+            print(start(args[0], args[1], sys.stdin.read()))
+        elif cmd == "state":
+            print(state(args[0]))
+        elif cmd == "cancel":
+            call("POST", "/session/%s/cancel" % args[0], {})
+        elif cmd == "log":
+            write_log(args[0], args[1])
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    except (urllib.error.URLError, OSError, KeyError) as e:
+        print("daemon unreachable: %s" % e, file=sys.stderr)
+        return 3
+    return 0
 
 
 if __name__ == "__main__":

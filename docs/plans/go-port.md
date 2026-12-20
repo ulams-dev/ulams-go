@@ -366,15 +366,25 @@ packages, existing tests stay green, H5P and SCORM behaviour unchanged. A Go por
 
 ## 13. Running unattended: never stops, Qwen supervises and intervenes
 
-The scripts and unit files named here are written in Wave 0; they do not exist yet.
-
 ### 13.1 Three layers, because a model cannot rescue itself while it hangs
 
 | Layer | What it is | What it guarantees |
 |---|---|---|
-| 1. Service | `ulams-port.service`, a systemd unit in WSL with `Restart=always` that runs `port/run.sh` inside `tmux` | The loop comes back after a crash, an out-of-memory kill or a WSL restart |
-| 2. Watchdog | `ulams-port-watchdog.timer`, every 5 minutes, plain shell | A hung `qwen` process is killed. This is not a model, so it works when the model is stuck |
-| 3. Supervisor | The main Qwen agent in a `supervisor` role, called by the loop when a task stalls | Diagnosis and repair: it decides what to do with the stuck task |
+| 1. Service | `ulams-port.service`, a systemd unit in WSL with `Restart=always` that runs `port/start.sh` (tmux) | The watchdog comes back after a crash, an out-of-memory kill or a WSL restart |
+| 2. Orchestrator | One Qwen session on the local `qwen serve` daemon, "port: orchestrator N", with `port/prompts/orchestrator.md`. It hands each work item to the `port-worker` subagent (`.qwen/agents/port-worker.md`, fresh context) and drives `port/task.sh next / prepare / finish / decide` | Work is chosen, delegated, checked and committed; visible live in the Web Shell |
+| 3. Watchdog | `port/run.sh`, plain shell, checks the orchestrator every minute | A new orchestrator starts when the last one stopped, errored or made no `task.sh` call for 100 minutes. This is not a model, so it works when the model is stuck |
+
+Gates stay scripts: `task.sh finish` runs the task's gate and commits only when it exits 0, so
+the model never declares its own success. After 12 work items `task.sh next` answers
+`HANDOFF`; the orchestrator stops and the watchdog starts a fresh one, which keeps its context
+small. When the gate fails three times, `finish` answers `SUPERVISE` with a dossier, the
+orchestrator runs the worker in the supervisor role (`port/prompts/supervisor.md`), and
+`task.sh decide` applies its retry, split or park decision. If the daemon is down, the
+watchdog runs the same orchestrator prompt headless with `qwen -p`.
+
+This is the layout that worked for the doom2-clone port (orchestrator session plus
+milestone-worker subagent), with one change taken from its report: a model that is stuck
+loops instead of stopping, so a script, not the model, restarts it.
 
 "Never stops" means the queue never blocks. A task that cannot be fixed is parked and the
 loop continues with the next task that does not depend on it. The run ends only when the

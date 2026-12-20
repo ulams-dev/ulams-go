@@ -9,6 +9,6 @@ Rules for every task
 - Go forbids import cycles. A ported package may import only the shared packages (`compat`, `tenancy`, `passport`, `permissions`, `contracts`) and what `port/CONTRACTS.md` allows. To call another ported package, use or add an interface in `api-go/contracts`.
 - Every package has tests. Port the PHPUnit feature tests that belong to your task. Every new endpoint gets a test that data of tenant A is invisible to tenant B (once `app/tenancy` exists).
 - Keep your context small: read only the files the task names, in the line ranges it names. Use search before reading large files.
-- Do not run `git commit`, `git push`, `git reset`, `git checkout` or `git stash`; the loop commits for you. Do not use `sudo`. Do not install system packages. Docker is allowed only through `port/compose.yml`.
+- Do not run `git commit`, `git push`, `git reset`, `git checkout` or `git stash`, and do not run `port/task.sh`; the orchestrator runs the gate again and commits for you. Do not use `sudo`. Do not install system packages. Docker is allowed only through `port/compose.yml`.
 - Write code, comments and documents in English. No mention of AI tools anywhere.
 - Before you stop, run the gate command at the end of this prompt and fix what it reports. If something outside your task is broken and blocks you, write what and why to `port/packages/<package>/blocked.md` (or `port/blocked.md`) and stop.
