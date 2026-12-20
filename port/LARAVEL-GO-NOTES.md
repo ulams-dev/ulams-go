@@ -530,7 +530,27 @@ hosts it reports no tenant. Do not query `tenancy.Tenant` from a request context
 "my" tenant — the middleware already resolved it, and the `tenants` table belongs to the
 platform. Never open a connection yourself (`db.Open`, `db.Connection`) for tenant data.
 
-**Jobs and commands.** A job's context carries the application but no tenant. Carry the
+**Jobs and commands.** The `Identify` middleware and `tenancy.Run` store the tenant's id
+in the context as a hidden value (`tenancy.TenantIDKey`), and the queue carries the
+hidden values of the dispatching context into every job it stores: a job dispatched from
+a tenant request or from inside `tenancy.Run` carries the tenant to the worker. A job
+becomes tenant-aware by adding the `tenancy.Bind` middleware, which reads that id, loads
+the tenant from the platform database, and runs the handler on the tenant's database:
+
+```go
+func (j SyncCourse) Middleware() []queue.Middleware {
+	return []queue.Middleware{tenancy.Bind}
+}
+
+func (j SyncCourse) Handle(ctx context.Context) error {
+	// queries with this ctx run on the tenant the job was dispatched from
+	return nil
+}
+```
+
+A job dispatched without a tenant carries no id and runs on the platform connection; a
+synchronous dispatch from a tenant request is already bound and `Bind` leaves it alone.
+Jobs that need the tenant explicitly — platform jobs that visit one tenant — carry the
 tenant id in the job and bind it with `tenancy.Run`:
 
 ```go
@@ -555,8 +575,24 @@ func (j SyncCourse) Handle(ctx context.Context) error {
 For work that belongs to every tenant, `tenancy.Each(ctx, fn)` runs `fn` once per active
 tenant, in turn, and continues after an error in one tenant, returning the errors joined
 and labelled with the tenant. The context must carry the platform connection (a command's
-context does). Task 000050 adds queue middleware that binds the tenant automatically for
-jobs dispatched from a request.
+context does). `tenancy.Schedule(fn)` wraps a per-tenant function for the scheduler: the
+returned `func(ctx context.Context) error` runs `fn` once per active tenant, so
+`s.Call("demo-reset", tenancy.Schedule(resetDemo)).DailyAt("03:00")` visits every tenant.
+
+**Cache and storage.** `tenancy.Cache(ctx)` returns the application's cache with every
+key prefixed by the tenant's id (behind the application's `CACHE_PREFIX`), so tenants
+that share one cache store never read each other's keys; a platform context gets the
+default cache. `tenancy.Disk(ctx)` returns the tenant's file disk: an S3 disk for the
+tenant's bucket when the platform has S3 configured (with the tenant's storage key pair
+when the tenant row holds one), a local directory beneath `storage/app/tenants/<slug>`
+otherwise; a platform context gets the default disk.
+
+```go
+err := tenancy.Cache(ctx).Put(ctx, "settings", settings, time.Hour)
+
+disk, err := tenancy.Disk(ctx)
+err = disk.Put(ctx, "avatars/1.png", png)
+```
 
 **Isolation tests.** `tenancytest.TwoTenants(t, client)` provisions two tenants against
 the test PostgreSQL: databases with names unique to the test, the application's

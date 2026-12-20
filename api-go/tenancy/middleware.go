@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"go.laravel.com/log"
 	"go.laravel.com/web"
 )
 
@@ -78,8 +79,12 @@ func (m Identify) Handle(r *web.Request, next web.Next) *web.Response {
 
 	// The tenant is resolved on the platform connection; bind the tenant's own
 	// database to the request from here on, so handlers never choose a
-	// connection themselves.
+	// connection themselves. The tenant's id also travels as a hidden context
+	// value, which the queue carries into every job dispatched from the
+	// request, and the slug joins the request's log lines.
 	ctx := context.WithValue(r.Context(), contextKey{}, tenant)
+	ctx = withTenantID(ctx, tenant)
+	ctx = log.With(ctx, "tenant", tenant.Slug)
 	ctx, err = m.pkg.pools.Connection(ctx, tenant)
 	if err != nil {
 		return web.Fail(err)

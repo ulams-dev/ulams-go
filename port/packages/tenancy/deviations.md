@@ -146,6 +146,65 @@ resolver); later tenancy tasks append to this file.
   `Each` are the in-process equivalents. Task 000050 adds the queue middleware
   that carries the tenant id through job dispatch.
 
+## 12. Tenant-aware jobs are opt-in middleware, not per-tenant processes
+
+- **PHP** — background work fans out through processes: `WorkOnceCommand` and
+  `ScheduleLoopCommand` run one tenant per process with `TENANT_SLUG` set, so every
+  job that runs in a tenant process is automatically bound to that tenant's database.
+- **Go** — one process serves all tenants. A job becomes tenant-aware by adding
+  `tenancy.Bind` to its `Middleware()` method. The `Identify` middleware and
+  `tenancy.Run` store the tenant id in the context as a hidden value
+  (`tenancy.TenantIDKey`); the queue's payload carries the hidden values of the
+  dispatching context into the job, and `Bind` reads them, loads the tenant from the
+  platform database, and runs the handler on the tenant's database. A job dispatched
+  without a tenant runs on the platform connection.
+- **Why** — the Go framework's job middleware is per job type (a `Middleware()` method);
+  there is no global job middleware, and a job's context is rebuilt by the worker, so
+  the tenant cannot travel as a plain context value. Hidden context values are the
+  framework's native way to carry dispatch-time context into a job.
+
+## 13. The tenant cache is the platform cache store with a key prefix
+
+- **PHP** — each tenant's env file sets `CACHE_PREFIX=<redis_prefix>cache`
+  (`TenantNaming::envValues`), so the tenant's cache keys are prefixed within the
+  shared store; the prefix comes from the tenant's `redis_prefix` column.
+- **Go** — `tenancy.Cache(ctx)` returns the application's cache store with every key
+  prefixed `tenant:<id>:` behind the application's own `CACHE_PREFIX`. The tenant's
+  `redis_prefix` column is not used for cache isolation.
+- **Why** — the Go port has one process and one cache configuration; prefixing keys
+  with the tenant id gives the same isolation as the PHP prefix. A platform context
+  gets the unprefixed default cache.
+
+## 14. The tenant disk is built on demand, with a local fallback
+
+- **PHP** — the tenant's env file sets `FILESYSTEM_DRIVER=s3`, `AWS_BUCKET=<bucket>`,
+  `AWS_URL=<the bucket's public URL>`, and optionally the tenant's own
+  `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` from its `storage_key`/`storage_secret`
+  columns; without a key pair the platform keys apply (`TenantNaming::envValues`).
+- **Go** — `tenancy.Disk(ctx)` builds an on-demand S3 disk: the platform's `s3` disk
+  configuration with the tenant's bucket, and the tenant's key pair when the tenant row
+  holds one. The endpoint, region, path style and public URL stay the platform's; there
+  is no per-tenant `bucket_public_url` pattern yet. When the platform has no S3 disk or
+  the tenant names no bucket, the tenant gets a local directory beneath
+  `storage/app/tenants/<slug>`.
+- **Why** — the Go port has no per-tenant env files, so the disk is built from the
+  tenant row and the platform configuration at call time. The local fallback is what
+  the tests use, because the test environment configures no S3 bucket.
+
+## 15. The scheduler fans out in-process; one queue connection for now
+
+- **PHP** — `ScheduleLoopCommand` runs the scheduler of one domain per process and
+  claims each minute with a cache lock so replicas do not tick twice; jobs route over
+  several connections (`queue.long_job.connection`, the builder and long-job
+  connections of ADR 0083).
+- **Go** — `tenancy.Schedule(fn)` runs `fn` once per active tenant in the single
+  process through `tenancy.Each`; there is no per-minute lock yet, because one
+  scheduler process serves all tenants. Jobs go over the framework's default
+  `database` connection, whose `jobs` table lives in the platform database.
+- **Why** — one long-lived process needs no per-domain fan-out. The builder and
+  long-job connections belong to the provisioning task, which ports the jobs that
+  need them.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -169,10 +228,11 @@ These were checked and match the PHP package:
 
 Task 000030 ported the tenant registry, host resolution and the `Identify`
 middleware; task 000040 added the per-tenant connection pools, the middleware's
-connection binding, `tenancy.Run`/`tenancy.Each` and the `tenancytest` helper.
-The rest of the PHP package is out of scope so far: the tenant-aware queue,
-scheduler, cache and storage helpers (task 000050), provisioning
-(`TenantProvisioner`, `PostgresDatabaseProvisioner`, `S3BucketProvisioner`,
-storage identities), the console commands, the platform API (`/api/platform/*`),
-templates, derivations, operations, upgrade steps, metrics and the H5P config
-exporter.
+connection binding, `tenancy.Run`/`tenancy.Each` and the `tenancytest` helper;
+task 000050 added the tenant-aware queue middleware (`tenancy.Bind` and the
+hidden tenant id the queue carries), the `tenancy.Schedule` scheduler helper,
+`tenancy.Cache` and `tenancy.Disk`. The rest of the PHP package is out of scope
+so far: provisioning (`TenantProvisioner`, `PostgresDatabaseProvisioner`,
+`S3BucketProvisioner`, storage identities), the console commands, the platform
+API (`/api/platform/*`), templates, derivations, operations, upgrade steps,
+metrics and the H5P config exporter.

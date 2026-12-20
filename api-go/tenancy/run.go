@@ -15,6 +15,10 @@ import (
 // service can be found.
 func Run(ctx context.Context, tenant Tenant, fn func(ctx context.Context) error) error {
 	ctx = context.WithValue(ctx, contextKey{}, tenant)
+	// The tenant's id travels as a hidden context value, so a job dispatched
+	// from inside Run carries the tenant to the worker, which binds it with
+	// the Bind middleware.
+	ctx = withTenantID(ctx, tenant)
 
 	bound, err := PoolsFrom(ctx).Connection(ctx, tenant)
 	if err != nil {
