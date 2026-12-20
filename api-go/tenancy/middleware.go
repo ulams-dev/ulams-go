@@ -43,12 +43,13 @@ func normalizeHost(host string) string {
 // under; From reads it back.
 type contextKey struct{}
 
-// Identify resolves the tenant a request's host belongs to and stores it in
-// the request's context, where tenancy.From reads it. A host that is neither a
-// platform host nor an active tenant's host gets the same 404 JSON the PHP
-// RejectUnknownHost middleware answers: {"success": false, "message":
-// "Unknown host."}. The liveness probe (/up) touches no tenant data, so any
-// host may ask.
+// Identify resolves the tenant a request's host belongs to, stores it in the
+// request's context where tenancy.From reads it, and binds the tenant's
+// database connection so every query the request makes runs on the tenant
+// database. A host that is neither a platform host nor an active tenant's host
+// gets the same 404 JSON the PHP RejectUnknownHost middleware answers:
+// {"success": false, "message": "Unknown host."}. The liveness probe (/up)
+// touches no tenant data, so any host may ask.
 type Identify struct {
 	pkg *Package
 }
@@ -75,7 +76,14 @@ func (m Identify) Handle(r *web.Request, next web.Next) *web.Response {
 		return unknownHost()
 	}
 
+	// The tenant is resolved on the platform connection; bind the tenant's own
+	// database to the request from here on, so handlers never choose a
+	// connection themselves.
 	ctx := context.WithValue(r.Context(), contextKey{}, tenant)
+	ctx, err = m.pkg.pools.Connection(ctx, tenant)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	return next(r.WithContext(ctx))
 }

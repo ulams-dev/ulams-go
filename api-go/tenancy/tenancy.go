@@ -1,12 +1,14 @@
 // Package tenancy is the ULAMS multi-tenancy core: it resolves the tenant a
 // request belongs to from its host, against the platform database's tenants
-// table, the way the PHP ulams/tenancy package serves one deployment for many
-// domains.
+// table, and binds that tenant's database connection to the request, the way
+// the PHP ulams/tenancy package serves one deployment for many domains.
 //
 // The Identify middleware runs on every request: a host that is neither a
-// platform host nor an active tenant's host gets a 404, and a known tenant is
-// stored in the request's context for tenancy.From. Task 000040 extends the
-// package with per-tenant database connections.
+// platform host nor an active tenant's host gets a 404, a known tenant is
+// stored in the request's context for tenancy.From, and the tenant's database
+// pool (Pools) is bound to the request so every query it makes runs on the
+// tenant database. Jobs, commands and the scheduler bind a tenant with
+// tenancy.Run and visit every tenant with tenancy.Each.
 package tenancy
 
 import (
@@ -14,6 +16,8 @@ import (
 	"strings"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/db"
+	"go.laravel.com/db/postgres"
 
 	"app/tenancy/migrations"
 )
@@ -32,11 +36,13 @@ type Config struct {
 	PlatformHosts []string
 }
 
-// Package installs the tenancy middleware, the tenant registry and the
-// tenants table migration. Install it with laravel.Options.Packages.
+// Package installs the tenancy middleware, the tenant registry, the
+// per-tenant connection pools and the tenants table migration. Install it
+// with laravel.Options.Packages.
 type Package struct {
 	config   Config
 	registry *Registry
+	pools    *Pools
 }
 
 // New returns the package.
@@ -53,8 +59,13 @@ func (p *Package) Register(app *laravel.Registrar) error {
 		PlatformHosts:     hostList(env.String("TENANCY_PLATFORM_HOSTS", defaultPlatformHosts)),
 	}
 	p.registry = NewRegistry()
+	// Tenant pools connect to the platform database's host and port with the
+	// tenant's own credentials, the way the PHP application's per-tenant env
+	// files inherit DB_HOST and DB_PORT.
+	p.pools = NewPools(env.String("DATABASE_URL", ""), []db.Driver{postgres.Driver})
 
 	app.Services(p.registry)
+	app.Services(p.pools)
 	app.Migrations(migrations.All...)
 	app.Middleware(func(m *laravel.Middleware) {
 		m.Global.Append(Identify{pkg: p})
@@ -66,6 +77,12 @@ func (p *Package) Register(app *laravel.Registrar) error {
 // RegistryFrom returns the tenant registry ctx's application installed.
 func RegistryFrom(ctx context.Context) *Registry {
 	return laravel.ServicesOf[*Registry](ctx)
+}
+
+// PoolsFrom returns the per-tenant connection pools ctx's application
+// installed.
+func PoolsFrom(ctx context.Context) *Pools {
+	return laravel.ServicesOf[*Pools](ctx)
 }
 
 // isPlatformHost reports whether host is one the platform answers on. The

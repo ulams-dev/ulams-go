@@ -499,9 +499,97 @@ returns a context whose queries, models, transactions and raw SQL all run on tha
 Tasks 000030–000050 build `api-go/tenancy/`: a registry that resolves the tenant from the
 request host, an `Identify` middleware that binds the tenant's connection to the request
 context, `tenancy.Run(ctx, tenant, fn)` and `tenancy.Each(ctx, fn)` for jobs, commands and
-the scheduler, plus tenant-aware cache and storage helpers. Task 000040 adds a
-"Tenancy for package authors" section here. Until then, handlers must never open a
+the scheduler, plus tenant-aware cache and storage helpers. Handlers must never open a
 connection themselves — always use the context they are given.
+
+### Tenancy for package authors
+
+The `tenancy` package makes every request tenant-aware; handlers, jobs and tests never
+choose a database connection.
+
+**Handlers.** The global `Identify` middleware resolves the request's host to a tenant
+(the platform database's `tenants` table, via `Registry`) and binds that tenant's
+connection pool to the request context. Every `model.*` and `db.*` call made with `r` or
+its context runs on the tenant database, so write handlers exactly as you would for a
+single-tenant application:
+
+```go
+func Index(r *web.Request) *web.Response {
+	bookmarks, err := model.Query[models.Bookmark]().Get(r) // the tenant's database
+
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.JSON(bookmarks)
+}
+```
+
+Read the tenant's identity with `tenancy.From(r)` (slug, hosts, status); on platform
+hosts it reports no tenant. Do not query `tenancy.Tenant` from a request context to find
+"my" tenant — the middleware already resolved it, and the `tenants` table belongs to the
+platform. Never open a connection yourself (`db.Open`, `db.Connection`) for tenant data.
+
+**Jobs and commands.** A job's context carries the application but no tenant. Carry the
+tenant id in the job and bind it with `tenancy.Run`:
+
+```go
+type SyncCourse struct {
+	TenantID int64
+	CourseID int64
+}
+
+func (j SyncCourse) Handle(ctx context.Context) error {
+	tenant, err := model.Find[tenancy.Tenant](ctx, j.TenantID) // the platform database
+	if err != nil {
+		return err
+	}
+
+	return tenancy.Run(ctx, tenant, func(ctx context.Context) error {
+		// queries with this ctx run on the tenant database
+		return nil
+	})
+}
+```
+
+For work that belongs to every tenant, `tenancy.Each(ctx, fn)` runs `fn` once per active
+tenant, in turn, and continues after an error in one tenant, returning the errors joined
+and labelled with the tenant. The context must carry the platform connection (a command's
+context does). Task 000050 adds queue middleware that binds the tenant automatically for
+jobs dispatched from a request.
+
+**Isolation tests.** `tenancytest.TwoTenants(t, client)` provisions two tenants against
+the test PostgreSQL: databases with names unique to the test, the application's
+migrations run in both, and tenant rows registered as the hosts `a.test` and `b.test`
+(status `active`). It returns both `tenancy.Tenant` rows; the databases are dropped and
+the tenant pools closed when the test finishes. Build the client with `tests.New(t)` so
+`RefreshDatabase` has prepared the platform database:
+
+```go
+func TestBookmarksStayPerTenant(t *testing.T) {
+	client := tests.New(t)
+	tenancytest.TwoTenants(t, client)
+
+	write := httptest.NewRequest(http.MethodPost, "/api/bookmarks", body)
+	write.Host = tenancytest.HostA // a.test
+	client.Do(write).AssertStatus(http.StatusCreated)
+
+	// The row is visible on a.test and not on b.test.
+	readA := httptest.NewRequest(http.MethodGet, "/api/bookmarks", nil)
+	readA.Host = tenancytest.HostA
+	client.Do(readA).AssertJSONPath("count", 1)
+
+	readB := httptest.NewRequest(http.MethodGet, "/api/bookmarks", nil)
+	readB.Host = tenancytest.HostB
+	client.Do(readB).AssertJSONPath("count", 0)
+}
+```
+
+Send requests with `request.Host` set to `tenancytest.HostA` or `tenancytest.HostB`
+(`client.Do` with an `httptest.Request`; the client has no host option). For direct
+service calls use `tenancy.Run(client.Context(), a, fn)`. Each test builds its own
+client, so the registry's 60-second host cache never goes stale between tests; if a test
+changes a tenant's hosts, call `tenancy.RegistryFrom(ctx).Forget(host)`.
 
 ## 6. Authentication and authorization
 
@@ -855,10 +943,10 @@ Every new endpoint gets a test that data of tenant A is invisible to tenant B on
   (`auth.User[T]`, `r.User[T]`) see a user set by a custom guard, or whether `passport`
   must store the user itself and expose `passport.User(ctx)`. Task 000060 must confirm
   this against the docs and a compiling test before choosing.
-- The test `DATABASE_URL` in `tests/tests.go` hardcodes one database. Per-tenant test
-  databases (task 000040) will need per-tenant connections inside `RefreshDatabase`;
-  confirm how `RefreshDatabase` handles connections opened at runtime (`db.Open`) — it
-  wraps only the default connection.
+- Resolved (task 000040): `RefreshDatabase` wraps only the platform connection, and that
+  is enough — `tenancytest.TwoTenants` creates real tenant databases with unique names,
+  migrates them and drops them in cleanup; tenant connections are opened at runtime with
+  `db.Open` by the `tenancy` package. See "Tenancy for package authors".
 - `routes/channels.go` (one broadcast channel) and the Reverb/broadcast config remain from
   the scaffold. Decide per package whether broadcasting is needed.
 - Whether every PHP language file parses into the `compat.T` JSON converter (task 000090);
