@@ -9,6 +9,7 @@ MODEL_URL="${MODEL_URL:-http://127.0.0.1:8090/v1/models}"
 MAX_ATTEMPTS="${MAX_ATTEMPTS:-3}"
 MAX_INTERVENTIONS="${MAX_INTERVENTIONS:-2}"
 TASK_TIMEOUT="${TASK_TIMEOUT:-90m}"
+TASK_TIMEOUT_S="${TASK_TIMEOUT_S:-5400}"
 GATE_TIMEOUT="${GATE_TIMEOUT:-30m}"
 HEADINGS=("Summary" "Routes" "Models" "Migrations" "Services" "Events, listeners, jobs, commands, schedule" "Cross-package dependencies" "Third-party libraries" "Config, settings, permissions, translations" "Tests" "Proposed task split" "Unknowns")
 mkdir -p port/logs port/state port/www port/done port/parked port/superseded
@@ -26,8 +27,14 @@ wait_for_model() {
 }
 
 run_qwen() { # prompt, approval mode, log base, max turns
+  # Preferred: a session on the local qwen serve daemon, visible in the Web Shell.
+  local rc
+  echo "$3.log" > port/state/current.log
+  printf '%s' "$1" | python3 port/qwen_daemon.py "$(basename "$3")" "$2" "$TASK_TIMEOUT_S" "$3.log" 2> "$3.err"; rc=$?
+  [ "$rc" -ne 3 ] && return "$rc"
+  log "daemon unreachable, running $3 headless"
   echo "$3.jsonl" > port/state/current.log
-  timeout "$TASK_TIMEOUT" qwen -p "$1" --approval-mode "$2" --max-session-turns "$4" -o stream-json > "$3.jsonl" 2> "$3.err" < /dev/null
+  timeout "$TASK_TIMEOUT" qwen -p "$1" --approval-mode "$2" --max-session-turns "$4" -o stream-json > "$3.jsonl" 2>> "$3.err" < /dev/null
 }
 
 # ---------- inventories ----------
