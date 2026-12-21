@@ -278,3 +278,25 @@ The entries below were written for task 100204 (the seeders).
 - **Why** — the Go port has no Spatie `PermissionRegistrar`: the
   permissions package resolves role grants from the database through its own
   cache, which the seeder's find-or-create writes keep consistent.
+
+The entry below was written for task 100299 (the review).
+
+## 22. The migration's columns are NOT NULL where the Laravel schema is nullable
+
+- **PHP** — Laravel columns are nullable by default: the pages migrations
+  never call `->nullable(false)`, so the real `pages` table carries nullable
+  `slug`, `title`, `author_id`, `content` and `active` (and the nullable
+  timestamps the 2023 migration adds).
+- **Go** — the Go schema builder defaults columns to NOT NULL (the opposite
+  of Laravel), so `api-go/pages/migrations` creates the five columns NOT
+  NULL and the `Page` model maps them as non-pointer fields. Against the
+  existing PHP database the migration is a no-op (the `HasTable` guard), so
+  the real schema keeps the PHP nullability; only a fresh Go-only database
+  gets the stricter constraint.
+- **Why** — the application always writes all five fields (the create
+  validation requires slug, title and content, `author_id` comes from the
+  authenticated user, `active` defaults to true), so no row the application
+  writes can hold NULL; the NOT NULL columns match the non-pointer model,
+  and the tags package made the same choice for its morphs columns. The
+  front read's `$page->active ?? false` (a NULL `active` answers 403) has no
+  Go counterpart because a Go-created database cannot hold a NULL `active`.
