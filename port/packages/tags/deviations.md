@@ -261,6 +261,17 @@ later tasks append to this file.
   for the translations namespace; the Go port has no admin UI yet, and the
   converted files already carry the labels.
 
+## 21. A tags entry that is not an integer answers 422 in Go (remove request)
+
+- **PHP** — `TagRemoveRequest` validates `tags` as `required|array`; an
+  entry that is not an integer (e.g. `["abc"]`) passes validation,
+  `whereIn('id', ['abc'])` deletes nothing, and the controller answers the
+  404 `sendError('Tag not found')`.
+- **Go** — the `TagRemove` input struct decodes `tags` into `[]int64`; an
+  entry that is not a JSON integer fails the bind and answers 422.
+- **Why** — the Go input struct types the entries, the same reason as
+  deviation 17 for the insert request; the edge is accepted.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP application:
