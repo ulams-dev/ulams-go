@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"go.laravel.com/model"
+
+	"app/models"
 )
 
 // Bookmark is a row of the tenant database's bookmarks table: a bookmark
@@ -16,9 +18,10 @@ import (
 // aliases to class names on read; canonicalMorphType and morphClassOf do
 // the same for the code that writes and reads the column.
 //
-// The PHP model's user() belongsTo and bookmarkable() morphTo relations are
-// not ported as model relations: the handlers shape the response through a
-// dedicated response struct (task 100303).
+// The PHP model's user() belongsTo is ported as the User relation so the
+// service can eager-load it the way the PHP repository does
+// (with(['user'])); the bookmarkable() morphTo is not: the handlers shape
+// the response through a dedicated response struct (task 100303).
 type Bookmark struct {
 	model.Model
 
@@ -29,6 +32,12 @@ type Bookmark struct {
 	UserID           int64     `json:"user_id"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
+
+	// User is the bookmark's owner, the PHP model's user() belongsTo
+	// (Ulams\Bookmarks\Models\User, an empty subclass of the core user,
+	// served here by the shared app/models.User). The service eager-loads
+	// it with .With("user"); the handlers shape the response.
+	User *models.User `json:"user,omitzero" model:"belongs_to"`
 }
 
 // TableName is the table name; the convention would infer "bookmarks"

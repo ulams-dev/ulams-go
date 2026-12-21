@@ -94,6 +94,105 @@ seeder) append to this file.
 - **Why** — the framework's import rule; the split keeps every test the task
   names.
 
+## Modification to 3 (task 100302): the user() belongsTo relation is ported
+
+- **PHP** — the repository eager-loads `user` (`with(['user'])`) and
+  `BookmarkResource` renders `UserResource::make($this->user)`.
+- **Go** — the `Bookmark` model now carries the `User *models.User`
+  `belongs_to` relation and the service eager-loads it with `.With("user")`
+  in `ListBookmarks` and `ListUserBookmarks`, the way the PHP repository
+  does. The `bookmarkable()` morphTo remains unported: the handlers shape
+  the response through a dedicated response struct (task 100303).
+- **Why** — the task 100302 names the user relation as part of the list
+  service; eager-loading it in the service matches the PHP data flow and
+  leaves the handler only the response shaping. The shared `app/models.User`
+  serves the empty `Ulams\Bookmarks\Models\User` subclass (deviation 4).
+
+## 7. The service, repository and DTO layering collapses into Go service functions (task 100302)
+
+- **PHP** — `BookmarkService` wraps `BookmarkRepository` (which extends the
+  core `BaseRepository`: create, update, delete, applyCriteria) and the
+  DTOs (`CreateBookmarkDto`, `UpdateBookmarkDto`, `CriteriaDto`,
+  `OrderDto`, `PageDto`) translate the request input into service
+  parameters.
+- **Go** — `api-go/bookmarksnotes/service.go` holds the service functions
+  (`CreateBookmark`, `UpdateBookmark`, `DeleteBookmark`, `ListBookmarks`,
+  `ListUserBookmarks`); the DTOs are parameter structs (`BookmarkCriteria`,
+  `BookmarkOrder` and the framework's `pagination.Page`); the repository
+  methods are the service functions and the PHP service is a thin wrapper
+  that adds nothing.
+- **Why** — the house pattern (the skill, section 2.4): the PHP
+  service/repository/DTO layering carries no behaviour the Go service
+  functions do not, and one layer fewer is the straightforward port.
+
+## 8. The permission enum constants are Go string constants (task 100302)
+
+- **PHP** — `BookmarkPermissionEnum` is an enum class with the eight
+  permission names plus the `studentPermissions`/`adminPermissions`
+  groupings.
+- **Go** — the constants live in `package.go` (task 100301):
+  `PermissionCreate`, `PermissionUpdate`, `PermissionDelete`,
+  `PermissionList` and their `-own` counterparts; no separate enum type.
+- **Why** — Go string constants are the house pattern for permission names
+  (the example package's `Permission`, the tags package); the enum class
+  carries no behaviour beyond the names, and the groupings belong to the
+  policy and the seeder (a later task).
+
+## 9. The per-page default is hardcoded and the DTO's skip is dropped (task 100302)
+
+- **PHP** — `PageDto::instantiateFromRequest` reads
+  `config('paginate.default.limit', 15)`; the config key is unset in the
+  PHP application, so the fallback 15 always applies. The `skip` the DTO
+  computes is dead code in this flow: the service passes only
+  `getPerPage()` to the repository, and the repository paginates.
+- **Go** — the service hardcodes 15 as the default per-page
+  (`defaultPerPage`): a `pagination.Page` without a size reads 15 rows.
+  The page number resolves through the framework's paginator (a number
+  below 1 is page 1), the way Laravel's resolver does.
+- **Why** — the config key is unset, so the fallback is the only behaviour
+  there is; hardcoding it removes a config read the PHP application never
+  exercises. A request carrying `per_page=0` reads 15 rows in Go where PHP
+  would paginate with a size of 0; the edge is unreachable in practice
+  because the handler's `compat.PerPage` fallback answers 15 first.
+
+## 10. The update DTO's `id` is a separate parameter (task 100302)
+
+- **PHP** — `UpdateBookmarkDto::toArray()` includes `id` alongside the
+  writable columns; the repository fills the model with it, which is
+  harmless because the row is found by that same id.
+- **Go** — `UpdateBookmark` takes `id` as a separate parameter and writes
+  only the four writable columns (value, user_id, bookmarkable_type,
+  bookmarkable_id).
+- **Why** — the `id` in the payload is a no-op the Go service does not
+  need to carry.
+
+## 11. The order column is allow-listed (task 100302)
+
+- **PHP** — `OrderDto` passes any `order_by` value through to Eloquent's
+  `orderBy`; an unknown column fails as a database error (500).
+- **Go** — the framework validates an order column against the model's
+  struct and panics on a name it does not know, so `BookmarkOrder.apply`
+  allow-lists the Bookmark model's columns and falls back to the `id`/`desc`
+  defaults for an unknown column or a direction that is not `asc`, the way
+  `compat.Order` does for the handlers.
+- **Why** — the panic is the framework's contract for unknown columns; the
+  allow-list keeps a bad `order_by` a fallback instead of a crash. The
+  package's FormRequests do not validate `order_by`, so the fallback is
+  the closest behaviour.
+
+## 12. The criteria filters ride on non-nil pointers (task 100302)
+
+- **PHP** — `CriteriaDto` reads the raw query parameters and applies a
+  filter on PHP truthiness: a `user_id`, `bookmarkable_id` or
+  `bookmarkable_ids` of `0` or `""` is falsy and applies no filter.
+- **Go** — `BookmarkCriteria` applies a filter when its pointer is
+  non-nil (or its slice non-empty); the handler (task 100303) reads the
+  query parameters and passes nil for an absent or zero value, keeping the
+  PHP truthiness at the boundary where the raw request is read.
+- **Why** — typed pointers are the Go counterpart of "the parameter is
+  present"; moving the truthiness check to the handler keeps the service
+  free of request parsing.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP application:
@@ -114,6 +213,15 @@ These were checked and match the PHP application:
   (`api/packages/bookmarks_notes/src/Enums/BookmarkPermissionEnum.php`).
 - The morph-alias convention: the database stores the alias, the API shows
   the class name; unmapped values pass through unchanged.
+- The service semantics (task 100302): the default ordering is `id desc`
+  and the default per-page is 15 (the PHP OrderDto and PageDto defaults);
+  the `user` relation is eager-loaded in the list queries (the PHP
+  repository's `with(['user'])`); the `bookmarkable_type` criteria
+  comparison canonicalises class names to aliases (PHP's
+  `MorphMap::queryValue`); `ListUserBookmarks` adds `where user_id = ?`
+  on top of the criteria (PHP's `findAllUser`); a missing id answers the
+  404 on update and delete (PHP's `findOrFail`); writes canonicalise the
+  `bookmarkable_type` to its alias (the PHP model's MorphType cast).
 
 ## Not yet ported (later tasks)
 
@@ -121,9 +229,9 @@ These were checked and match the PHP application:
   `AdminBookmarkController` behind `auth:api` and the policy permissions
   (task 100303), including the response struct that reproduces
   `BookmarkResource`, `UserResource` and `TopicResource`.
-- The service and repository (`BookmarkService`, `BookmarkRepository` and
-  their contracts), the DTOs, the policy (`BookmarkPolicy`) and the
-  permission seeder (`BookmarkPermissionSeeder`, as the
-  `bookmarks:permissions` seeder).
+- The policy (`BookmarkPolicy`) and the permission seeder
+  (`BookmarkPermissionSeeder`, as the `bookmarks:permissions` seeder).
+  The service, the repository and the DTOs are ported (task 100302; see
+  deviations 7-12).
 - The Swagger annotations (recorded in the inventory for a future OpenAPI
   task).
