@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
 
+	"app/bookmarksnotes"
 	"app/commands"
 	"app/compat"
 	"app/contracts"
@@ -41,7 +42,7 @@ func Options() laravel.Options {
 			m.Proxies = []string{"*"}
 		},
 
-		Packages: []laravel.Package{tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New(), tags.New(), pages.New()},
+		Packages: []laravel.Package{tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New(), tags.New(), pages.New(), bookmarksnotes.New()},
 
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,
