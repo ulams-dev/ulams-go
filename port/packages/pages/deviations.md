@@ -211,9 +211,9 @@ The entries below were written for task 100203 (the HTTP layer).
   (`api/packages/pages/src/UlamsPagesServiceProvider.php`, lines 24-31),
   and reads `config('ulams.tags.ignore_migrations')` (always null; entry 4).
 - **Go** — no publishes layer: the migrations are registered
-  unconditionally in `Package.Register`; the seeders are not ported (the
-  `DatabaseSeeder` creates 10 factory pages and the Go tests build their
-  fixtures directly — entry 2).
+  unconditionally in `Package.Register`; the seeders are registered with
+  `app.Seeders` unconditionally too (task 100204 ported both: the
+  `pages:permissions` and `pages:demo` seeders).
 - **Why** — the Go port has no vendor:publish layer, and the config read
   is dead code (entry 4).
 
@@ -229,3 +229,52 @@ The entries below were written for task 100203 (the HTTP layer).
 - **Why** — framework behaviour: the query binding drops bad optional
   parameters (the framework's `Request.Query` contract); the endpoints'
   behaviour for valid values is unchanged.
+
+The entries below were written for task 100204 (the seeders).
+
+## 19. The demo-data seeder (DatabaseSeeder) is ported as pages:demo
+
+- **PHP** — `Ulams\Pages\Database\Seeders\DatabaseSeeder`
+  (`api/packages/pages/database/seeders/DatabaseSeeder.php`) creates 10
+  pages through `Page::factory()->count(10)->create()`; the factory nests a
+  `UserFactory` instance for every page (a fresh author per page) and draws
+  faker catchphrases, slugs and markdown content.
+- **Go** — the `pages:demo` seeder (`api-go/pages/seeders.go`, `SeedDemo`)
+  creates 10 users and 10 pages, each page with its own author, through the
+  package's `InsertPage` service function. The rows are deterministic
+  ("Demo Page 1" … "Demo Page 10", slug `demo-page-N`, a fixed markdown
+  body, `active = true`, password `Hash::make("secret")` like the PHP
+  `UserFactory`), because the Go port has no faker dependency (entry 2).
+  Like the PHP seeder it is not idempotent: every run adds ten more pages.
+- **Why** — a task decision: implement, not defer. Unlike the tags demo
+  seeder (deferred until the courses package exists, tags deviation 19),
+  the pages demo seeder needs nothing beyond the package itself, the
+  `users` table and `app/models.User`, which the pages package already
+  imports (handlers.go). The faker content has no Go counterpart, so the
+  demo rows are deterministic instead of random.
+
+## 20. The permission labels are not read by the pages package
+
+- **PHP** — `api/packages/pages/resources/lang/{en,pl}/permissions.php`
+  hold the permission labels ('Page list', 'Read page', 'Create page',
+  'Delete page', 'Update page' and the Polish equivalents) in the `page`
+  translation namespace; the pages package never reads them itself.
+- **Go** — the pages package reads no labels; the labels reach the admin UI
+  through the converted language files (`permissions.page_list` etc.,
+  already in `api-go/lang/en.json` and `pl.json`), the way `lang:convert`
+  merges them.
+- **Why** — parity with the PHP package, which only declares the labels for
+  the translations namespace.
+
+## 21. The Spatie permission cache reset is not ported
+
+- **PHP** — `PermissionTableSeeder::run()` calls
+  `app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions()`
+  (`api/packages/pages/database/seeders/PermissionTableSeeder.php`, line 13)
+  before writing the roles and permissions.
+- **Go** — the `pages:permissions` seeder makes no cache call; the
+  permissions package manages its own cache (the tags permission seeder
+  needed none either).
+- **Why** — the Go port has no Spatie `PermissionRegistrar`: the
+  permissions package resolves role grants from the database through its own
+  cache, which the seeder's find-or-create writes keep consistent.
