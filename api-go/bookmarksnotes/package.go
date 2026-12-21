@@ -1,9 +1,9 @@
 // Package bookmarksnotes is the Go port of the ULAMS bookmarks_notes
 // package (api/packages/bookmarks_notes): the bookmarks table migrations,
-// the Bookmark model with the core morph-alias convention, the service and
-// the four learner HTTP endpoints of BookmarkController (task 100303). The
-// admin endpoints of AdminBookmarkController, the policy and the permission
-// seeder are ported by later tasks (see
+// the Bookmark model with the core morph-alias convention, the service, the
+// four learner HTTP endpoints of BookmarkController (task 100303) and the
+// four admin HTTP endpoints of AdminBookmarkController (task 100304). The
+// policy and the permission seeder are ported by later tasks (see
 // port/packages/bookmarks_notes/deviations.md).
 package bookmarksnotes
 

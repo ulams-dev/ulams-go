@@ -58,12 +58,12 @@ type userJSON struct {
 // topicJSON mirrors the handler's topic response struct: the six
 // TopicResource fields.
 type topicJSON struct {
-	ID          int64   `json:"id"`
-	Title       string  `json:"title"`
-	Type        string  `json:"type"`
-	LessonID    *int64  `json:"lesson_id"`
-	CourseID    *int64  `json:"course_id"`
-	CourseTitle string  `json:"course_title"`
+	ID          int64  `json:"id"`
+	Title       string `json:"title"`
+	Type        string `json:"type"`
+	LessonID    *int64 `json:"lesson_id"`
+	CourseID    *int64 `json:"course_id"`
+	CourseTitle string `json:"course_title"`
 }
 
 // bookmarkEnvelope decodes the compat.OK body around a single bookmark.
@@ -85,6 +85,37 @@ type bookmarkEnvelope struct {
 func setupTenant(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant, name, email string) (models.User, string, tenancy.Tenant) {
 	t.Helper()
 
+	return setupTenantWithPermissions(t, client, tenant, name, email, []string{
+		bookmarksnotes.PermissionCreateOwn,
+		bookmarksnotes.PermissionUpdateOwn,
+		bookmarksnotes.PermissionDeleteOwn,
+		bookmarksnotes.PermissionListOwn,
+	})
+}
+
+// setupAdmin prepares tenant for an admin HTTP test: like setupTenant but
+// grants the four admin permissions the PHP BookmarkPolicy's admin checks
+// carry (bookmark_create, bookmark_update, bookmark_delete, bookmark_list),
+// not the -own ones. The admin role grants them through the seeder; the Go
+// setup grants them directly, the way the task names.
+func setupAdmin(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant, name, email string) (models.User, string, tenancy.Tenant) {
+	t.Helper()
+
+	return setupTenantWithPermissions(t, client, tenant, name, email, []string{
+		bookmarksnotes.PermissionCreate,
+		bookmarksnotes.PermissionUpdate,
+		bookmarksnotes.PermissionDelete,
+		bookmarksnotes.PermissionList,
+	})
+}
+
+// setupTenantWithPermissions is the shared setup the two helpers above ride
+// on: a fresh Passport key pair, a personal access client, a user holding the
+// given permissions and a bearer token issued for it. It returns the user
+// with the token and the tenant struct carrying the new keys.
+func setupTenantWithPermissions(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant, name, email string, perms []string) (models.User, string, tenancy.Tenant) {
+	t.Helper()
+
 	setPassportKeys(t, client, &tenant)
 	tenancy.RegistryFrom(client.Context()).Forget(tenant.APIHost)
 	createPersonalAccessClient(t, client, tenant)
@@ -92,12 +123,7 @@ func setupTenant(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant
 	user := createUserWithNames(t, client, tenant, name, email)
 
 	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
-		for _, permission := range []string{
-			bookmarksnotes.PermissionCreateOwn,
-			bookmarksnotes.PermissionUpdateOwn,
-			bookmarksnotes.PermissionDeleteOwn,
-			bookmarksnotes.PermissionListOwn,
-		} {
+		for _, permission := range perms {
 			if err := permissions.GivePermission(ctx, &user, permission); err != nil {
 				return err
 			}

@@ -315,7 +315,54 @@ seeder) append to this file.
   package's message style).
 - **Why** — the task prompt gives the exact message strings; the trailing
   period is dropped and the list message is set, both client-visible
-  differences from the PHP recorded here.
+  differences from the PHP recorded here. The admin handlers (task 100304)
+  answer the same message style: `"Bookmark created successfully"`,
+  `"Bookmark updated successfully"`, `"Bookmark deleted successfully"` and
+  `"Bookmarks fetched successfully"`, dropping the PHP trailing periods the
+  same way.
+
+## 21. The admin Swagger annotations have no Go counterpart (task 100304)
+
+- **PHP** — `AdminBookmarkControllerSwagger`
+  (`api/packages/bookmarks_notes/src/Http/Controllers/Swagger/AdminBookmarkControllerSwagger.php`,
+  254 lines) carries the `@OA` annotations for the four admin endpoints; the
+  operationIds are `admin.bookmarks.post`, `admin.bookmarks.by-id.patch`,
+  `admin.bookmarks.by-id.delete` and `admin.bookmarks.get`.
+- **Go** — the admin handlers carry no OpenAPI layer; the annotations are not
+  ported.
+- **Why** — the port has no OpenAPI layer yet (the same reason as deviation
+  13 for the learner controller). The operationIds are recorded here for a
+  future OpenAPI task to pick up.
+
+## 22. The admin update and delete policies do not check ownership (task 100304)
+
+- **PHP** — `BookmarkPolicy`
+  (`api/packages/bookmarks_notes/src/Policies/BookmarkPolicy.php`) answers
+  the admin checks (`update`, `delete`) without the `isOwner` check the
+  learner checks carry, so an admin updates or deletes any bookmark.
+- **Go** — the admin update and delete handlers carry no owner check (the
+  learner handlers do); the admin permission checks ride on the routes as
+  `permissions.Require`. The Go handlers do the same as the PHP.
+- **Why** — recorded because the task names it: the absence of the owner
+  check on the admin path is a deliberate behaviour the Go handler
+  reproduces (parity), the contrast to the learner path's owner check
+  (deviation 14).
+
+## 23. The admin list's user_id filter is checked in the handler (task 100304)
+
+- **PHP** — `CriteriaDto::instantiateFromRequest`
+  (`api/packages/bookmarks_notes/src/Dtos/CriteriaDto.php`) applies the
+  `user_id` filter only when `$request->user()->can(bookmark_list) &&
+  !$request->user()->can(bookmark_list-own)` and the parameter is truthy.
+- **Go** — the `AdminList` handler checks the same condition through the
+  permissions package (`permissions.Can` for `bookmark_list` and
+  `bookmark_list-own`) and passes `userID` to the service only when allowed;
+  the service applies the equality filter. The Go handlers do the same as
+  the PHP.
+- **Why** — the condition is a per-user permission check the route middleware
+  cannot express (the route requires `bookmark_list`, but the filter also
+  depends on the absence of `bookmark_list-own`), so the handler carries it,
+  the way the PHP CriteriaDto does.
 
 ## Parity (not deviations)
 
@@ -349,18 +396,20 @@ These were checked and match the PHP application:
 
 ## Not yet ported (later tasks)
 
-- The admin HTTP layer: the four endpoints of `AdminBookmarkController`
-  behind `auth:api` and the admin policy permissions (task 100304). The
-  four learner endpoints of `BookmarkController` are ported (task 100303;
-  see deviations 13-20), including the response struct that reproduces
-  `BookmarkResource`, `UserResource` and `TopicResource`.
 - The policy (`BookmarkPolicy`) and the permission seeder
   (`BookmarkPermissionSeeder`, as the `bookmarks:permissions` seeder).
   The service, the repository and the DTOs are ported (task 100302; see
   deviations 7-12); the learner routes carry the permission checks as
-  `permissions.Require` middleware (deviation 14).
+  `permissions.Require` middleware (deviation 14) and the admin routes do
+  the same (task 100304; deviations 22-23).
 - The courses contract implementation (`TopicData`): the interface and the
   fake exist (deviation 18), but the courses package that provides the real
   implementation is a later task.
-- The Swagger annotations (recorded in deviation 13 for a future OpenAPI
-  task).
+- The Swagger annotations, learner and admin (recorded in deviations 13 and
+  21 for a future OpenAPI task).
+
+The HTTP layer is fully ported: the four learner endpoints of
+`BookmarkController` (task 100303; see deviations 13-20) and the four admin
+endpoints of `AdminBookmarkController` (task 100304; see deviations 21-23),
+both carrying the response struct that reproduces `BookmarkResource`,
+`UserResource` and `TopicResource`.
