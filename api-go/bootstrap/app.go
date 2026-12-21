@@ -20,6 +20,7 @@ import (
 	"app/permissions"
 	"app/routes"
 	"app/services"
+	"app/tags"
 	"app/tenancy"
 )
 
@@ -39,7 +40,7 @@ func Options() laravel.Options {
 			m.Proxies = []string{"*"}
 		},
 
-		Packages: []laravel.Package{tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New()},
+		Packages: []laravel.Package{tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New(), tags.New()},
 
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,
