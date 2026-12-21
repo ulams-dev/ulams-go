@@ -7,5 +7,8 @@ import (
 )
 
 func Schedule(ctx context.Context, s *schedule.Schedule) {
-	s.Command("inspire").Hourly()
+	// OnOneRunner holds a cache lock per minute, so replicas that each run
+	// the scheduler in their own process never run a task twice. The lock
+	// needs the shared cache store the application configures.
+	s.Command("inspire").Hourly().OnOneRunner()
 }
