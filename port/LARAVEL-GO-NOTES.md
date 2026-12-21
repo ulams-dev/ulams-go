@@ -342,6 +342,18 @@ Column helpers: `ID`, `BigId`, `Integer`, `String`, `Text`, `Boolean`, `Timestam
 its own migration file. The existing PHP schema is the target: do not rename tables or
 columns; read the PHP migrations for exact column names.
 
+Nullability and id-type defaults differ from Laravel — check, do not assume. The Go
+schema builder creates columns NOT NULL by default and `table.ID()` creates a bigint
+primary key. The pilot recorded two cases: tags (the PHP migration uses
+`integer('id')->autoIncrement()`, the Go migration uses `table.ID()` — tags deviation 6)
+and pages (the recorded PHP table carries nullable `slug`, `title`, `author_id`,
+`content` and `active`, the Go migration creates them NOT NULL — pages deviation 22).
+Read the PHP migration and, when a PHP-migrated database is available, the real table
+(`information_schema.columns.is_nullable`) before deciding. Nullable columns are
+pointers on the model. The `HasTable`/`HasColumns` guards make a Go migration a no-op
+against a PHP-migrated database, so a wrong default only affects a Go-only database —
+but record the choice as a deviation either way.
+
 ### Models
 
 A model is a struct embedding `model.Model` (tracks the connection and loaded
@@ -1118,5 +1130,15 @@ Collection instead of a paginator.
 - `webtest`/`laraveltest` clients run background work started with `r.Background` before a
   test request returns, so assertions see it; queued jobs do not run unless faked or
   dispatched on `sync`.
+- Morph aliases: the compat package has no morph helper yet
+  (`port/packages/compat/deviations.md`, "Not yet ported"). A package that needs the
+  alias → class mapping keeps a local minimal copy: a `morph.go` with `morphAliases`,
+  `canonicalMorphType` and `morphClassOf` (`api-go/tags/morph.go`,
+  `api-go/bookmarksnotes/morph.go`), recorded as a deviation. The compat port provides
+  the shared helper; later packages use it instead of copying again.
+- A change to a `contracts` interface ripples into every package: the gate runs
+  `go vet ./...` over the whole repository, so a fake in another package's tests fails
+  the gate of the task that changed the interface (the 100303 retry). Update every
+  fake and run the full gate (`port/gates/go.sh`, no argument) in the same task.
 
 NOTES-COMPLETE

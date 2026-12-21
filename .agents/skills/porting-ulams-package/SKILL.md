@@ -860,7 +860,7 @@ and where to read:
 | FormRequest | input struct with `json` tags and a `Rules() validation.Rules` method, read with `r.Validate[T]()`; `authorize()` becomes `auth.Authorize(r, ability)` or the `permissions.Require` middleware | notes §3 |
 | JsonResource / ApiResource | no resource layer: the model's `json` tags are the response, or a response struct when the PHP resource reshapes fields; answer through `compat.OK` / `compat.Paginated` | notes §11, §12 |
 | `sendResponse` / `sendError` / `sendResponseWithMeta` envelopes | `compat.OK(data, message)`, `compat.Error(status, message, errors)`, `compat.Paginated(r, paginator, message)` | notes §12 |
-| Policy (`Gate::define`, `$user->can(...)`) | Spatie permission names: `permissions.Require("name")` on the route; a per-model rule the middleware cannot express: `auth.Ability[models.User]` + `auth.Authorize(r, ability)` | notes §6 |
+| Policy (`Gate::define`, `$user->can(...)`) | Spatie permission names: `permissions.Require("name")` on the route; a per-model rule the middleware cannot express: `auth.Ability[models.User]` + `auth.Authorize(r, ability)`. A PHP request often runs `findOrFail` inside `authorize()` before the Gate check, so a user without the permission gets a 404 for a missing id; `permissions.Require` answers 403 first. The accepted resolution (pages, bookmarks_notes): keep the middleware; the handler loads the row first (`model.FromRoute`) when the user holds the permission, then checks ownership; record the edge as a deviation | notes §6 |
 | Event + listener | `event.Dispatch(r, events.X{...})`; listeners are explicit: `laravel.Listen(fn)`, `laravel.ListenQueued[E, J](fn)`, `laravel.ListenAtDispatch(fn)` in `listeners.All` (or the package's `Register`) | notes §7 |
 | Job (`ShouldQueue`, `dispatch()`) | struct with exported data fields and `Handle(ctx context.Context) error`, listed in `jobs.All` (or `Registrar.Jobs`); dispatch with `queue.Dispatch(ctx, job)`; a job that serves one tenant adds `func (j Job) Middleware() []queue.Middleware { return []queue.Middleware{tenancy.Bind} }`; a platform job carries the tenant id and binds it with `tenancy.Run` | notes §5, §7 |
 | Command (`php artisan`) | type with `Name() string`, `Description() string`, `Run(ctx context.Context, c *console.Console) error`, listed in `commands.All` (or `Registrar.Commands`) | notes §9 |
@@ -872,7 +872,7 @@ and where to read:
 | `per_page` / `order_by` / `order` query parameters | `compat.PerPage`, `compat.Page`, `compat.Order`; a FormRequest that validates them keeps the rules in the input struct | notes §12 |
 | Implicit route model binding | `model.FromRoute[T](r)` (404 when missing); `{post:slug}` binds by column | notes §2 |
 | `Route::resource` | `route.Resource(name, routing.Resource{...})` / `route.Singleton` | notes §2 |
-| Morph aliases (`topic`, `course` in `*_type` columns) | the PHP app stores aliases, the API shows class names; check `port/packages/compat/deviations.md` and the contracts map before storing or reading a `*_type` column | notes §4, §11 |
+| Morph aliases (`topic`, `course` in `*_type` columns) | the PHP app stores aliases, the API shows class names; check `port/packages/compat/deviations.md` and the contracts map before storing or reading a `*_type` column. Compat has no morph helper yet: each package keeps a local minimal copy — a `morph.go` with `morphAliases`, `canonicalMorphType` and `morphClassOf` (pattern: `api-go/tags/morph.go`, `api-go/bookmarksnotes/morph.go`) — and records it as a deviation; once the compat port lands, use the shared helper instead of copying again | notes §4, §11, §13 |
 
 ## 4. Porting a PHPUnit feature test
 
@@ -937,6 +937,15 @@ Checklist:
       `tenancy.Each` / `tenancy.Schedule` when it serves all tenants.
 - [ ] Permissions the package declares go through `permissions.Define`.
 - [ ] Every new endpoint has a feature test and a two-tenant isolation test.
+- [ ] You added or changed a method on a `contracts` interface: every fake in
+      every package implements it (grep the interface name across `*_test.go`)
+      and the full gate (`port/gates/go.sh`, no argument) passes —
+      `go vet ./...` covers the whole repository, so another package's fake
+      fails your gate (the 100303 retry cost a full attempt).
+- [ ] A demo-data seeder: port it when it is self-contained (the package
+      itself plus shared models); defer it with a deviation naming the
+      contract method it needs when it depends on an unported package (the
+      tags and pages decisions, tags deviation 19, pages deviation 19).
 - [ ] `port/packages/<package>/deviations.md` exists and records every
       deliberate difference; the review task (99) checks it.
 - [ ] No AI attribution anywhere; code, comments and documents in English.
@@ -957,5 +966,8 @@ different validation bounds. Things that match the PHP (the envelopes, the
 403 message, the 422 shape, the pagination meta keys) are parity, not
 deviations — list them under a "Parity" heading when it helps the reviewer.
 Deferred work (an endpoint a later task ports) goes under "Not yet ported".
+Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
+operationIds under "Not yet ported" for a future OpenAPI task, once per
+package (tags 13, pages 12, bookmarks 13 and 21).
 
 SKILL-COMPLETE
