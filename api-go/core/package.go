@@ -20,8 +20,12 @@ import (
 )
 
 // Package installs the core package: its migrations, its seeders, the user
-// morph alias and the permission declarations the role seeder creates.
-type Package struct{}
+// morph alias, the permission declarations the role seeder creates, the
+// ulams.core settings and the global HTTP middleware the PHP core provider
+// applies to every request.
+type Package struct {
+	config Config
+}
 
 // New returns the package.
 func New() *Package {
@@ -49,6 +53,28 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// The permissions the RoleTableSeeder creates, declared so the
 	// permissions:sync command inserts them into the tenant databases.
 	permissions.Define(PermissionAccessDashboard, PermissionUserManage)
+
+	// Read the ulams.core settings from the environment once, the way the
+	// PHP config file is read at boot, and register them as a service so
+	// ConfigFrom reads them.
+	p.config = readConfig(app.Env(), app.Config().App.URL)
+	app.Services(&p.config)
+
+	// The global HTTP middleware the PHP core provider applies to every
+	// request (UlamsServiceProvider::boot). The PHP prepend/push order maps
+	// onto the Go global stack as recorded in
+	// port/packages/core/deviations.md: RequestId and EnforceTrustedOrigin
+	// are prepended ahead of the framework defaults, and SetTimezoneForUser,
+	// ProtectJsonResponses and Idempotency are appended after them.
+	cfg := &p.config
+	env := app.Config().App.Env
+	app.Middleware(func(m *laravel.Middleware) {
+		m.Global.Prepend(EnforceTrustedOrigin{cfg: cfg, env: env})
+		m.Global.Prepend(RequestId{})
+		m.Global.Append(SetTimezoneForUser{})
+		m.Global.Append(ProtectJsonResponses{})
+		m.Global.Append(Idempotency{})
+	})
 
 	return nil
 }
