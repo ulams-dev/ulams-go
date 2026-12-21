@@ -726,6 +726,30 @@ Listeners wait for the enclosing transaction to commit and are skipped on rollba
 writes dispatch `model.Created[M]`, `model.Updated[M]`, `model.Deleted[M]` events; register
 a listener for them the same way. `eventtest.New(client)` asserts dispatches.
 
+### Durable or in-process
+
+PHP queued a lot of work only because a PHP request ends with its response. The Go API is
+one long-lived process (web server, queue worker pool and scheduler together), so decide for
+every PHP job, queued listener (`ShouldQueue`) and `dispatch()->afterResponse()` which kind
+it is. Do not port `ShouldQueue` one to one.
+
+**Durable** (queue in the platform database, `queue.Dispatch` / `laravel.ListenQueued`):
+work that must survive a restart or deploy, must retry, or has an external effect that may
+not be lost. Always durable: order and payment events that grant or revoke access
+(entitlements), sending mail and other notifications to external services, webhooks, LLM
+generation and other long AI work, H5P/SCORM/file processing and imports or exports, and
+anything with `tries`, `backoff` or `retryUntil` in PHP.
+
+**In-process** (no queue): fast work whose loss on a crash only costs a recomputation:
+cache invalidation and warming, counters, statistics, activity and audit logs that are also
+cheap to rebuild, search-index updates that a later sync repairs, broadcasting to
+WebSocket clients, fan-out to other listeners. Use `laravel.Listen` (after the response)
+or `laravel.ListenAtDispatch` (inside the transaction), or the tenancy background helper
+for work that is not an event listener.
+
+When unsure, choose durable. Record each decision in the package's `deviations.md` as one
+line: PHP class, durable or in-process, reason.
+
 ## 8. Cache, locks, rate limiting, storage, mail, logging, config
 
 ### Cache and locks

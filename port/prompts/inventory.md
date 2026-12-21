@@ -26,7 +26,7 @@ Tables created or altered, in order.
 Public classes other code calls: class, public methods with one line each, contracts/interfaces they implement.
 
 ## Events, listeners, jobs, commands, schedule
-What is dispatched, what listens, queued jobs, artisan commands, scheduled tasks.
+What is dispatched, what listens, queued jobs, artisan commands, scheduled tasks. For every job, queued listener (`ShouldQueue`) and `afterResponse` dispatch, add a column "durable or in-process" with a short reason, using the rules in `port/LARAVEL-GO-NOTES.md` section 7 "Durable or in-process" (read only that subsection).
 
 ## Cross-package dependencies
 Table: other package, which of its classes are used, for what, and whether the use is a hard call, a model relation, an event, or only a type hint. Also list which packages use THIS package if you can see it cheaply.

@@ -156,6 +156,25 @@ Rules every ported package follows, enforced by the reviewer and by tests:
 Risk to watch: tenants x pool size against Postgres `max_connections`. Start with a pool of
 5 and idle eviction; add PgBouncer only if measurements demand it.
 
+### 4.1 One process: web, queue and scheduler (decision 2026-12-21)
+
+The Go API is one long-lived process. PHP split the API into php-fpm, Horizon, per-tenant
+queue workers and a scheduler loop only because a PHP request cannot keep working after its
+response. The port removes that limit instead of copying it:
+
+- One binary runs the HTTP server, the queue worker pool for all tenants and the scheduler
+  loop, each in its own goroutine. Two config flags can switch the worker or the scheduler
+  off when the API runs as several replicas; the scheduler keeps a one-runner lock.
+- Every PHP job, queued listener and `afterResponse` dispatch is classified as **durable**
+  or **in-process**. Durable work (entitlements from order events, mail, webhooks, LLM
+  generation, H5P/SCORM/file processing, anything that retries) goes to the queue in the
+  platform database, so it survives restarts and deploys. In-process work (cache, counters,
+  rebuildable logs, index updates, broadcasting, fan-out) runs in goroutines or
+  after-response listeners, bound to the tenant, with no queue.
+- Graceful shutdown drains HTTP, running jobs and in-process work before exit.
+- Rules for agents: `port/LARAVEL-GO-NOTES.md` section 7 "Durable or in-process"; Wave 0
+  task `000110-one-process` builds the start-up and the tenant-bound background helper.
+
 ## 5. Migration strategy: strangler on the same databases
 
 - New code lives in `api-go/` next to `api/`, so agents can read the PHP source.
