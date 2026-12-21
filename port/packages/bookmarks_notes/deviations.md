@@ -364,6 +364,31 @@ seeder) append to this file.
   depends on the absence of `bookmark_list-own`), so the handler carries it,
   the way the PHP CriteriaDto does.
 
+## 24. The seeder is registered as `bookmarksnotes:permissions`; the root seeder is not ported (task 100305)
+
+- **PHP** — `BookmarkPermissionSeeder`
+  (`api/packages/bookmarks_notes/database/seeders/BookmarkPermissionSeeder.php`)
+  is called from the root `PermissionsSeeder`
+  (`api/database/seeds/PermissionsSeeder.php:107`), which runs every
+  package's permission seeder in one place.
+- **Go** — the seeder lives in `api-go/bookmarksnotes/seeders.go` and is
+  registered with `app.Seeders` under the name `bookmarksnotes:permissions`
+  (the Go package name prefix, the way the tags package registers
+  `tags:permissions`); the Go application's seeder wiring calls the package
+  seeders directly. The root `PermissionsSeeder` is not ported.
+- **Why** — the Go port has no root seeder that aggregates the packages;
+  each package registers its own seeders, which `db:seed` runs. The
+  seeder's writes are the same find-or-create calls the PHP seeder makes.
+
+## 25. The `student` role is created by the seeder (task 100305)
+
+- **PHP** — `BookmarkPermissionSeeder` creates the `student` role with
+  `Role::findOrCreate('student', 'api')` alongside the `admin` role.
+- **Go** — the Go seeder creates both roles the same way (parity).
+- **Why** — recorded because the task names it: the `student` role does not
+  exist in the PHP application's base seed data either; the package seeder
+  is what creates it, and the Go port reproduces that.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP application:
@@ -396,9 +421,11 @@ These were checked and match the PHP application:
 
 ## Not yet ported (later tasks)
 
-- The policy (`BookmarkPolicy`) and the permission seeder
-  (`BookmarkPermissionSeeder`, as the `bookmarks:permissions` seeder).
-  The service, the repository and the DTOs are ported (task 100302; see
+- The policy (`BookmarkPolicy`) is replaced by the permissions middleware
+  and the handler-level owner check (deviation 14), not ported as a policy
+  type. The permission seeder (`BookmarkPermissionSeeder`) is ported as the
+  `bookmarksnotes:permissions` seeder (task 100305; deviations 24-25). The
+  service, the repository and the DTOs are ported (task 100302; see
   deviations 7-12); the learner routes carry the permission checks as
   `permissions.Require` middleware (deviation 14) and the admin routes do
   the same (task 100304; deviations 22-23).

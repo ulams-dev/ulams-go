@@ -1,9 +1,11 @@
 // Package bookmarksnotes is the Go port of the ULAMS bookmarks_notes
 // package (api/packages/bookmarks_notes): the bookmarks table migrations,
 // the Bookmark model with the core morph-alias convention, the service, the
-// four learner HTTP endpoints of BookmarkController (task 100303) and the
-// four admin HTTP endpoints of AdminBookmarkController (task 100304). The
-// policy and the permission seeder are ported by later tasks (see
+// four learner HTTP endpoints of BookmarkController (task 100303), the four
+// admin HTTP endpoints of AdminBookmarkController (task 100304) and the
+// permission seeder (BookmarkPermissionSeeder, as the
+// bookmarksnotes:permissions seeder, task 100305). The policy is replaced by
+// the permissions middleware and the handler-level owner check (see
 // port/packages/bookmarks_notes/deviations.md).
 package bookmarksnotes
 
@@ -41,11 +43,13 @@ func New() *Package {
 
 // Register installs the package's components. Laravel may call it more than
 // once; every call produces the same registrations: the migration list is
-// fixed and both migrations guard on the state they change, and
-// permissions.Define deduplicates the names it is given.
+// fixed and both migrations guard on the state they change, the seeder list
+// is fixed and the seeder is idempotent, and permissions.Define deduplicates
+// the names it is given.
 func (p *Package) Register(app *laravel.Registrar) error {
 	app.API(routes)
 	app.Migrations(migrations.All...)
+	app.Seeders(seeders...)
 	permissions.Define(
 		PermissionCreate, PermissionUpdate, PermissionDelete, PermissionList,
 		PermissionCreateOwn, PermissionUpdateOwn, PermissionDeleteOwn, PermissionListOwn,
