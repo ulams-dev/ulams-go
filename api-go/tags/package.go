@@ -3,9 +3,11 @@
 // morphable entity — over the tags table. The data layer (the migration,
 // the Tag model, the morph-alias helpers), the service layer (the tag
 // queries and writes behind the handlers, the tag_model_map resolution and
-// the contracts.Tags provider) and the HTTP layer (the six endpoints of
+// the contracts.Tags provider), the HTTP layer (the six endpoints of
 // TagsAPIController behind passport.Auth and the permission checks the PHP
-// policies carry) are ported.
+// policies carry) and the permission seeder (TagsPermissionSeeder, as the
+// tags:permissions seeder) are ported. The demo-data seeder (TagsSeeder)
+// is deferred until the courses package exists.
 package tags
 
 import (
@@ -31,7 +33,7 @@ const (
 )
 
 // Package installs the tags package: its routes, its migration, its
-// permission declarations and its contracts.Tags provider.
+// seeders, its permission declarations and its contracts.Tags provider.
 type Package struct{}
 
 // New returns the package.
@@ -52,11 +54,13 @@ func (tagsService) UniqueTagsFromActiveCourses(ctx context.Context) ([]string, e
 
 // Register installs the package's components. Laravel may call it more than
 // once; every call produces the same registrations: the migration list is
-// fixed, permissions.Define deduplicates the names it is given, and
+// fixed, the seeder list is fixed and the seeder is idempotent,
+// permissions.Define deduplicates the names it is given, and
 // contracts.Provide writes to the same registry.
 func (p *Package) Register(app *laravel.Registrar) error {
 	app.API(routes)
 	app.Migrations(migrations.All...)
+	app.Seeders(seeders...)
 	permissions.Define(PermissionCreate, PermissionDelete, PermissionList, PermissionUpdate)
 	contracts.Provide[contracts.Tags](app, tagsService{})
 

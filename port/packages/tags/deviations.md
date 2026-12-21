@@ -2,8 +2,9 @@
 
 Deliberate differences between the Go port (`api-go/tags/`) and the PHP
 application's behaviour. Each entry names the PHP behaviour, the Go
-behaviour, and why. Written for task 100101 (the tags data layer) and
-appended by task 100103 (the HTTP layer); later tasks append to this file.
+behaviour, and why. Written for task 100101 (the tags data layer),
+appended by task 100103 (the HTTP layer) and task 100104 (the seeders);
+later tasks append to this file.
 
 ## 1. Tag::$rules is dropped
 
@@ -228,6 +229,38 @@ appended by task 100103 (the HTTP layer); later tasks append to this file.
   an error branch, and a 500 reads truer for a database failure. The edge
   is accepted.
 
+## 19. The demo-data seeder (TagsSeeder) is not ported yet
+
+- **PHP** — `TagsSeeder`
+  (`api/packages/tags/database/seeders/TagsSeeder.php`) creates a `Course`
+  through the courses package's factory (guarded on
+  `class_exists('Ulams\Courses\Models\Course')`), registers the test
+  morphable class, and creates five tags ('Bestseller', 'Nowości',
+  'Promocje', 'Najlepsze hity', 'Na czasie') attached to it.
+- **Go** — the seeder is not registered; `api-go/tags/seeders.go` carries
+  only the `tags:permissions` seeder.
+- **Why** — the courses package is not ported yet, so the seeder cannot
+  create its `Course`: the tags package may not import the courses package
+  (the import rule), and the `contracts.Courses` interface carries only
+  `PublishedIDs`, no way to create a course. When the courses package is
+  ported, the courses task adds the contract method the demo seeder needs
+  and registers the `tags:demo` seeder with it. The PHP guard
+  (`class_exists`) makes the seeder a no-op without the courses package
+  anyway, so leaving it unregistered changes no behaviour.
+
+## 20. The permission labels are not read by the tags package
+
+- **PHP** — `api/packages/tags/resources/lang/{en,pl}/permissions.php`
+  hold the permission labels ('Create tag', 'Delete tag', 'List tags
+  (admin)', 'Update tag' and the Polish equivalents); the tags package
+  never reads them itself.
+- **Go** — the tags package reads no labels; the labels reach the admin UI
+  through the converted language files (`permissions.tags_create` etc.),
+  the way `lang:convert` merges them (compat deviation 3).
+- **Why** — parity with the PHP package, which only declares the labels
+  for the translations namespace; the Go port has no admin UI yet, and the
+  converted files already carry the labels.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP application:
@@ -264,11 +297,12 @@ These were checked and match the PHP application:
 
 ## Not yet ported (later tasks)
 
-- The permission seeder (`TagsPermissionSeeder`) and the `TagsSeeder`
-  (task 100104); the `ulams_tags.tag_model_map` configuration the
+- The demo-data seeder (`TagsSeeder`, deviation 19): deferred until the
+  courses package exists. The `ulams_tags.tag_model_map` configuration the
   `TagsSeeder` touches is ported as the `ULAMS_TAGS_TAG_MODEL_MAP`
   environment variable (deviation 9). See the inventory's Unknowns.
 
 The controllers, FormRequests, policy and routes are ported (task 100103);
-the Swagger annotations are recorded in deviation 13 for a future OpenAPI
-task.
+the permission seeder (`TagsPermissionSeeder`, as the `tags:permissions`
+seeder) is ported (task 100104); the Swagger annotations are recorded in
+deviation 13 for a future OpenAPI task.
