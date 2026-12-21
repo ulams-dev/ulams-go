@@ -2,8 +2,8 @@
 
 Deliberate differences between the Go port (`api-go/tags/`) and the PHP
 application's behaviour. Each entry names the PHP behaviour, the Go
-behaviour, and why. Written for task 100101 (the tags data layer); later
-tasks append to this file.
+behaviour, and why. Written for task 100101 (the tags data layer) and
+appended by task 100103 (the HTTP layer); later tasks append to this file.
 
 ## 1. Tag::$rules is dropped
 
@@ -161,6 +161,73 @@ tasks append to this file.
   answer titles; the handler task shapes the response. A null-title tag is
   an edge the PHP seeders and factories do not create.
 
+## 13. The Swagger annotations have no Go counterpart
+
+- **PHP** — `src/Http/Controllers/Swagger/TagsApiSwagger.php` (248 lines)
+  annotates the six operations with the operationIds `tags.get`,
+  `tags.unique.get`, `admin.tags.post`, `admin.tags.delete`,
+  `admin.tags.by-tag.get` and `admin.tags.unique.get`.
+- **Go** — no annotations: the port has no OpenAPI layer yet.
+- **Why** — the operationIds are recorded here for a future OpenAPI task;
+  the annotations are documentation-only and change no response.
+
+## 14. TagPolicy and AuthServiceProvider are replaced by route middleware
+
+- **PHP** — `TagPolicy` (`src/Policies/TagPolicy.php`) answers create/list/
+  delete from the Spatie permissions `tags_create`, `tags_list` and
+  `tags_delete`; `AuthServiceProvider` registers it for `Tag`, and the
+  FormRequests' `authorize()` plus the controller's
+  `$this->authorize('list', Tag::class)` run the policy.
+- **Go** — the permission checks ride on the routes as
+  `permissions.Require("tags_create")`, `permissions.Require("tags_delete")`
+  and `permissions.Require("tags_list")` (`routes.go`); the middleware
+  answers the 403 `{"error": "This action is unauthorized."}` a denied PHP
+  policy answers.
+- **Why** — the framework has no policy layer for package models; the
+  permission middleware is the house pattern (the porting skill, section 3).
+  The order matches: the middleware runs before the handler's validation,
+  the way PHP runs `authorize()` before the FormRequest's rules.
+
+## 15. AdministrableConfig::registerConfig is not ported
+
+- **PHP** — `UlamsTagsServiceProvider::boot` calls
+  `AdministrableConfig::registerConfig('ulams_tags.morphable_classes')`.
+- **Go** — not ported.
+- **Why** — the settings package is not ported yet and nothing reads the
+  key (the inventory's Unknowns records that the key does not even exist in
+  the package's config file).
+
+## 16. The role middleware alias is not registered
+
+- **PHP** — the provider registers the `role` middleware alias (Spatie
+  `RoleMiddleware`, `src/UlamsTagsServiceProvider.php`).
+- **Go** — not registered.
+- **Why** — no tags route uses it.
+
+## 17. A tags entry that is not a JSON object answers 422 in Go
+
+- **PHP** — `TagInsertRequest` validates `tags` as `required|array`; an
+  entry that is not an object (e.g. `["str"]`) passes validation and
+  `TagService::insert` skips it, having no `title` to read.
+- **Go** — the `TagInsert` input struct decodes `tags` into `[]TagEntry`;
+  an entry that is not a JSON object fails the list type rule and answers
+  422. Entries without a non-empty `title` are skipped in both.
+- **Why** — the Go input struct types the entries; accepting a
+  heterogeneous array would need an untyped field and a manual shape check.
+  The edge is accepted.
+
+## 18. An index query failure answers 500 in Go
+
+- **PHP** — `TagsAPIController@index` catches every exception and answers
+  `sendError($error->getMessage())`, whose default code is 404.
+- **Go** — the `Index` handler answers `web.Fail(err)`, a 500 for a database
+  failure. The `Create` handler keeps the PHP 404 catch-all
+  (`compat.Error(404, err.Error(), nil)`), as the task specifies.
+- **Why** — the index's only failure is a database error the PHP catch-all
+  would answer 404 with an SQL message; the task defines the index without
+  an error branch, and a 500 reads truer for a database failure. The edge
+  is accepted.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP application:
@@ -175,11 +242,33 @@ These were checked and match the PHP application:
   `tags_update` (`api/packages/tags/src/Enums/TagsPermissionsEnum.php`).
 - The morph-alias convention: the database stores the alias, the API shows
   the class name; unmapped values pass through unchanged.
+- The six routes (task 100103): same paths, verbs and guards as
+  `src/routes.php` — `GET /api/tags` and `GET /api/tags/unique` public, the
+  four `/api/admin/tags` endpoints behind `auth:api` (passport.Auth) and the
+  policy permissions (`tags_create`, `tags_delete`, `tags_list`); the static
+  `/admin/tags/unique` is registered before the `/admin/tags/{tag}`
+  parameter, as the PHP routes file orders them.
+- The envelopes and status codes (task 100103): `compat.OK`
+  (`{"success": true, "message": ..., "data": ...}`) and `compat.Error`
+  (`{"success": false, "message": ...}`) reproduce sendResponse/sendError;
+  create answers 200, not 201; destroy answers the empty `data` array on
+  success and the 404 `"Tag not found"` on a zero delete count; show answers
+  404 for an unknown id; the unique endpoints always answer 200 (PHP's 404
+  branch is unreachable); a failed validation answers the 422
+  `{"message": ..., "errors": {...}}` shape and a denied permission the 403
+  `{"error": "This action is unauthorized."}`.
+- The tag JSON shape (task 100103): `id`, `title`, `morphable_type` (the
+  class name behind the stored alias, via `morphClassOf`), `morphable_id`,
+  `created_at` and `updated_at`; the unique endpoints answer
+  `[{"title": "..."}]`, only the title field.
 
 ## Not yet ported (later tasks)
 
-- The controllers, FormRequests, policy, routes, Swagger annotations and the
-  permission seeder (tasks 3 and 4).
-- The `TagsSeeder` (task 4); the `ulams_tags.tag_model_map` configuration it
-  touches is ported as the `ULAMS_TAGS_TAG_MODEL_MAP` environment variable
-  (deviation 9). See the inventory's Unknowns.
+- The permission seeder (`TagsPermissionSeeder`) and the `TagsSeeder`
+  (task 100104); the `ulams_tags.tag_model_map` configuration the
+  `TagsSeeder` touches is ported as the `ULAMS_TAGS_TAG_MODEL_MAP`
+  environment variable (deviation 9). See the inventory's Unknowns.
+
+The controllers, FormRequests, policy and routes are ported (task 100103);
+the Swagger annotations are recorded in deviation 13 for a future OpenAPI
+task.
