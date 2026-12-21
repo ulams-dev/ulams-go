@@ -975,10 +975,13 @@ Every new endpoint gets a test that data of tenant A is invisible to tenant B on
 
 ## 12. Open points
 
-- `auth.Via` request guards: whether the framework's "current user" helpers
-  (`auth.User[T]`, `r.User[T]`) see a user set by a custom guard, or whether `passport`
-  must store the user itself and expose `passport.User(ctx)`. Task 000060 must confirm
-  this against the docs and a compiling test before choosing.
+- Resolved (task 000060-auth-guardc): the framework's "current user" helpers
+  (`auth.User[T]`, `r.User[T]`) do see a user set by an `auth.Via` request guard —
+  `RequestGuard.Handle` stores the guard's user in the request context with
+  `authguard.With`, and both helpers read it back. So `passport.User(ctx)` delegates to
+  `auth.User[models.User](ctx)` and the passport package stores no user of its own.
+  Confirmed against docs/authentication.md ("Stateless authentication") and the HTTP test
+  in `api-go/passport/middleware_test.go`.
 - Resolved (task 000040): `RefreshDatabase` wraps only the platform connection, and that
   is enough — `tenancytest.TwoTenants` creates real tenant databases with unique names,
   migrates them and drops them in cleanup; tenant connections are opened at runtime with

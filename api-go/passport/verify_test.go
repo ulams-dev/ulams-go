@@ -56,15 +56,17 @@ func generateKey(t *testing.T) testKey {
 
 // setPassportKey stores publicPEM as the tenant's Passport public key, both on
 // the struct tenancy.Run binds and on the tenant row, so HTTP-driven requests
-// resolve the same key.
+// resolve the same key. The row is updated before the struct field is set:
+// model.Update drops a column whose field already holds the value, so setting
+// the field first would keep the key out of the UPDATE.
 func setPassportKey(t *testing.T, client *laraveltest.Client, tenant *tenancy.Tenant, publicPEM string) {
 	t.Helper()
-
-	tenant.PassportPublicKey = &crypt.Encrypted[string]{Value: publicPEM}
 
 	if err := model.Update(client.Context(), tenant, db.Values{"passport_public_key": publicPEM}); err != nil {
 		t.Fatalf("persisting the %s tenant's public key: %v", tenant.Slug, err)
 	}
+
+	tenant.PassportPublicKey = &crypt.Encrypted[string]{Value: publicPEM}
 }
 
 // createTokenRow writes an oauth_access_tokens row to tenant's database, the
