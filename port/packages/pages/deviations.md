@@ -133,3 +133,99 @@ tasks append to this file.
 - **Why** — the framework's error return is the straightforward Go
   counterpart of the try/catch; a caller that wants the PHP behaviour
   ignores the error.
+
+The entries below were written for task 100203 (the HTTP layer).
+
+## 12. The Swagger contracts have no Go counterpart
+
+- **PHP** — `PagesAdminApiContract.php` and `PagesApiContract.php`
+  (`api/packages/pages/src/Http/Controllers/Contracts/`) carry the
+  OpenAPI annotations: the operationIds `admin.pages.get`, `pages.create`,
+  `pages.update`, `pages.delete`, `admin.pages.by-id.get`, `pages.get`
+  and `pages.by-slug.get`. The create contract documents a 409 response
+  for a duplicate slug.
+- **Go** — the port has no OpenAPI layer yet; the operationIds are
+  recorded here for a future OpenAPI task. A duplicate slug answers 422
+  from the `unique:pages` validation, the way the PHP validation does.
+- **Why** — the documented 409 is unreachable in PHP too: the validation
+  rule rejects the duplicate before the controller runs (entry 8), so
+  the 422 is parity, not a deviation.
+
+## 13. PagePolicy and AuthServiceProvider are replaced by route middleware
+
+- **PHP** — `PagePolicy`
+  (`api/packages/pages/src/Policies/PagePolicy.php`) maps the five Gate
+  abilities to the Spatie permissions; `AuthServiceProvider` registers it
+  for the Page model; each admin FormRequest's `authorize()` calls
+  `Gate::allows`.
+- **Go** — the permission checks ride on the admin routes as
+  `permissions.Require("page_list")`, `permissions.Require("page_read")`,
+  `permissions.Require("page_create")`, `permissions.Require("page_update")`
+  and `permissions.Require("page_delete")` (`api-go/pages/routes.go`); the
+  middleware answers the 403 `{"error": "This action is unauthorized."}` a
+  denied PHP policy answers. The front read's `active` check (the
+  `readFront` policy) is a handler-level 403 with the same body.
+- **Why** — a policy that only maps abilities to Spatie permission names
+  has no Go counterpart beyond the route middleware (the skill, section 3).
+
+## 14. The permission check answers 403 before the existence check answers 404
+
+- **PHP** — `PageReadRequest`, `PageUpdateRequest` and
+  `PageDeleteRequest` run `Page::findOrFail` inside `authorize()`
+  **before** the Gate check
+  (`api/packages/pages/src/Http/Requests/Page*Request.php`): an
+  authenticated user without the permission gets a 404 for a missing id.
+- **Go** — the `permissions.Require` middleware answers the 403 before the
+  handler runs, so a user without the permission gets a 403 for a missing
+  id.
+- **Why** — the middleware runs before the handler; reproducing the PHP
+  order would mean moving the permission check into the handlers.
+
+## 15. The delete success message is the PHP copy-paste bug (parity)
+
+- **PHP** — `PagesAdminApiController::delete` answers
+  `sendResponse($deleted, __("page updated successfully"))`
+  (`api/packages/pages/src/Http/Controllers/PagesAdminApiController.php`,
+  line 65) — the message of the update endpoint.
+- **Go** — the `Destroy` handler answers the same message, and `data` is
+  the boolean `true`.
+- **Why** — parity: the bug is reported as-is.
+
+## 16. An absent active on create defaults to true
+
+- **PHP** — `PagesAdminApiController::create` passes
+  `$request->get('active')` (null when absent) to
+  `PageService::insert(..., bool $active)`
+  (`api/packages/pages/src/Http/Services/PageService.php`, line 49): PHP
+  8's coercive typing turns the null into a TypeError, so a create without
+  `active` answers 500.
+- **Go** — the `PageCreate` input's `Active` is a `*bool`; an absent
+  `active` defaults to `true`, the database column default.
+- **Why** — a task decision: the Go input treats the absent flag as the
+  column default instead of reproducing the TypeError.
+
+## 17. The provider's publishes tags are not ported
+
+- **PHP** — `UlamsPagesServiceProvider::boot()` publishes the migrations
+  under the tag `pages-migrations` and the seeders under `pages-seeders`
+  (`api/packages/pages/src/UlamsPagesServiceProvider.php`, lines 24-31),
+  and reads `config('ulams.tags.ignore_migrations')` (always null; entry 4).
+- **Go** — no publishes layer: the migrations are registered
+  unconditionally in `Package.Register`; the seeders are not ported (the
+  `DatabaseSeeder` creates 10 factory pages and the Go tests build their
+  fixtures directly — entry 2).
+- **Why** — the Go port has no vendor:publish layer, and the config read
+  is dead code (entry 4).
+
+## 18. The admin list's query validation is lenient
+
+- **PHP** — `PageListingRequest::rules()` validates the query parameters
+  (`title`/`slug` sometimes string, `author_id` sometimes integer
+  `exists:users,id`, `order_by` in `id,title,slug,author_id,active,created_at`,
+  `order` in `ASC,DESC`): an invalid value answers 422.
+- **Go** — `r.Query[PageList]` is lenient for optional fields: a query
+  parameter that does not fit its field or fails a rule is dropped and the
+  field keeps its zero value instead of failing the request.
+- **Why** — framework behaviour: the query binding drops bad optional
+  parameters (the framework's `Request.Query` contract); the endpoints'
+  behaviour for valid values is unchanged.

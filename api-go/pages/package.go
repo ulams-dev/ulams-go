@@ -2,10 +2,9 @@
 // (api/packages/pages): static content pages — a slug, a title, an author,
 // markdown content and an active flag — over the pages table. The data layer
 // (the two migrations, the Page model), the service layer (the page queries
-// and writes behind the handlers, the contracts.Pages provider) and the five
-// permission declarations are ported; the HTTP layer (the two public and
-// five admin endpoints of PagesApiController and PagesAdminApiController)
-// follows in the later tasks.
+// and writes behind the handlers, the contracts.Pages provider), the five
+// permission declarations and the HTTP layer (the two public and five admin
+// endpoints of PagesApiController and PagesAdminApiController) are ported.
 package pages
 
 import (
@@ -30,8 +29,8 @@ const (
 	PermissionDelete = "page_delete"
 )
 
-// Package installs the pages package: its migrations, its permission
-// declarations and its contracts.Pages provider.
+// Package installs the pages package: its routes, its migrations, its
+// permission declarations and its contracts.Pages provider.
 type Package struct{}
 
 // New returns the package.
@@ -88,9 +87,11 @@ func pageRef(page Page) contracts.PageRef {
 // Register installs the package's components. Laravel may call it more than
 // once; every call produces the same registrations: the migration list is
 // fixed and both migrations guard on the absence of what they create,
-// permissions.Define deduplicates the names it is given, and
-// contracts.Provide writes to the same registry.
+// permissions.Define deduplicates the names it is given,
+// contracts.Provide writes to the same registry and the route registration
+// replaces the group's routes with the same set.
 func (p *Package) Register(app *laravel.Registrar) error {
+	app.API(routes)
 	app.Migrations(migrations.All...)
 	permissions.Define(PermissionList, PermissionRead, PermissionCreate, PermissionUpdate, PermissionDelete)
 	contracts.Provide[contracts.Pages](app, pagesService{})
