@@ -9,6 +9,7 @@ import (
 
 	"app/commands"
 	"app/compat"
+	"app/contracts"
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
@@ -37,7 +38,7 @@ func Options() laravel.Options {
 			m.Proxies = []string{"*"}
 		},
 
-		Packages: []laravel.Package{tenancy.New(), permissions.New(), compat.New()},
+		Packages: []laravel.Package{tenancy.New(), permissions.New(), compat.New(), contracts.New()},
 
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,
