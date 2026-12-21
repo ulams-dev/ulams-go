@@ -21,7 +21,7 @@ import (
 func createUser(t *testing.T, client *laraveltest.Client, name, email string) models.User {
 	t.Helper()
 
-	user := models.User{Name: name, Email: email, Password: "secret"}
+	user := models.User{Name: name, Email: &email, Password: "secret"}
 	if err := model.Create(client.Context(), &user); err != nil {
 		t.Fatalf("creating the user: %v", err)
 	}

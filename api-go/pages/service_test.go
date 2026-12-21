@@ -34,7 +34,7 @@ func createAuthor(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenan
 
 	var author models.User
 	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
-		author = models.User{Name: "Alice", Email: "alice@a.test"}
+		author = models.User{Name: "Alice", Email: strPtr("alice@a.test")}
 
 		return model.Create(ctx, &author)
 	}); err != nil {
@@ -117,7 +117,7 @@ func TestListPagesFiltersSortsAndPaginates(t *testing.T) {
 	a, _ := tenancytest.TwoTenants(t, client)
 	author := createAuthor(t, client, a)
 
-	other := models.User{Name: "Bob", Email: "bob@a.test"}
+	other := models.User{Name: "Bob", Email: strPtr("bob@a.test")}
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		return model.Create(ctx, &other)
 	}); err != nil {

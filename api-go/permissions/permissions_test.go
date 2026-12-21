@@ -172,7 +172,7 @@ func tenantUser(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant,
 
 	var user models.User
 	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
-		user = models.User{Name: name, Email: email}
+		user = models.User{Name: name, Email: &email}
 
 		return model.Create(ctx, &user)
 	}); err != nil {
@@ -203,7 +203,7 @@ func TestCanSeesADirectPermission(t *testing.T) {
 	a, _ := tenancytest.TwoTenants(t, client)
 
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		user := models.User{Name: "Alice", Email: "alice@a.test"}
+		user := models.User{Name: "Alice", Email: strPtr("alice@a.test")}
 		if err := model.Create(ctx, &user); err != nil {
 			return err
 		}
@@ -267,7 +267,7 @@ func TestCanSeesAPermissionThroughARole(t *testing.T) {
 	a, _ := tenancytest.TwoTenants(t, client)
 
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		user := models.User{Name: "Tina", Email: "tina@a.test"}
+		user := models.User{Name: "Tina", Email: strPtr("tina@a.test")}
 		if err := model.Create(ctx, &user); err != nil {
 			return err
 		}
@@ -348,7 +348,7 @@ func TestRemoveAndSyncRolesChangeTheGrants(t *testing.T) {
 	a, _ := tenancytest.TwoTenants(t, client)
 
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		user := models.User{Name: "Sam", Email: "sam@a.test"}
+		user := models.User{Name: "Sam", Email: strPtr("sam@a.test")}
 		if err := model.Create(ctx, &user); err != nil {
 			return err
 		}
@@ -507,3 +507,7 @@ func TestSyncPermissionsCommandForOneTenant(t *testing.T) {
 		}
 	}
 }
+
+// strPtr answers a pointer to s; the users table's email column is
+// nullable, so the model field is a pointer.
+func strPtr(s string) *string { return &s }

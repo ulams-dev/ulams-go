@@ -70,7 +70,7 @@ func TestAuthMiddleware(t *testing.T) {
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		user = models.User{
 			Name:  "Alice",
-			Email: "alice@a.test",
+			Email: strPtr("alice@a.test"),
 		}
 
 		return model.Create(ctx, &user)
@@ -130,3 +130,7 @@ func TestAuthMiddleware(t *testing.T) {
 		assertUnauthenticated(t, getMe(t, client, tenancytest.HostB, token))
 	})
 }
+
+// strPtr answers a pointer to s; the users table's email column is
+// nullable, so the model field is a pointer.
+func strPtr(s string) *string { return &s }

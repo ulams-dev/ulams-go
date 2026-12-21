@@ -87,9 +87,10 @@ func SeedDemo(ctx context.Context) error {
 			return err
 		}
 
+		email := fmt.Sprintf("demo-author-%d@example.test", i)
 		user := models.User{
 			Name:     fmt.Sprintf("Demo Author %d", i),
-			Email:    fmt.Sprintf("demo-author-%d@example.test", i),
+			Email:    &email,
 			Password: password,
 		}
 		if err := model.Create(ctx, &user); err != nil {

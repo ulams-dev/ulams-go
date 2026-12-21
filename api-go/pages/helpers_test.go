@@ -179,7 +179,7 @@ func createUser(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant,
 
 	var user models.User
 	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
-		user = models.User{Name: name, Email: email}
+		user = models.User{Name: name, Email: &email}
 
 		return model.Create(ctx, &user)
 	}); err != nil {
@@ -233,3 +233,7 @@ func apiRequest(method, path, host, token string, body any) *http.Request {
 
 	return request
 }
+
+// strPtr answers a pointer to s; the users table's email column is
+// nullable, so the model field is a pointer.
+func strPtr(s string) *string { return &s }

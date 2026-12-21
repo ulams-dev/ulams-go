@@ -110,7 +110,7 @@ func TestAPageRoundTripsThroughTheDatabase(t *testing.T) {
 
 	var author models.User
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		author = models.User{Name: "Alice", Email: "alice@a.test"}
+		author = models.User{Name: "Alice", Email: strPtr("alice@a.test")}
 		return model.Create(ctx, &author)
 	}); err != nil {
 		t.Fatalf("creating the author: %v", err)
@@ -173,7 +173,7 @@ func TestPagesMigrationsAreIdempotent(t *testing.T) {
 
 	var author models.User
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		author = models.User{Name: "Alice", Email: "alice@a.test"}
+		author = models.User{Name: "Alice", Email: strPtr("alice@a.test")}
 		return model.Create(ctx, &author)
 	}); err != nil {
 		t.Fatalf("creating the author: %v", err)
@@ -236,7 +236,7 @@ func TestPagesAreInvisibleAcrossTenants(t *testing.T) {
 
 	var author models.User
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		author = models.User{Name: "Alice", Email: "alice@a.test"}
+		author = models.User{Name: "Alice", Email: strPtr("alice@a.test")}
 		return model.Create(ctx, &author)
 	}); err != nil {
 		t.Fatalf("creating the author: %v", err)

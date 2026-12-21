@@ -224,7 +224,7 @@ func createUser(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant)
 
 	var user models.User
 	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
-		user = models.User{Name: "Alice", Email: "alice@a.test"}
+		user = models.User{Name: "Alice", Email: strPtr("alice@a.test")}
 		return model.Create(ctx, &user)
 	}); err != nil {
 		t.Fatalf("creating the user: %v", err)

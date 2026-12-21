@@ -6,27 +6,61 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+
+	"app/tenancy"
 )
 
+// User is the app-level user model, the Go port of Ulams\Core\Models\User
+// (api/packages/core/src/Models/User.php). The columns follow the PHP
+// schema's naming exactly; nullable columns are pointers. The PHP
+// accessors have no framework counterpart, so they are methods below —
+// their JSON exposure is the consuming resources' job (the auth package's
+// UserResource, not yet ported); see port/packages/core/deviations.md.
 type User struct {
-	ID              int64      `json:"id"`
-	Name            string     `json:"name"`
-	Email           string     `json:"email"`
-	// FirstName and LastName are the name columns the PHP users table
-	// carries (Ulams\Core\Models\User); the bookmarks UserResource renders
-	// them (task 100303). The migration
-	// 0001_01_01_000006_add_name_columns_to_users_table adds them.
-	FirstName       string     `json:"first_name"`
-	LastName        string     `json:"last_name"`
-	EmailVerifiedAt *time.Time `json:"email_verified_at"`
-	Password        string     `json:"-"`
-	RememberToken   *string    `json:"-"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	// Email is nullable in the PHP users table
+	// (string('email', 120)->nullable()): users created through a social
+	// login may hold no email. The migration
+	// 0001_01_01_000007_add_ulams_user_columns aligns the column's
+	// nullability and length with the PHP schema.
+	Email     *string `json:"email"`
+	FirstName string  `json:"first_name"`
+	LastName  string  `json:"last_name"`
+	// Phone and the columns below complete the PHP users table
+	// (Ulams\Core\Models\User); the migration
+	// 0001_01_01_000007_add_ulams_user_columns adds them.
+	Phone     *string `json:"phone"`
+	// IsActive carries the PHP column default through db:",default": an
+	// insert that leaves it out gets the database default (true), the way
+	// the PHP users table's boolean default(true) applies.
+	IsActive           bool       `json:"is_active" db:",default"`
+	Password           string     `json:"-"`
+	RememberToken      *string    `json:"-"`
+	PasswordResetToken *string    `json:"-"`
+	EmailVerifiedAt    *time.Time `json:"email_verified_at"`
+	PathAvatar         *string    `json:"path_avatar"`
+	Gender             *int64     `json:"gender"`
+	Age                *int64     `json:"age"`
+	Country            *string    `json:"country"`
+	City               *string    `json:"city"`
+	Street             *string    `json:"street"`
+	Postcode           *string    `json:"postcode"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 	// DeletedAt is the soft-delete column the PHP users table carries
 	// (Ulams\Core\Models\User uses Eloquent's SoftDeletes trait); the
 	// compat package's soft-delete helpers read and write it.
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+	// CurrentTimezone carries the PHP column default through db:",default"
+	// the way IsActive carries is_active's: an insert that leaves it out
+	// gets the database default ('UTC').
+	CurrentTimezone *string `json:"current_timezone" db:",default"`
+	// OnboardingCompleted has no PHP migration anywhere in the repository
+	// but the auth package reads and writes it; the guarded migration
+	// 0001_01_01_000007_add_ulams_user_columns adds it. See
+	// port/packages/core/deviations.md.
+	OnboardingCompleted bool `json:"onboarding_completed"`
 }
 
 var _ auth.Authenticatable = User{}
@@ -45,6 +79,52 @@ func (u User) AuthRememberToken() string {
 	}
 
 	return *u.RememberToken
+}
+
+// FullName is the Go counterpart of the PHP User's getNameAttribute
+// accessor: the first and last name joined with a space. The PHP model
+// appends it to the JSON through $appends; the consuming resources call it
+// (the auth package's UserResource, not yet ported).
+func (u User) FullName() string {
+	return u.FirstName + " " + u.LastName
+}
+
+// EmailVerified is the Go counterpart of the PHP User's
+// getEmailVerifiedAttribute accessor: whether the email is verified. The
+// consuming resources call it.
+func (u User) EmailVerified() bool {
+	return u.EmailVerifiedAt != nil
+}
+
+// AvatarURL is the Go counterpart of the PHP User's
+// getAvatarUrlAttribute accessor: the tenant disk URL of path_avatar, or
+// nil when the user has no avatar (PHP answers null for an empty
+// path_avatar). The PHP model appends it to the JSON through $appends; the
+// consuming resources call it.
+func (u User) AvatarURL(ctx context.Context) (*string, error) {
+	if u.PathAvatar == nil || *u.PathAvatar == "" {
+		return nil, nil
+	}
+
+	disk, err := tenancy.Disk(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	url, err := disk.URL(ctx, *u.PathAvatar)
+	if err != nil {
+		return nil, err
+	}
+
+	return &url, nil
+}
+
+// MorphName is the Go counterpart of the PHP User's getMorphClass: every
+// user class is the same table, so all of them are stored under the one
+// "user" morph alias (Ulams\Core\Support\MorphMap::USER). The permissions
+// package stores the same value in model_has_roles.model_type.
+func (u User) MorphName() string {
+	return "user"
 }
 
 func CurrentUser(ctx context.Context) *User {

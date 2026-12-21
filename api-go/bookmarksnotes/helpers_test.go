@@ -220,7 +220,7 @@ func createUserWithNames(t *testing.T, client *laraveltest.Client, tenant tenanc
 
 	var user models.User
 	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
-		user = models.User{Name: name, Email: email, FirstName: name, LastName: "Lastname"}
+		user = models.User{Name: name, Email: &email, FirstName: name, LastName: "Lastname"}
 
 		return model.Create(ctx, &user)
 	}); err != nil {
