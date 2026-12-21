@@ -50,7 +50,7 @@ func seedBookmark(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenan
 	var bookmark bookmarksnotes.Bookmark
 	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
 		var err error
-		bookmark, err = bookmarksnotes.CreateBookmark(ctx, owner.ID, value, bookmarkableType, bookmarkableID)
+		bookmark, err = bookmarksnotes.StoreBookmark(ctx, owner.ID, value, bookmarkableType, bookmarkableID)
 
 		return err
 	}); err != nil {
@@ -88,7 +88,7 @@ func TestCreateBookmarkStoresABookmark(t *testing.T) {
 	value := "a useful lesson"
 	created := seedBookmark(t, client, a, owner, &value, "topic", 7)
 	if created.ID == 0 {
-		t.Fatal("CreateBookmark did not set the bookmark id")
+		t.Fatal("StoreBookmark did not set the bookmark id")
 	}
 
 	// The row reads back with the columns the service wrote: the value,
@@ -138,10 +138,10 @@ func TestUpdateBookmarkChangesValueAndUser(t *testing.T) {
 	var updated bookmarksnotes.Bookmark
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		var err error
-		updated, err = bookmarksnotes.UpdateBookmark(ctx, bookmark.ID, other.ID, &newValue, "course", 5)
+		updated, err = bookmarksnotes.ModifyBookmark(ctx, bookmark.ID, other.ID, &newValue, "course", 5)
 		return err
 	}); err != nil {
-		t.Fatalf("UpdateBookmark: %v", err)
+		t.Fatalf("ModifyBookmark: %v", err)
 	}
 
 	if updated.Value == nil || *updated.Value != newValue {
@@ -173,14 +173,14 @@ func TestUpdateBookmarkChangesValueAndUser(t *testing.T) {
 	// A missing id answers the 404 the PHP findOrFail raises.
 	var missingErr error
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		_, missingErr = bookmarksnotes.UpdateBookmark(ctx, 999999, other.ID, &newValue, "course", 5)
+		_, missingErr = bookmarksnotes.ModifyBookmark(ctx, 999999, other.ID, &newValue, "course", 5)
 		return nil
 	}); err != nil {
 		t.Fatalf("running the missing-id update: %v", err)
 	}
 	var notFound *db.NotFoundError
 	if !errors.As(missingErr, &notFound) {
-		t.Fatalf("UpdateBookmark with a missing id = %v, want *db.NotFoundError", missingErr)
+		t.Fatalf("ModifyBookmark with a missing id = %v, want *db.NotFoundError", missingErr)
 	}
 }
 
@@ -192,9 +192,9 @@ func TestDeleteBookmarkRemovesTheRow(t *testing.T) {
 	bookmark := seedBookmark(t, client, a, owner, strPtr("doomed"), "topic", 7)
 
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		return bookmarksnotes.DeleteBookmark(ctx, bookmark.ID)
+		return bookmarksnotes.RemoveBookmark(ctx, bookmark.ID)
 	}); err != nil {
-		t.Fatalf("DeleteBookmark: %v", err)
+		t.Fatalf("RemoveBookmark: %v", err)
 	}
 
 	// The row is gone: a read answers the 404 ...
@@ -214,13 +214,13 @@ func TestDeleteBookmarkRemovesTheRow(t *testing.T) {
 	// findOrFail does.
 	var deleteErr error
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		deleteErr = bookmarksnotes.DeleteBookmark(ctx, bookmark.ID)
+		deleteErr = bookmarksnotes.RemoveBookmark(ctx, bookmark.ID)
 		return nil
 	}); err != nil {
 		t.Fatalf("running the second delete: %v", err)
 	}
 	if !errors.As(deleteErr, &notFound) {
-		t.Fatalf("DeleteBookmark with a missing id = %v, want *db.NotFoundError", deleteErr)
+		t.Fatalf("RemoveBookmark with a missing id = %v, want *db.NotFoundError", deleteErr)
 	}
 }
 
@@ -243,10 +243,10 @@ func TestListBookmarksAppliesCriteria(t *testing.T) {
 		var result *pagination.Paginator[bookmarksnotes.Bookmark]
 		if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 			var err error
-			result, err = bookmarksnotes.ListBookmarks(ctx, criteria, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{})
+			result, err = bookmarksnotes.ListAllBookmarks(ctx, criteria, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{})
 			return err
 		}); err != nil {
-			t.Fatalf("ListBookmarks with %+v: %v", criteria, err)
+			t.Fatalf("ListAllBookmarks with %+v: %v", criteria, err)
 		}
 
 		return idsOf(result.Items())
@@ -294,10 +294,10 @@ func TestListBookmarksAppliesCriteria(t *testing.T) {
 	var result *pagination.Paginator[bookmarksnotes.Bookmark]
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		var err error
-		result, err = bookmarksnotes.ListBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{})
+		result, err = bookmarksnotes.ListAllBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{})
 		return err
 	}); err != nil {
-		t.Fatalf("ListBookmarks: %v", err)
+		t.Fatalf("ListAllBookmarks: %v", err)
 	}
 	for _, item := range result.Items() {
 		if item.User == nil {
@@ -350,10 +350,10 @@ func TestListBookmarksOrdersByIdDescendingByDefault(t *testing.T) {
 	var result *pagination.Paginator[bookmarksnotes.Bookmark]
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		var err error
-		result, err = bookmarksnotes.ListBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{})
+		result, err = bookmarksnotes.ListAllBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{})
 		return err
 	}); err != nil {
-		t.Fatalf("ListBookmarks: %v", err)
+		t.Fatalf("ListAllBookmarks: %v", err)
 	}
 	if ids := idsInOrder(result.Items()); !slices.Equal(ids, wantDesc) {
 		t.Errorf("the default order = %v, want id descending %v", ids, wantDesc)
@@ -363,10 +363,10 @@ func TestListBookmarksOrdersByIdDescendingByDefault(t *testing.T) {
 	var asc *pagination.Paginator[bookmarksnotes.Bookmark]
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		var err error
-		asc, err = bookmarksnotes.ListBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{Column: "id", Direction: "asc"})
+		asc, err = bookmarksnotes.ListAllBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{Column: "id", Direction: "asc"})
 		return err
 	}); err != nil {
-		t.Fatalf("ListBookmarks by id asc: %v", err)
+		t.Fatalf("ListAllBookmarks by id asc: %v", err)
 	}
 	if ids := idsInOrder(asc.Items()); !slices.Equal(ids, []int64{first.ID, second.ID, third.ID}) {
 		t.Errorf("the id asc order = %v, want %v", ids, []int64{first.ID, second.ID, third.ID})
@@ -377,10 +377,10 @@ func TestListBookmarksOrdersByIdDescendingByDefault(t *testing.T) {
 	var unknown *pagination.Paginator[bookmarksnotes.Bookmark]
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		var err error
-		unknown, err = bookmarksnotes.ListBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{Column: "nonexistent"})
+		unknown, err = bookmarksnotes.ListAllBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{Column: "nonexistent"})
 		return err
 	}); err != nil {
-		t.Fatalf("ListBookmarks by an unknown column: %v", err)
+		t.Fatalf("ListAllBookmarks by an unknown column: %v", err)
 	}
 	if ids := idsInOrder(unknown.Items()); !slices.Equal(ids, wantDesc) {
 		t.Errorf("the unknown-column order = %v, want the id descending default %v", ids, wantDesc)
@@ -401,10 +401,10 @@ func TestListBookmarksPaginates(t *testing.T) {
 	var result *pagination.Paginator[bookmarksnotes.Bookmark]
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		var err error
-		result, err = bookmarksnotes.ListBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 2, Size: 2}, bookmarksnotes.BookmarkOrder{})
+		result, err = bookmarksnotes.ListAllBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 2, Size: 2}, bookmarksnotes.BookmarkOrder{})
 		return err
 	}); err != nil {
-		t.Fatalf("ListBookmarks page 2: %v", err)
+		t.Fatalf("ListAllBookmarks page 2: %v", err)
 	}
 
 	items := result.Items()
@@ -424,10 +424,10 @@ func TestListBookmarksPaginates(t *testing.T) {
 	var full *pagination.Paginator[bookmarksnotes.Bookmark]
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		var err error
-		full, err = bookmarksnotes.ListBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 0}, bookmarksnotes.BookmarkOrder{})
+		full, err = bookmarksnotes.ListAllBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 0}, bookmarksnotes.BookmarkOrder{})
 		return err
 	}); err != nil {
-		t.Fatalf("ListBookmarks without a size: %v", err)
+		t.Fatalf("ListAllBookmarks without a size: %v", err)
 	}
 	if full.PerPage() != 15 || len(full.Items()) != 5 {
 		t.Errorf("the default per-page = %d with %d items, want 15 with 5", full.PerPage(), len(full.Items()))
@@ -445,10 +445,10 @@ func TestBookmarkServicesStayPerTenant(t *testing.T) {
 	var inA *pagination.Paginator[bookmarksnotes.Bookmark]
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		var err error
-		inA, err = bookmarksnotes.ListBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{})
+		inA, err = bookmarksnotes.ListAllBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{})
 		return err
 	}); err != nil {
-		t.Fatalf("ListBookmarks on tenant a: %v", err)
+		t.Fatalf("ListAllBookmarks on tenant a: %v", err)
 	}
 	if inA.Total() != 1 {
 		t.Errorf("tenant a holds %d bookmarks, want 1", inA.Total())
@@ -458,10 +458,10 @@ func TestBookmarkServicesStayPerTenant(t *testing.T) {
 	var inB *pagination.Paginator[bookmarksnotes.Bookmark]
 	if err := tenancy.Run(client.Context(), b, func(ctx context.Context) error {
 		var err error
-		inB, err = bookmarksnotes.ListBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{})
+		inB, err = bookmarksnotes.ListAllBookmarks(ctx, bookmarksnotes.BookmarkCriteria{}, pagination.Page{Number: 1, Size: 15}, bookmarksnotes.BookmarkOrder{})
 		return err
 	}); err != nil {
-		t.Fatalf("ListBookmarks on tenant b: %v", err)
+		t.Fatalf("ListAllBookmarks on tenant b: %v", err)
 	}
 	if inB.Total() != 0 {
 		t.Errorf("tenant b holds %d bookmarks, want 0", inB.Total())

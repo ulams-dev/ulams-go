@@ -129,15 +129,18 @@ func (o BookmarkOrder) apply(q *model.Builder[Bookmark]) *model.Builder[Bookmark
 	return q.OrderByDesc(column)
 }
 
-// CreateBookmark stores a bookmark of the user with the given id and
-// returns it, the way BookmarkService::create does with the
-// CreateBookmarkDto: the value is nullable (a plain bookmark, not a note),
-// the bookmarkable_type goes through canonicalMorphType the way the PHP
-// model's MorphType cast canonicalises a class name to its alias on write,
-// and the user_id is the owner the caller passes — the PHP DTO defaults it
-// to auth()->id() when the request carries none, a decision the handler
-// makes.
-func CreateBookmark(ctx context.Context, userID int64, value *string, bookmarkableType string, bookmarkableID int64) (Bookmark, error) {
+// StoreBookmark stores a bookmark of the user with the given id and returns
+// it, the way BookmarkService::create does with the CreateBookmarkDto: the
+// value is nullable (a plain bookmark, not a note), the bookmarkable_type
+// goes through canonicalMorphType the way the PHP model's MorphType cast
+// canonicalises a class name to its alias on write, and the user_id is the
+// owner the caller passes — the PHP DTO defaults it to auth()->id() when the
+// request carries none, a decision the handler makes.
+//
+// The function is named StoreBookmark, not CreateBookmark, because the HTTP
+// layer's input struct carries that name (task 100303); see
+// port/packages/bookmarks_notes/deviations.md.
+func StoreBookmark(ctx context.Context, userID int64, value *string, bookmarkableType string, bookmarkableID int64) (Bookmark, error) {
 	bookmark := Bookmark{
 		UserID:           userID,
 		Value:            value,
@@ -151,7 +154,7 @@ func CreateBookmark(ctx context.Context, userID int64, value *string, bookmarkab
 	return bookmark, nil
 }
 
-// UpdateBookmark writes the bookmark's value, owner and bookmarkable pair
+// ModifyBookmark writes the bookmark's value, owner and bookmarkable pair
 // and returns it, the way BookmarkService::update does with the
 // UpdateBookmarkDto: the repository finds the row (a missing id answers
 // *db.NotFoundError, the 404 the PHP findOrFail raises), fills it with the
@@ -162,7 +165,11 @@ func CreateBookmark(ctx context.Context, userID int64, value *string, bookmarkab
 // through canonicalMorphType, the way the PHP model's MorphType cast
 // does. model.Update writes only the columns whose values differ and
 // stamps updated_at, the way Eloquent's fill-and-save does.
-func UpdateBookmark(ctx context.Context, id int64, userID int64, value *string, bookmarkableType string, bookmarkableID int64) (Bookmark, error) {
+//
+// The function is named ModifyBookmark, not UpdateBookmark, because the
+// HTTP layer's input struct carries that name (task 100303); see
+// port/packages/bookmarks_notes/deviations.md.
+func ModifyBookmark(ctx context.Context, id int64, userID int64, value *string, bookmarkableType string, bookmarkableID int64) (Bookmark, error) {
 	bookmark, err := model.Find[Bookmark](ctx, id)
 	if err != nil {
 		return Bookmark{}, err
@@ -180,10 +187,14 @@ func UpdateBookmark(ctx context.Context, id int64, userID int64, value *string, 
 	return bookmark, nil
 }
 
-// DeleteBookmark removes the bookmark, the way BookmarkService::delete
-// does: a missing id answers *db.NotFoundError, the 404 the PHP
-// findOrFail raises.
-func DeleteBookmark(ctx context.Context, id int64) error {
+// RemoveBookmark removes the bookmark, the way BookmarkService::delete
+// does: a missing id answers *db.NotFoundError, the 404 the PHP findOrFail
+// raises.
+//
+// The function is named RemoveBookmark, not DeleteBookmark, because the
+// HTTP layer's input struct carries that name (task 100303); see
+// port/packages/bookmarks_notes/deviations.md.
+func RemoveBookmark(ctx context.Context, id int64) error {
 	bookmark, err := model.Find[Bookmark](ctx, id)
 	if err != nil {
 		return err
@@ -192,12 +203,16 @@ func DeleteBookmark(ctx context.Context, id int64) error {
 	return model.Delete(ctx, &bookmark)
 }
 
-// ListBookmarks returns one page of the tenant's bookmarks with the
+// ListAllBookmarks returns one page of the tenant's bookmarks with the
 // criteria applied, the ordering and the user relation loaded, the way
 // BookmarkService::findAll does with the BookmarkRepository::findAll: the
 // repository eager-loads user (with(['user'])), applies the criteria,
 // orders and paginates. The handler shapes the response.
-func ListBookmarks(ctx context.Context, criteria BookmarkCriteria, page pagination.Page, order BookmarkOrder) (*pagination.Paginator[Bookmark], error) {
+//
+// The function is named ListAllBookmarks, not ListBookmarks, because the
+// HTTP layer's input struct carries that name (task 100303); see
+// port/packages/bookmarks_notes/deviations.md.
+func ListAllBookmarks(ctx context.Context, criteria BookmarkCriteria, page pagination.Page, order BookmarkOrder) (*pagination.Paginator[Bookmark], error) {
 	query := model.Query[Bookmark]().With("user")
 	query = criteria.apply(query)
 	query = order.apply(query)
@@ -207,8 +222,8 @@ func ListBookmarks(ctx context.Context, criteria BookmarkCriteria, page paginati
 
 // ListUserBookmarks returns one page of the bookmarks of the user with the
 // given id, the way BookmarkService::findAllUser does with the
-// BookmarkRepository::findAllUser: the same query as ListBookmarks with a
-// where user_id = ? on top of the criteria. The PHP service passes
+// BookmarkRepository::findAllUser: the same query as ListAllBookmarks with
+// a where user_id = ? on top of the criteria. The PHP service passes
 // auth()->id(); the Go handler passes the current user's id.
 func ListUserBookmarks(ctx context.Context, userID int64, criteria BookmarkCriteria, page pagination.Page, order BookmarkOrder) (*pagination.Paginator[Bookmark], error) {
 	query := model.Query[Bookmark]().With("user").WhereEq("user_id", userID)

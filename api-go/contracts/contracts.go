@@ -50,6 +50,20 @@ type Users interface {
 	Find(ctx context.Context, id int64) (UserRef, error)
 }
 
+// TopicRef is the topic data that crosses the package boundary: the fields
+// the bookmarks package's TopicResource renders (id, title, type, lesson_id,
+// course_id, course_title) without importing the courses package or its
+// models. The PHP TopicResource reads the topic's lesson and lesson.course;
+// the provider copies those fields into this struct.
+type TopicRef struct {
+	ID            int64
+	Title         string
+	TopicableType string
+	LessonID      *int64
+	CourseID      *int64
+	CourseTitle   string
+}
+
 // Courses is the interface the courses package provides and every other
 // ported package calls. The courses package is not ported yet; the courses
 // task provides the implementation.
@@ -58,6 +72,10 @@ type Courses interface {
 	// (the PHP CourseStatusEnum::PUBLISHED, "published"). It answers an
 	// empty slice when no course is published.
 	PublishedIDs(ctx context.Context) ([]int64, error)
+	// TopicData returns the topic with the given id and the fields the
+	// bookmark TopicResource needs. It answers a not-found error when no
+	// topic carries the id.
+	TopicData(ctx context.Context, id int64) (TopicRef, error)
 }
 
 // Tags is the interface the tags package provides and the courses package

@@ -12,6 +12,12 @@ type User struct {
 	ID              int64      `json:"id"`
 	Name            string     `json:"name"`
 	Email           string     `json:"email"`
+	// FirstName and LastName are the name columns the PHP users table
+	// carries (Ulams\Core\Models\User); the bookmarks UserResource renders
+	// them (task 100303). The migration
+	// 0001_01_01_000006_add_name_columns_to_users_table adds them.
+	FirstName       string     `json:"first_name"`
+	LastName        string     `json:"last_name"`
 	EmailVerifiedAt *time.Time `json:"email_verified_at"`
 	Password        string     `json:"-"`
 	RememberToken   *string    `json:"-"`

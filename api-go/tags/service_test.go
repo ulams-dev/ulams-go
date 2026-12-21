@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
@@ -24,13 +25,20 @@ import (
 // package the way port/CONTRACTS.md describes.
 
 // fakeCourses stands in for the courses package port: it answers the
-// published course ids it holds.
+// published course ids it holds. The tags service reads only PublishedIDs;
+// TopicData exists because the contracts.Courses interface carries it (the
+// bookmarks package's topic rendering, task 100303) and the fake holds no
+// topics, so it answers the not-found error every lookup would answer.
 type fakeCourses struct {
 	ids []int64
 }
 
 func (f fakeCourses) PublishedIDs(ctx context.Context) ([]int64, error) {
 	return f.ids, nil
+}
+
+func (f fakeCourses) TopicData(ctx context.Context, id int64) (contracts.TopicRef, error) {
+	return contracts.TopicRef{}, &db.NotFoundError{Table: "topics"}
 }
 
 // fakeCoursesPackage provides the fake the way a ported package provides

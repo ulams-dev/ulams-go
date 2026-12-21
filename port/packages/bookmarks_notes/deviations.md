@@ -193,6 +193,130 @@ seeder) append to this file.
   present"; moving the truthiness check to the handler keeps the service
   free of request parsing.
 
+## 13. The Swagger annotations have no Go counterpart (task 100303)
+
+- **PHP** — `BookmarkControllerSwagger`
+  (`api/packages/bookmarks_notes/src/Http/Controllers/Swagger/BookmarkControllerSwagger.php`,
+  255 lines) carries the `@OA` annotations for the four learner endpoints;
+  the operationIds are `bookmarks.post`, `bookmarks.by-id.patch`,
+  `bookmarks.by-id.delete` and `bookmarks.get`.
+- **Go** — the handlers carry no OpenAPI layer; the annotations are not
+  ported.
+- **Why** — the port has no OpenAPI layer yet. The operationIds are
+  recorded here for a future OpenAPI task to pick up.
+
+## 14. The policy and the auth service provider are replaced by middleware (task 100303)
+
+- **PHP** — `BookmarkPolicy`
+  (`api/packages/bookmarks_notes/src/Policies/BookmarkPolicy.php`) carries
+  the eight checks (`createOwn`, `updateOwn`, `deleteOwn`, `listOwn` and
+  their admin counterparts); `AuthServiceProvider`
+  (`api/packages/bookmarks_notes/src/Providers/AuthServiceProvider.php`)
+  registers the policy. The learner routes ride on `auth:api` and the
+  policy's `-own` checks.
+- **Go** — the permission checks ride on the routes as
+  `permissions.Require("bookmark_create-own")`,
+  `permissions.Require("bookmark_update-own")`,
+  `permissions.Require("bookmark_delete-own")` and
+  `permissions.Require("bookmark_list-own")` (the skill, section 3); the
+  owner check (`isOwner`: `$bookmark->user_id === auth()->id()`) is a
+  handler-level 403 with the body a denied PHP policy answers
+  (`{"error": "This action is unauthorized."}`). There is no Go policy type
+  and no auth service provider.
+- **Why** — the house pattern: a Spatie permission name on the route
+  replaces a policy check the middleware can express; the per-model owner
+  rule the middleware cannot express is a handler-level check. The 403 body
+  matches the PHP exception handler's rendering of a denied check.
+
+## 15. The update and delete existence check answers 403 before 404 (task 100303)
+
+- **PHP** — `UpdateBookmarkRequest::authorize()` and
+  `DeleteBookmarkRequest::authorize()` run `Bookmark::findOrFail` (inside
+  `BookmarkRequest::getBookmark()`) **before** the `Gate::allows` check, so
+  an authenticated user without the permission gets a 404 for a missing id.
+- **Go** — the `permissions.Require` middleware runs before the handler and
+  answers the 403 first. To preserve the PHP order where the user holds the
+  permission, the handler loads the row first (`model.FromRoute`, 404 when
+  missing) and then checks the owner (403 when the user is not the owner).
+- **Why** — the middleware cannot run the `findOrFail` the PHP request runs
+  inside `authorize()`. The handler keeps the 404-before-403 order for a
+  user who holds the permission; only the no-permission-plus-missing-id
+  case differs (403 in Go where PHP answers 404), and that case is
+  unreachable for a student who holds the `-own` permission.
+
+## 16. The learner update resets user_id to the current user (task 100303)
+
+- **PHP** — `UpdateBookmarkDto` defaults `user_id` to `auth()->id()` and
+  `UpdateBookmarkRequest` does not validate `user_id`, so a learner update
+  resets the row's owner to the current user; a submitted `user_id` is
+  ignored.
+- **Go** — the `Update` handler passes the current user's id to
+  `ModifyBookmark`, which writes `user_id` from that parameter; the
+  `UpdateBookmark` input struct does not carry `user_id`. The Go handler
+  does the same as the PHP.
+- **Why** — recorded because the task names it: the reset is a deliberate
+  behaviour the Go handler reproduces, and the submitted `user_id` never
+  reaches the row on the learner path.
+
+## 17. The bookmarkable nested rendering switches on the morph alias (task 100303)
+
+- **PHP** — `BookmarkResource::toArray` builds the class name
+  `\Ulams\Bookmarks\Http\Resources\<Basename>Resource` from
+  `class_basename($this->bookmarkable_type)` and renders it only when that
+  class exists AND the morph target class exists AND the relation is
+  loaded; otherwise `null`. Only `TopicResource` exists, so only topic
+  bookmarks render a nested object.
+- **Go** — the handler switches on the morph alias: for `topic` it fetches
+  the topic data via the courses contract and renders the nested object; for
+  anything else it renders `null`.
+- **Why** — the Go port has no resource-class-by-convention layer; switching
+  on the alias is the straightforward counterpart and produces the same
+  answer (only topics render, everything else is null).
+
+## 18. The courses contract is not provided yet; topic bookmarks render null (task 100303)
+
+- **PHP** — `TopicResource` reads the topic's `lesson` and `lesson.course`
+  and renders `id`, `title`, `type` (the `topicable_type`), `lesson_id`,
+  `course_id` and `course_title`.
+- **Go** — the handler reads the topic through `contracts.Courses`'
+  `TopicData` method (added to `api-go/contracts/contracts.go` by this
+  task). The courses package is not ported yet, so `contracts.Use` answers
+  a `*contracts.MissingError` and the topic rendering falls back to `null`;
+  the handler treats a missing provider or a not-found error as "no nested
+  object". The tests supply a fake courses package (see `port/CONTRACTS.md`,
+  "How a test supplies a fake").
+- **Why** — the courses package is a later task; until it provides the
+  implementation, topic bookmarks answer `bookmarkable: null`. The contract
+  method and the fake let the handler and its tests land now.
+
+## 19. The provider's config merge and publishes tags are not ported (task 100303)
+
+- **PHP** — `UlamsBookmarksServiceProvider`
+  (`api/packages/bookmarks_notes/src/UlamsBookmarksServiceProvider.php`)
+  merges `config('ulams_bookmarks')` and registers `publishes` tags;
+  `config.php` is an empty array.
+- **Go** — the package's `Register` installs the routes, the migrations and
+  the permission declarations; there is no config merge and no publishes
+  tags.
+- **Why** — the config file is an empty array and nothing reads it, so the
+  merge carries no behaviour; the publishes tags are an artisan-publish
+  concern the Go port has no counterpart for.
+
+## 20. The response messages drop the trailing period and the list carries a message (task 100303)
+
+- **PHP** — `BookmarkController` answers `'Bookmark created successfully.'`,
+  `'Bookmark updated successfully.'` and `'Bookmark deleted successfully.'`
+  (trailing periods), and `findAll` answers `sendResponseForResource` with
+  an empty message (`""`).
+- **Go** — the handlers answer `"Bookmark created successfully"`,
+  `"Bookmark updated successfully"` and `"Bookmark deleted successfully"`
+  (no trailing period), and the list answers `"Bookmarks fetched
+  successfully"` (the task names these strings; they match the tags
+  package's message style).
+- **Why** — the task prompt gives the exact message strings; the trailing
+  period is dropped and the list message is set, both client-visible
+  differences from the PHP recorded here.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP application:
@@ -225,13 +349,18 @@ These were checked and match the PHP application:
 
 ## Not yet ported (later tasks)
 
-- The HTTP layer: the eight endpoints of `BookmarkController` and
-  `AdminBookmarkController` behind `auth:api` and the policy permissions
-  (task 100303), including the response struct that reproduces
+- The admin HTTP layer: the four endpoints of `AdminBookmarkController`
+  behind `auth:api` and the admin policy permissions (task 100304). The
+  four learner endpoints of `BookmarkController` are ported (task 100303;
+  see deviations 13-20), including the response struct that reproduces
   `BookmarkResource`, `UserResource` and `TopicResource`.
 - The policy (`BookmarkPolicy`) and the permission seeder
   (`BookmarkPermissionSeeder`, as the `bookmarks:permissions` seeder).
   The service, the repository and the DTOs are ported (task 100302; see
-  deviations 7-12).
-- The Swagger annotations (recorded in the inventory for a future OpenAPI
+  deviations 7-12); the learner routes carry the permission checks as
+  `permissions.Require` middleware (deviation 14).
+- The courses contract implementation (`TopicData`): the interface and the
+  fake exist (deviation 18), but the courses package that provides the real
+  implementation is a later task.
+- The Swagger annotations (recorded in deviation 13 for a future OpenAPI
   task).
