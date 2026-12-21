@@ -434,6 +434,24 @@ These were checked and match the PHP application:
   implementation is a later task.
 - The Swagger annotations, learner and admin (recorded in deviations 13 and
   21 for a future OpenAPI task).
+- The auth package's `EnforceTokenScopes` and `RecordAgentAudit` middleware,
+  which `UlamsAuthServiceProvider::boot()` attaches to every package route on
+  `RouteMatched` (`api/packages/auth/src/UlamsAuthServiceProvider.php:118`);
+  `api/packages/auth/resources/token-scopes.php` maps `api/bookmarks*` → the
+  `learner` scope (line 230) and `api/admin/bookmarks*` → the `courses` scope
+  (line 147), so a scoped token needs those areas. The auth package is a later
+  task (the passport package records the deferred scope vocabulary in
+  `port/packages/passport/deviations.md`, deviation 5). Until it lands, any
+  valid token whose user holds the permission reaches the bookmark routes
+  regardless of the token's scope, and no agent audit row is written.
+- The courses package's `ResponseCacheTags` listener, which clears the
+  response-cache tags on `eloquent.created/updated/deleted: Ulams*`
+  (`api/packages/courses/src/Providers/EventServiceProvider.php:22-28`). A
+  `Bookmark` write matches `Ulams*`, and the IGNORED entry
+  `'Ulams\\BookmarksNotes\\'` does not match the real `Ulams\\Bookmarks\\`
+  namespace, so in PHP a bookmark write clears both the `catalogue` and
+  `progress` tags. The courses package is a later task; until it lands, a
+  bookmark write clears no response-cache tag.
 
 The HTTP layer is fully ported: the four learner endpoints of
 `BookmarkController` (task 100303; see deviations 13-20) and the four admin
