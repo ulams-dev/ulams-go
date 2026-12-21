@@ -17,6 +17,10 @@ type User struct {
 	RememberToken   *string    `json:"-"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+	// DeletedAt is the soft-delete column the PHP users table carries
+	// (Ulams\Core\Models\User uses Eloquent's SoftDeletes trait); the
+	// compat package's soft-delete helpers read and write it.
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
 
 var _ auth.Authenticatable = User{}

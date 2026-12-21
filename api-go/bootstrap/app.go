@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/db/postgres"
 
 	"app/commands"
+	"app/compat"
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
@@ -36,7 +37,7 @@ func Options() laravel.Options {
 			m.Proxies = []string{"*"}
 		},
 
-		Packages: []laravel.Package{tenancy.New(), permissions.New()},
+		Packages: []laravel.Package{tenancy.New(), permissions.New(), compat.New()},
 
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,

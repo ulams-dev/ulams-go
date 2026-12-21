@@ -446,7 +446,7 @@ dispatched inside a transaction wait for the commit.
 `r.Page(perPage)` reads `page`/`per_page` from the request; `Paginate` returns a
 `*pagination.Paginator[T]` with `Items()`, `Total()`, `Meta()`, `Links()`. The framework's
 JSON shape is Laravel's own (`current_page`, `data`, `per_page`, `total`, ...); the PHP API
-uses a different envelope — `compat.Paginated` (Wave 0) reproduces the PHP shape.
+uses a different envelope — `compat.Paginated` reproduces the PHP shape (section 12).
 
 ```go
 page, err := model.Query[models.Bookmark]().
@@ -924,13 +924,13 @@ Every new endpoint gets a test that data of tenant A is invisible to tenant B on
 | FormRequest | input struct with `Rules() validation.Rules` + `r.Validate[T]()` | |
 | FormRequest `authorize()` | `Authorize` method on the input struct or `auth.Authorize(r, ...)` | |
 | JsonResource / ApiResource | response struct with `json` tags returned via `web.JSON` | no resource layer |
-| `sendResponse` envelope (`data`, `message`) | not in the framework | `compat.OK` / `compat.Error` (Wave 0) |
-| `->paginate()` + `LengthAwarePaginator` JSON | `Paginate(r, r.Page(n))`; PHP shape via `compat.Paginated` (Wave 0) | |
+| `sendResponse` envelope (`data`, `message`) | not in the framework | `compat.OK` / `compat.Error`; see section 12 |
+| `->paginate()` + `LengthAwarePaginator` JSON | `Paginate(r, r.Page(n))`; PHP shape via `compat.Paginated` | see section 12 |
 | ServiceProvider `register`/`boot` | `laravel.Package` with `Register(app *Registrar) error`, listed in `Options.Packages` | |
 | Container `bind`/`singleton` | `Options.Services` + `laravel.ServicesOf[T]`; cross-package via `contracts` (Wave 0) | |
-| Policy (`Gate::define`, `@can`) | `auth.Ability[T]` + `auth.Authorize`; Spatie names via `permissions.Require` (Wave 0) | |
+| Policy (`Gate::define`, `@can`) | `auth.Ability[T]` + `auth.Authorize`; Spatie names via `permissions.Require` | |
 | `Gate::allows` / `can()` | `auth.Allows(ctx, ability)` / `auth.Can` | |
-| Middleware (`auth:api`, `throttle:`) | `web.Middleware` with `Handle`; `auth.Session`, `auth.Authenticate`, `middleware.Throttle*`; `passport.Auth` (Wave 0) | |
+| Middleware (`auth:api`, `throttle:`) | `web.Middleware` with `Handle`; `auth.Session`, `auth.Authenticate`, `middleware.Throttle*`; `passport.Auth` | |
 | Implicit route model binding | `model.FromRoute[T](r)` | |
 | `Route::resource` | `route.Resource(name, routing.Resource{...})` / `route.Singleton` | |
 | Event + listener (auto-discovery) | `event.Dispatch(ctx, E{})` + `listeners.All` with `laravel.Listen(fn)` | explicit registration |
@@ -941,8 +941,8 @@ Every new endpoint gets a test that data of tenant A is invisible to tenant B on
 | Notification (`send()`, channels) | `notification.Notification[N]` with `Messages(notifiable)` + `notification.Notifier` | |
 | Mailable | type with `Build() mail.Message` + `mail.Send`/`mail.Queue` | |
 | `config('...')` | `config.From(ctx)` struct; `config.Env` reads; no config files | |
-| `trans()` / language files | not in the framework | `compat.T(ctx, key, ...)` (Wave 0) |
-| Soft deletes (`SoftDeletes`, `restore()`) | not in the framework | `compat` helpers (Wave 0): scope, soft-delete, restore, with-trashed |
+| `trans()` / language files | not in the framework | `compat.T(ctx, key, ...)`; see section 12 |
+| Soft deletes (`SoftDeletes`, `restore()`) | not in the framework | `compat` helpers; see section 12: scope, soft-delete, restore, with-trashed |
 | Morph maps / morph aliases | `model.MorphName[T]()` + `Options.Morphs`; alias storage via `compat` (Wave 0) | PHP stores aliases in `*_type` columns |
 | `HasFactory` / factories | `database/factories` package, `factory.New(...)` + `client.Create` | |
 | Seeder | `laravel.Seeder{Name, Run}` in `Options.Seeders` | |
@@ -950,9 +950,9 @@ Every new endpoint gets a test that data of tenant A is invisible to tenant B on
 | `Schema::create` | `schema.Create(ctx, name, func(*schema.Blueprint))` | |
 | `DB::transaction` | `db.Transaction(ctx, fn)` | |
 | `auth()->user()` | `r.User[models.User]()` / `auth.User[T](ctx)` | |
-| Passport bearer tokens (`auth:api`) | not in the framework | `passport` package (Wave 0) on `auth.Via` |
-| Passport `createToken` (issuance) | not in the framework | `passport.Issue` (Wave 0) |
-| Spatie roles/permissions (`hasPermission`) | not in the framework | `permissions` package (Wave 0) |
+| Passport bearer tokens (`auth:api`) | not in the framework | `passport` package on `auth.Via` |
+| Passport `createToken` (issuance) | not in the framework | `passport.Issue` |
+| Spatie roles/permissions (`hasPermission`) | not in the framework | `permissions` package |
 | `encrypt()` / `decrypt()` | `crypt.EncryptString` / `crypt.DecryptString` | same AES-256-CBC format |
 | `Hash::make` / `Hash::check` | `hash.Make(ctx, pw)` / `hash.Check(pw, hashed)` | bcrypt `$2y$` compatible |
 | `Storage::disk('s3')` | `storage.From(ctx)` / `storage.Use(name)`; disks via `Options.Configure` | |
@@ -968,12 +968,104 @@ Every new endpoint gets a test that data of tenant A is invisible to tenant B on
 | Local scopes | plain functions applied with `.Scope(fn)` | |
 | `->whereHas()` | `.Has(rel)` / `.HasWhere(rel, fn)` / `.DoesntHave(rel)` | |
 | Excel export (maatwebsite) | not in the framework | per-package helper (package task) |
-| Multi-tenancy (`tenancy` package) | not in the framework | `tenancy` package (Wave 0) on `db.Open` + `Context` |
+| Multi-tenancy (`tenancy` package) | not in the framework | `tenancy` package on `db.Open` + `Context` |
 | `Str::` helpers | `str` package (`Slug`, `Studly`, `Camel`, ...) | |
 | Carbon / `now()` | `date.Now(ctx)`, `date.Date`, `time.Time` | |
 | UUID (`Str::uuid()`) | stdlib `uuid` package (`uuid.NewV7()`) | |
 
-## 12. Open points
+## 12. compat helpers
+
+`api-go/compat/` holds the small helpers the ported packages need for PHP
+Laravel features the framework does not have, so every package answers the
+same JSON as the PHP API. The package is registered in `bootstrap/app.go`
+(`compat.New()` in `Options.Packages`): its `AcceptLanguage` middleware runs
+on every request, and the `lang:convert` command converts the PHP language
+files. The PHP reference is `Ulams\Core\Http\Controllers\UlamsBaseController`
+(the envelopes), `Ulams\Translations\Http\Middleware\AcceptLanguage` (the
+locale), Eloquent's `SoftDeletes` trait, and the language files under
+`api/resources/lang` and `api/packages/*/resources/lang`.
+
+### Response envelopes
+
+`compat.OK`, `compat.Error` and `compat.Paginated` reproduce the three bodies
+`UlamsBaseController` answers:
+
+```go
+// sendResponse: {"success": true, "message": "...", "data": ...}
+return compat.OK(resource, "created").WithStatus(compat.StatusCreated)
+
+// sendResponse with nil data leaves the data key out, as PHP does.
+return compat.OK(nil, "deleted")
+
+// sendError: {"success": false, "message": "..."}
+return compat.Error(http.StatusNotFound, "Not Found", nil)
+
+// A failed validation answers the Laravel 422 shape
+// {"message": "...", "errors": {field: [messages]}}.
+return compat.Error(http.StatusUnprocessableEntity, "The given data was invalid.", errors)
+
+// sendResponseWithMeta for a paginated list: {"success": true, "data": [...],
+// "meta": {...}, "message": "..."} — the items under data, the paginator
+// state and the navigation links under meta with the PHP keys.
+return compat.Paginated(r, paginator, "courses listed")
+```
+
+### Soft deletes
+
+The helpers replace Eloquent's `SoftDeletes` trait: `NotDeleted` is the global
+scope every query against a soft-delete table carries, `SoftDelete` and
+`Restore` stamp and clear `deleted_at`, and `OnlyTrashed` / `WithTrashed`
+name the two Eloquent scopes:
+
+```go
+users, err := model.Query[models.User]().
+	Scope(compat.NotDeleted[models.User]()).
+	Get(r)
+
+err = compat.SoftDelete(r, &user) // stamps deleted_at, keeps the row
+err = compat.Restore(r, &user)    // clears deleted_at
+
+// OnlyTrashed sees just the deleted rows; WithTrashed is the default scope.
+```
+
+### Translations
+
+`compat.T` translates a key in the locale the request carries, the way the
+PHP `__()` helper does:
+
+```go
+compat.T(r, "auth.failed", nil)
+compat.T(r, "courses.enrolled", map[string]string{"course": title})
+```
+
+The locale comes from the `AcceptLanguage` middleware: the `X-Locale` header
+first, then the best match in `Accept-Language`, then the default locale
+(`APP_LOCALE`, "en"). The language files are the PHP ones converted by
+`go run . lang:convert` into `api-go/lang/<locale>.json`; a region in the
+locale ("pl-PL") reads the base language's files, as the PHP translation
+loader does. A key no file holds falls back to "en" and then to the key
+itself, as PHP does; `:name` placeholders fill from the replacements map.
+
+### Request helpers
+
+`compat.PerPage`, `compat.Page` and `compat.Order` read the query parameters
+the PHP endpoints do:
+
+```go
+perPage := compat.PerPage(r, compat.DefaultPerPage) // 15 when absent or invalid
+page := compat.Page(r)                              // 1 when absent or invalid
+
+column, direction := compat.Order(r,
+	[]string{"id", "created_at", "title"}, "id", "desc")
+```
+
+`Order` checks `order_by` against the whitelist and `order` against asc/desc
+in any case, falling back to the defaults the PHP DTOs use. A `per_page` of
+zero or less means "all rows": answer `compat.OK` with the whole collection
+instead of `compat.Paginated`, as the PHP services do when they return a
+Collection instead of a paginator.
+
+## 13. Open points
 
 - Resolved (task 000060-auth-guardc): the framework's "current user" helpers
   (`auth.User[T]`, `r.User[T]`) do see a user set by an `auth.Via` request guard —
@@ -988,8 +1080,12 @@ Every new endpoint gets a test that data of tenant A is invisible to tenant B on
   `db.Open` by the `tenancy` package. See "Tenancy for package authors".
 - `routes/channels.go` (one broadcast channel) and the Reverb/broadcast config remain from
   the scaffold. Decide per package whether broadcasting is needed.
-- Whether every PHP language file parses into the `compat.T` JSON converter (task 000090);
-  unparseable files go to `port/blocked.md`.
+- Resolved (task 000090): every PHP language file parses into the `compat.T`
+  JSON converter — `lang:convert` converts all 79 files under `api/resources/lang`
+  and `api/packages/*/resources/lang` into the 7 locale files in `api-go/lang/`,
+  with nothing left unparseable. The `en-US` folder (laravel-scorm) converts too,
+  though the PHP loader never reads it: it strips the region off the locale
+  (`Str::before($locale, '-')`), so `en-US` reads the `en` files.
 - Passport JWTs need a maintained library (`github.com/golang-jwt/jwt/v5`, MIT); record it
   and its licence in `port/DEPENDENCIES.md` (task 000060).
 - The framework validates model column names against the Go struct and panics on typos.
