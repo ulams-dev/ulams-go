@@ -17,6 +17,7 @@ import (
 	"app/jobs"
 	"app/listeners"
 	"app/models"
+	"app/pages"
 	"app/permissions"
 	"app/routes"
 	"app/services"
@@ -40,7 +41,7 @@ func Options() laravel.Options {
 			m.Proxies = []string{"*"}
 		},
 
-		Packages: []laravel.Package{tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New(), tags.New()},
+		Packages: []laravel.Package{tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New(), tags.New(), pages.New()},
 
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,
