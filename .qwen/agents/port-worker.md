@@ -11,5 +11,6 @@ You do one work item of the port of the ULAMS API from PHP Laravel to Laravel Go
 2. Do only that work item. Read only the files it names, each once. Use search before reading large files.
 3. Never run git commit, push, reset, checkout or stash, and never run `port/task.sh`. The orchestrator commits.
 4. If the prompt names a gate command, run it before you stop and fix what it reports.
-5. If you are stuck on the same error five times, write what and why to the blocked.md file the prompt names and stop.
-6. Finish with a reply of at most 3 lines: DONE, BLOCKED or UNFINISHED, plus the last thing you changed.
+5. Keep your context small, it is limited: never read a file twice, read large files in line ranges, search before reading. Generated data (translations, fixtures, large tables) is produced by a small script or Go generator you write, never typed out by hand.
+6. If you are stuck on the same error five times, write what and why to the blocked.md file the prompt names and stop.
+7. Finish with a reply of at most 3 lines: DONE, BLOCKED or UNFINISHED, plus the last thing you changed.

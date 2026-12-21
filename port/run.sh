@@ -2,12 +2,14 @@
 # Watchdog for the Go port. The orchestrator is a Qwen session on the local daemon (visible in the
 # Web Shell as "port: orchestrator N"); it hands work to the port-worker subagent through port/task.sh.
 # This script only keeps one orchestrator alive: it starts a new one when the last one stopped
-# (HANDOFF, error, crash) or when nothing happened for STALL_S seconds. All state is in files and git,
+# (HANDOFF, error, crash), when no file changed for STALL_S seconds, or when one work item ran
+# longer than MAX_ITEM_S. All state is in files and git,
 # so a new orchestrator continues where the old one stopped.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 . port/lib.sh
-STALL_S="${STALL_S:-6000}"            # no task.sh call for 100 min: the worker is stuck
+STALL_S="${STALL_S:-2700}"            # no file changed for 45 min: the worker is stuck
+MAX_ITEM_S="${MAX_ITEM_S:-10800}"     # one work item may take at most 3 hours
 HEADLESS_TIMEOUT="${HEADLESS_TIMEOUT:-4h}"
 D="python3 port/qwen_daemon.py"
 
@@ -22,11 +24,19 @@ wait_for_model() {
 
 age() { echo $(( $(date +%s) - $(stat -c %Y "$1" 2>/dev/null || echo 0) )); }
 
+# Seconds since the last change by the worker or a gate. The watchdog's own files do not count.
+idle_age() {
+  local t
+  t=$(find api-go port/packages port/tasks port/logs port/done port/parked -type f \
+        ! -name 'orch.*' ! -name 'watchdog.err' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
+  echo $(( $(date +%s) - ${t%.*} ))
+}
+
 start_orchestrator() {
   local n sid
   n=$(( $(num port/state/orch.n) + 1 )); echo "$n" > port/state/orch.n
   echo 0 > port/state/orch.count
-  date -Is > port/state/heartbeat
+  date -Is > port/state/item.started
   if sid=$($D start "orchestrator $n" yolo < port/prompts/orchestrator.md 2>> port/logs/watchdog.err); then
     echo "$sid" > port/state/orch.session
     echo "port/logs/orch.$n.log" > port/state/current.log
@@ -50,8 +60,9 @@ while true; do
   case "$st" in
     active)
       $D log "$sid" "port/logs/orch.$n.log"
-      if [ "$(age port/state/heartbeat)" -gt "$STALL_S" ]; then
-        log "orchestrator $n stalled for $(age port/state/heartbeat)s, cancelling"
+      ia=$(idle_age); wa=$(age port/state/item.started)
+      if [ "$ia" -gt "$STALL_S" ] || [ "$wa" -gt "$MAX_ITEM_S" ]; then
+        log "orchestrator $n stopped: no file change for ${ia}s, work item running ${wa}s; cancelling"
         $D cancel "$sid"; sleep 10
         start_orchestrator
       fi

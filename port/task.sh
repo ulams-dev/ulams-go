@@ -9,7 +9,6 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 . port/lib.sh
 HANDOFF_AFTER="${HANDOFF_AFTER:-12}"
-date -Is > port/state/heartbeat
 
 prompt_file() { echo "port/state/prompts/${1/:/.}.md"; }
 
@@ -63,6 +62,7 @@ prepare_task() {
 
 cmd_prepare() {
   echo $(( $(num port/state/orch.count) + 1 )) > port/state/orch.count
+  date -Is > port/state/item.started   # the watchdog limits the time per work item from here
   case "$1" in inv:*) prepare_inventory "${1#inv:}";; *) prepare_task "$1";; esac
 }
 
