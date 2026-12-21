@@ -68,3 +68,47 @@ type Tags interface {
 	// attached to published courses.
 	UniqueTagsFromActiveCourses(ctx context.Context) ([]string, error)
 }
+
+// PageRef is the page data that crosses the package boundary: the fields
+// the course-builder package needs from a page without importing the pages
+// package or its model. The course-builder's PublishCheck reads the landing
+// page's content; its BlueprintApplier needs the created id. The fields
+// mirror the pages table's columns (api/packages/pages/src/Models/Page.php).
+type PageRef struct {
+	ID      int64  `json:"id"`
+	Slug    string `json:"slug"`
+	Title   string `json:"title"`
+	Content string `json:"content"`
+	Active  bool   `json:"active"`
+}
+
+// PageUpdate is the pages table's fillable columns as pointers: only the
+// non-nil fields are written. It is the write payload the course-builder
+// package hands to Pages.UpdatePage; a nil field leaves the column alone.
+type PageUpdate struct {
+	Slug     *string
+	Title    *string
+	Content  *string
+	AuthorID *int64
+	Active   *bool
+}
+
+// Pages is the interface the pages package provides and the course-builder
+// package calls (its plan is task 105100). Interfaces here are named after
+// their providing package and carry only the methods a caller really needs.
+type Pages interface {
+	// InsertPage stores a new page and answers it. It answers an error when
+	// the database rejects the row, for example the author_id foreign key.
+	InsertPage(ctx context.Context, slug, title, content string, authorID int64, active bool) (PageRef, error)
+	// UpdatePage writes the page's non-nil fillable fields and answers the
+	// updated page. It answers a not-found error when no page carries the
+	// id.
+	UpdatePage(ctx context.Context, id int64, data PageUpdate) (PageRef, error)
+	// DeletePage deletes the page and answers whether a row was deleted:
+	// false when no page carries the id.
+	DeletePage(ctx context.Context, id int64) (bool, error)
+	// GetBySlug answers the page with the given slug. It answers a
+	// not-found error when no row matches; the caller treats a missing
+	// landing page as "use the blueprint fallback".
+	GetBySlug(ctx context.Context, slug string) (PageRef, error)
+}
