@@ -61,6 +61,16 @@ type User struct {
 	// 0001_01_01_000007_add_ulams_user_columns adds it. See
 	// port/packages/core/deviations.md.
 	OnboardingCompleted bool `json:"onboarding_completed"`
+
+	// Roles carries the roles the user holds through the model_has_roles
+	// pivot, the Go counterpart of the PHP User's HasRoles relation
+	// (Spatie's morphToMany to Role under the "model" morph name). The
+	// relation reads the pivot's model_id/model_type columns against this
+	// user's id and the "user" morph name MorphName answers. The element
+	// type is the minimal models.Role because app/models cannot import
+	// app/permissions (the permissions package imports app/models); see
+	// port/packages/core/deviations.md.
+	Roles []Role `json:"roles,omitzero" model:"morph_to_many,name=model,table=model_has_roles"`
 }
 
 var _ auth.Authenticatable = User{}
