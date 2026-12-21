@@ -84,6 +84,83 @@ tasks append to this file.
   migrator creates from scratch. The model reads the column as `int64`
   either way.
 
+## 7. TagDto has no Go counterpart
+
+- **PHP** — `Ulams\Tags\Dto\TagDto` (`api/packages/tags/src/Dto/TagDto.php`)
+  reads `model_type`, `model_id` and `tags` from the insert request and
+  resolves `modelName` from `ulams_tags.tag_model_map`.
+- **Go** — the handler passes the validated fields to the service functions
+  (`InsertTags(ctx, modelType, modelID, entries)`) directly; the DTO's only
+  behaviour, the model-name lookup, lives in `config.go`.
+- **Why** — the DTO is a request-shaping layer the Go handlers replace with
+  their input structs; a struct carrying the same three fields adds nothing
+  a function signature does not already say.
+
+## 8. The repository and service contracts have no Go counterparts
+
+- **PHP** — `TagRepositoryContract` and `TagServiceContract`
+  (`api/packages/tags/src/Repository/Contracts/`,
+  `src/Services/Contracts/`) declare the package's surface and are bound in
+  the container.
+- **Go** — the service functions in `service.go` are the package's surface;
+  the cross-package surface is the `contracts.Tags` interface
+  (`api-go/contracts/contracts.go`), provided by `tagsService` in
+  `package.go`.
+- **Why** — Go resolves implementations by type, not by a container
+  binding; the contract interfaces the framework needs live in
+  `api-go/contracts`, and the service functions need no interface of their
+  own until another package calls them.
+
+## 9. tag_model_map comes from an environment variable
+
+- **PHP** — `ulams_tags.tag_model_map` is a publishable config file
+  (`api/packages/tags/src/config.php`, default `[]`), and the settings
+  package can layer administrable config over it.
+- **Go** — the `ULAMS_TAGS_TAG_MODEL_MAP` environment variable holds a JSON
+  object mapping `model_type` to the value the PHP config would hold (a
+  class name or an alias); the default is empty, the PHP default. It is
+  read per call (`config.go`).
+- **Why** — the Go port has no config files; the settings package port will
+  layer its database values over the environment value later.
+
+## 10. An unconfigured map answers a service error, not a database error
+
+- **PHP** — with an unconfigured map `TagDto::getModelName()` answers null,
+  `TagService::insert` stores null in the not-null `morphable_type` column
+  and the row is rejected; the controller catches the exception and answers
+  `sendError` (404).
+- **Go** — `InsertTags` answers its own error before the insert when the
+  map holds no entry for `model_type`, so the handler answers 404 with a
+  clearer message. The status code matches; the message differs.
+- **Why** — failing before the insert names the configuration problem
+  instead of surfacing a database constraint error; the edge case where
+  every entry lacks a title (PHP answers 200 with an empty collection, Go
+  answers the error) is accepted for the clearer message.
+
+## 11. A falsy title "0" is stored in Go
+
+- **PHP** — `TagService::insert` skips an entry unless
+  `isset($tag['title']) and $tag['title']`; PHP's loose truthiness skips
+  the string `"0"` as well as `null` and `""`.
+- **Go** — `InsertTags` skips only a nil or empty title; a tag titled `"0"`
+  is created.
+- **Why** — the task defines the rule as "non-empty title"; reproducing
+  PHP's `"0"`-is-falsy quirk in Go would read as a bug. The edge is
+  accepted.
+
+## 12. The unique endpoints answer titles, not tag models
+
+- **PHP** — `TagRepository::unique()` and
+  `uniqueTagsFromActiveCourses()` return collections of Tag models with
+  only `title` populated; a tag with a null title appears as
+  `{"title": null}`.
+- **Go** — `UniqueTitles` and `UniqueTagsFromActiveCourses` answer
+  `[]string` and leave out the null titles, which carry no title to
+  answer.
+- **Why** — the `contracts.Tags` interface and the task's service surface
+  answer titles; the handler task shapes the response. A null-title tag is
+  an edge the PHP seeders and factories do not create.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP application:
@@ -101,8 +178,8 @@ These were checked and match the PHP application:
 
 ## Not yet ported (later tasks)
 
-- The `TagRepository`, `TagService` and `TagDto` (task 2).
 - The controllers, FormRequests, policy, routes, Swagger annotations and the
   permission seeder (tasks 3 and 4).
-- The `TagsSeeder` and the `ulams_tags.tag_model_map` configuration (the
-  `TagDto` model-type map); see the inventory's Unknowns.
+- The `TagsSeeder` (task 4); the `ulams_tags.tag_model_map` configuration it
+  touches is ported as the `ULAMS_TAGS_TAG_MODEL_MAP` environment variable
+  (deviation 9). See the inventory's Unknowns.

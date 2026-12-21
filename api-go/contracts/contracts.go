@@ -49,3 +49,22 @@ type Users interface {
 	// user carries the id; the providing package decides which error.
 	Find(ctx context.Context, id int64) (UserRef, error)
 }
+
+// Courses is the interface the courses package provides and every other
+// ported package calls. The courses package is not ported yet; the courses
+// task provides the implementation.
+type Courses interface {
+	// PublishedIDs returns the ids of the courses whose status is published
+	// (the PHP CourseStatusEnum::PUBLISHED, "published"). It answers an
+	// empty slice when no course is published.
+	PublishedIDs(ctx context.Context) ([]int64, error)
+}
+
+// Tags is the interface the tags package provides and the courses package
+// calls: the courses package's GET /api/tags/uniqueTags endpoint (task
+// 102900) answers the distinct titles of the tags of the published courses.
+type Tags interface {
+	// UniqueTagsFromActiveCourses returns the distinct titles of the tags
+	// attached to published courses.
+	UniqueTagsFromActiveCourses(ctx context.Context) ([]string, error)
+}

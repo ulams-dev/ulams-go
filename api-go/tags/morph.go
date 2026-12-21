@@ -1,5 +1,10 @@
 package tags
 
+// courseAlias is the morph alias of Ulams\Courses\Models\Course, the tag
+// owner the courses package publishes. UniqueTagsFromActiveCourses filters
+// the morphable_type column by it.
+const courseAlias = "course"
+
 // morphAliases is the alias → class name table for the model classes that
 // own tags: a minimal local copy of the core MorphMap
 // (Ulams\Core\Support\MorphMap). The PHP application stores a morph alias in
@@ -13,7 +18,7 @@ package tags
 // the compat package will carry the shared morph helper later; see
 // port/packages/tags/deviations.md.
 var morphAliases = map[string]string{
-	"course":     `Ulams\Courses\Models\Course`,
+	courseAlias:  `Ulams\Courses\Models\Course`,
 	"lesson":     `Ulams\Courses\Models\Lesson`,
 	"topic":      `Ulams\Courses\Models\Topic`,
 	"product":    `Ulams\Cart\Models\Product`,
