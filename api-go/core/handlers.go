@@ -191,3 +191,16 @@ func CspReportIndex(r *web.Request) *web.Response {
 
 	return compat.Paginated(r, paginator, compat.T(r, "CSP reports retrieved successfully", nil))
 }
+
+// ---------------------------------------------------------------------------
+// The Status resource
+// ---------------------------------------------------------------------------
+
+// StatusResource is the Go port of Ulams\Core\Http\Resources\Status
+// (api/packages/core/src/Http/Resources/Status.php): the {"status": ...}
+// envelope a controller answers a boolean with. The PHP resource calls
+// withoutWrapping(), so the answer carries no data key; a handler answers it
+// with web.JSON(core.StatusResource{Status: value}).
+type StatusResource struct {
+	Status bool `json:"status"`
+}

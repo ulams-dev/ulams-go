@@ -19,6 +19,7 @@ import (
 	"context"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/middleware"
 	"go.laravel.com/schedule"
 
 	"app/core/migrations"
@@ -91,6 +92,15 @@ func (p *Package) Register(app *laravel.Registrar) error {
 		m.Global.Append(SetTimezoneForUser{})
 		m.Global.Append(ProtectJsonResponses{})
 		m.Global.Append(Idempotency{})
+
+		// The framework's default TrustHosts trusts only APP_URL's host and
+		// its subdomains, answering 400 for every other host in production.
+		// The PHP app carries no TrustHosts middleware at all — the tenancy
+		// Identify middleware resolves the tenant from the host — and this is
+		// a multi-tenant application that serves a dynamic set of tenant
+		// hosts, so the wildcard replacement trusts every host the way PHP
+		// does (port/packages/core/deviations.md).
+		m.Replace(middleware.TrustHosts{Hosts: []string{"*"}})
 	})
 
 	// The observability stack: the metrics registry the PHP core provider

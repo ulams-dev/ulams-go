@@ -504,6 +504,13 @@ func TestTheCollectorIsRateLimitedPerIP(t *testing.T) {
 	client := tests.New(t)
 	tenancytest.TwoTenants(t, client)
 
+	// The framework's throttle is a token bucket that gives one attempt back
+	// per second, so a burst slower than the refill lets every request
+	// through. Freezing the test clock makes the bucket deterministic: the
+	// first 60 attempts drain it and the last two are refused, the fixed
+	// window assertion this ports.
+	client.Freeze()
+
 	statuses := make([]int, 0, 62)
 	for i := 0; i < 62; i++ {
 		res := sendCspReport(t, client, tenancytest.HostA, "application/csp-report", legacyReport(nil))
@@ -726,6 +733,27 @@ func TestSetTimezoneForUsers(t *testing.T) {
 		if stored.CurrentTimezone == nil || *stored.CurrentTimezone != timezone {
 			t.Fatalf("current_timezone = %v, want %s", stored.CurrentTimezone, timezone)
 		}
+	}
+}
+
+// TestStatusResource ports BasicEnumTest::testStatus: the Status resource
+// renders {"status": true} and {"status": false}, the withoutWrapping
+// envelope with no data key.
+func TestStatusResource(t *testing.T) {
+	encoded, err := json.Marshal(core.StatusResource{Status: true})
+	if err != nil {
+		t.Fatalf("marshalling the resource: %v", err)
+	}
+	if string(encoded) != `{"status":true}` {
+		t.Errorf("StatusResource{true} rendered %s, want {\"status\":true}", encoded)
+	}
+
+	encoded, err = json.Marshal(core.StatusResource{Status: false})
+	if err != nil {
+		t.Fatalf("marshalling the resource: %v", err)
+	}
+	if string(encoded) != `{"status":false}` {
+		t.Errorf("StatusResource{false} rendered %s, want {\"status\":false}", encoded)
 	}
 }
 

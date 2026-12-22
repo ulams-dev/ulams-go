@@ -377,9 +377,10 @@ const (
 	// idempotencyHeader is the header Idempotency reads, the PHP
 	// Idempotency::HEADER.
 	idempotencyHeader = "Idempotency-Key"
-	// idempotencyTTL is how long a stored response replays, the PHP
-	// Idempotency::TTL_SECONDS (86400).
-	idempotencyTTL = 24 * time.Hour
+	// IdempotencyTTL is how long a stored response replays, the PHP
+	// Idempotency::TTL_SECONDS (86400). It is exported so the ported
+	// IdempotencyTest can assert the constant the way the PHP test does.
+	IdempotencyTTL = 24 * time.Hour
 	// idempotencyLockTTL is how long the in-progress lock lives, the PHP
 	// Idempotency::LOCK_SECONDS (30).
 	idempotencyLockTTL = 30 * time.Second
@@ -537,7 +538,7 @@ func storeIdempotent(ctx context.Context, c *cache.Cache, base, hash string, res
 		Status:  status,
 		Body:    string(res.Body),
 		Headers: headers,
-	}, idempotencyTTL)
+	}, IdempotencyTTL)
 }
 
 // idempotencyBase returns the cache key a request's idempotency state lives

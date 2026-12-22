@@ -46,7 +46,7 @@ and wire everything together as they need.
 
 | Package | Also imports | Why |
 | --- | --- | --- |
-| (none yet) | | |
+| `app/core` | `app/models` | The core package carries the BaseRepository, criteria and morph registry that operate on the app's `models.User`, so it imports `app/models`, which ported packages may not otherwise import. |
 
 Add a row when a task needs one; keep the reason to one sentence.
 

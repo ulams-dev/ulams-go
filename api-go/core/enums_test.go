@@ -11,7 +11,8 @@ import (
 // with the EnumSet helper over plain constants (see
 // port/packages/core/deviations.md), so the assertions target the EnumSet
 // methods that stand in for BasicEnum's. The third PHP method, testStatus,
-// covers the Status HTTP resource and is ported with the handlers.
+// covers the Status HTTP resource and is ported as TestStatusResource in
+// handlers_test.go.
 
 // TestStatusEnum ports testStatusEnum: the StatusEnum set answers the same
 // associations, details and validity checks BasicEnum gives the PHP enum.

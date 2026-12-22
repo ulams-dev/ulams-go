@@ -271,6 +271,38 @@ func TestAMissingObjectThrowsAndLeavesNothingBehind(t *testing.T) {
 	}
 }
 
+// TestAMissingLocalFileThrows ports LocalCopyTest::testAMissingLocalFileThrows:
+// on a local disk a missing object is a not-exist error and the callback
+// never runs.
+func TestAMissingLocalFileThrows(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+
+	err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		var reached bool
+
+		_, err := core.LocalCopy(ctx, "nope.txt", func(localPath string) (string, error) {
+			reached = true
+
+			return "unreachable", nil
+		}, "")
+		if err == nil {
+			return errors.New("a missing local file must error")
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("the error must be a not-exist error, got %v", err)
+		}
+		if reached {
+			return errors.New("the callback must not run for a missing file")
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestTheExtensionCanBeForced ports LocalCopyTest::testTheExtensionCanBeForced:
 // a forced extension names the temporary file even when the object has none.
 func TestTheExtensionCanBeForced(t *testing.T) {

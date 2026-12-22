@@ -397,3 +397,56 @@ file.
 - **Why** — the test-only package's migrations are not part of the tenant
   provisioning (`tenancytest` uses the bootstrap migrations), so the
   fixture creates the table itself, the way the PHP test case does.
+
+## 28. The Idempotency cache key is scoped by path on a tenant cache
+
+- **PHP** — `Idempotency` is attached on the `RouteMatched` event, so it runs
+  after routing and scopes its cache key by the matched route's URI, the
+  host, the user, the method and the `Idempotency-Key`.
+- **Go** — `Idempotency` is a global middleware, so it runs before routing
+  and has no matched route. It scopes the key by the request path
+  (`r.URL.Path`), the host, the user, the method and the key
+  (`idempotencyBase`), and stores the response on the tenant-scoped cache
+  (`tenancy.Cache(ctx)`) so a key never replays across tenants.
+- **Why** — the global stack is the counterpart of the PHP pipeline and the
+  Go middleware cannot see the matched route, so the path stands in for the
+  route URI. The tenant-scoped cache is the port's rule (the context carries
+  the tenant's cache), and it is the faithful counterpart of the PHP key's
+  host component: two tenants on different hosts never share a key.
+
+## 29. The framework's TrustHosts is replaced with a wildcard
+
+- **PHP** — the application carries no `TrustHosts` middleware; the tenancy
+  `Identify` middleware resolves the tenant from the request host, and an
+  unknown host is not rejected by a host check.
+- **Go** — the framework adds `middleware.TrustHosts{}` to the global stack
+  by default, which in production trusts only `APP_URL`'s host and its
+  subdomains and answers `400 Bad Request` for every other host. The core
+  package replaces it with `middleware.TrustHosts{Hosts: []string{"*"}}`
+  (`core.Register`'s `app.Middleware` callback), so every host is trusted
+  the way PHP trusts every host.
+- **Why** — this is a multi-tenant application that serves a dynamic set of
+  tenant hosts (the tenant table's hosts, `*.localhost` in development), so
+  a host check that trusts only `APP_URL` would reject tenant requests in
+  production. The wildcard matches the PHP behaviour; the tenancy `Identify`
+  middleware remains the authority on which host reaches which tenant.
+
+## 30. The collector's throttle is the framework's token bucket, not PHP's fixed window
+
+- **PHP** — the CSP collector's route carries `throttle:60,1`, Laravel's
+  fixed-window rate limiter: 60 requests per one-minute window, the window
+  resetting at its boundary. `CspReportTest::test_the_collector_is_rate_limited_per_ip`
+  sends 62 requests and asserts 60 answers 204 and the last answers 429,
+  deterministically whatever the wall clock does.
+- **Go** — the port registers the route with the framework's
+  `middleware.ThrottlePerMinute(60)`, a token bucket: a capacity of 60 that
+  gives one attempt back per second. A fast burst drains the bucket and is
+  refused over the limit, but a burst slower than the refill lets every
+  request through. The ported test freezes the test client's clock
+  (`client.Freeze()`) so the bucket cannot refill mid-burst and asserts the
+  same 60-then-429 the PHP fixed window gives.
+- **Why** — the framework's throttle middleware is a token bucket and has no
+  fixed-window counterpart; the token bucket is the native rate limiter and
+  caps the collector at 60 per minute the same way. The clock freeze removes
+  the wall-clock nondeterminism the steady refill would otherwise bring into
+  the test, so the ported assertion is as deterministic as the PHP one.
