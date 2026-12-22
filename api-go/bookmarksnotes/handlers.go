@@ -11,6 +11,7 @@ import (
 
 	"app/compat"
 	"app/contracts"
+	"app/core"
 	"app/models"
 	"app/permissions"
 )
@@ -60,7 +61,7 @@ type topicResponse struct {
 // newBookmarkResponse shapes a bookmark for the API the way
 // BookmarkResource::toArray does: the six resource fields, no timestamps.
 // The bookmarkable_type shows the class name behind the stored morph alias
-// (morphClassOf), the way the PHP MorphType cast resolves the alias on read.
+// (core.ClassOf), the way the PHP MorphType cast resolves the alias on read.
 // The user is the owner the caller passes — the current user for the create
 // and update answers, the eager-loaded relation for the list. The
 // bookmarkable is the nested topic when the bookmark points at a topic and
@@ -70,7 +71,7 @@ func newBookmarkResponse(r *web.Request, bookmark Bookmark, user *models.User) b
 		ID:               bookmark.ID,
 		Value:            bookmark.Value,
 		BookmarkableID:   bookmark.BookmarkableID,
-		BookmarkableType: morphClassOf(bookmark.BookmarkableType),
+		BookmarkableType: core.ClassOf(bookmark.BookmarkableType),
 	}
 	if user != nil {
 		resp.User = userResponse{ID: user.ID, FirstName: user.FirstName, LastName: user.LastName}
@@ -91,7 +92,7 @@ func newBookmarkResponse(r *web.Request, bookmark Bookmark, user *models.User) b
 // not-found error renders null, the way the PHP renders null when the
 // relation or the resource class is absent.
 func topicFor(r *web.Request, bookmark Bookmark) (topicResponse, bool) {
-	if canonicalMorphType(bookmark.BookmarkableType) != "topic" {
+	if core.Canonical(bookmark.BookmarkableType) != "topic" {
 		return topicResponse{}, false
 	}
 

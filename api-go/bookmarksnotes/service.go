@@ -8,6 +8,8 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/pagination"
+
+	"app/core"
 )
 
 // The service holds the package's queries and writes, the way the PHP
@@ -66,8 +68,8 @@ type BookmarkCriteria struct {
 // built: the has_value filter, the user_id equality, and the
 // bookmarkable_type equality with the bookmarkable_id and bookmarkable_ids
 // filters that ride on it. The bookmarkable_type comparison goes through
-// canonicalMorphType, the Go counterpart of MorphMap::queryValue, so a
-// query carrying a class name matches the rows stored as its alias.
+// core.Canonical, the Go counterpart of MorphMap::queryValue, so a query
+// carrying a class name matches the rows stored as its alias.
 func (c BookmarkCriteria) apply(q *model.Builder[Bookmark]) *model.Builder[Bookmark] {
 	if c.HasValue != nil {
 		if *c.HasValue {
@@ -82,7 +84,7 @@ func (c BookmarkCriteria) apply(q *model.Builder[Bookmark]) *model.Builder[Bookm
 	}
 
 	if c.BookmarkableType != "" {
-		q = q.WhereEq("bookmarkable_type", canonicalMorphType(c.BookmarkableType))
+		q = q.WhereEq("bookmarkable_type", core.Canonical(c.BookmarkableType))
 
 		if len(c.BookmarkableIDs) > 0 {
 			q = q.WhereIn("bookmarkable_id", c.BookmarkableIDs)
@@ -132,7 +134,7 @@ func (o BookmarkOrder) apply(q *model.Builder[Bookmark]) *model.Builder[Bookmark
 // StoreBookmark stores a bookmark of the user with the given id and returns
 // it, the way BookmarkService::create does with the CreateBookmarkDto: the
 // value is nullable (a plain bookmark, not a note), the bookmarkable_type
-// goes through canonicalMorphType the way the PHP model's MorphType cast
+// goes through core.Canonical the way the PHP model's MorphType cast
 // canonicalises a class name to its alias on write, and the user_id is the
 // owner the caller passes — the PHP DTO defaults it to auth()->id() when the
 // request carries none, a decision the handler makes.
@@ -144,7 +146,7 @@ func StoreBookmark(ctx context.Context, userID int64, value *string, bookmarkabl
 	bookmark := Bookmark{
 		UserID:           userID,
 		Value:            value,
-		BookmarkableType: canonicalMorphType(bookmarkableType),
+		BookmarkableType: core.Canonical(bookmarkableType),
 		BookmarkableID:   bookmarkableID,
 	}
 	if err := model.Create(ctx, &bookmark); err != nil {
@@ -162,7 +164,7 @@ func StoreBookmark(ctx context.Context, userID int64, value *string, bookmarkabl
 // the learner path resets it to the current user (the PHP DTO defaults it
 // to auth()->id() and the request does not validate user_id), the admin
 // path sets it from the request (required). The bookmarkable_type goes
-// through canonicalMorphType, the way the PHP model's MorphType cast
+// through core.Canonical, the way the PHP model's MorphType cast
 // does. model.Update writes only the columns whose values differ and
 // stamps updated_at, the way Eloquent's fill-and-save does.
 //
@@ -178,7 +180,7 @@ func ModifyBookmark(ctx context.Context, id int64, userID int64, value *string, 
 	if err := model.Update(ctx, &bookmark, db.Values{
 		"value":             value,
 		"user_id":           userID,
-		"bookmarkable_type": canonicalMorphType(bookmarkableType),
+		"bookmarkable_type": core.Canonical(bookmarkableType),
 		"bookmarkable_id":   bookmarkableID,
 	}); err != nil {
 		return Bookmark{}, err

@@ -10,10 +10,11 @@ import (
 // attached to any morphable entity. The columns follow the PHP schema's
 // naming exactly; the nullable title is a pointer.
 //
-// morphable_type holds the morph alias (see morph.go). The PHP model's
-// MorphType cast canonicalises class names to aliases on write and resolves
-// aliases to class names on read; canonicalMorphType and morphClassOf do
-// the same for the code that writes and reads the column.
+// morphable_type holds the morph alias (registered with the core registry,
+// see package.go). The PHP model's MorphType cast canonicalises class names
+// to aliases on write and resolves aliases to class names on read;
+// core.Canonical and core.ClassOf do the same for the code that writes and
+// reads the column.
 type Tag struct {
 	model.Model
 

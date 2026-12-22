@@ -979,7 +979,7 @@ Every new endpoint gets a test that data of tenant A is invisible to tenant B on
 | `config('...')` | `config.From(ctx)` struct; `config.Env` reads; no config files | |
 | `trans()` / language files | not in the framework | `compat.T(ctx, key, ...)`; see section 12 |
 | Soft deletes (`SoftDeletes`, `restore()`) | not in the framework | `compat` helpers; see section 12: scope, soft-delete, restore, with-trashed |
-| Morph maps / morph aliases | `model.MorphName[T]()` + `Options.Morphs`; alias storage via `compat` (Wave 0) | PHP stores aliases in `*_type` columns |
+| Morph maps / morph aliases | `model.MorphName[T]()` + `Options.Morphs`; alias registry via `core` (`core.Register`, `core.Canonical`, `core.ClassOf`) | PHP stores aliases in `*_type` columns |
 | `HasFactory` / factories | `database/factories` package, `factory.New(...)` + `client.Create` | |
 | Seeder | `laravel.Seeder{Name, Run}` in `Options.Seeders` | |
 | Migration with `down()` | `db.Migration{Name, Up}` — forward-only, no rollback | |
@@ -1130,12 +1130,15 @@ Collection instead of a paginator.
 - `webtest`/`laraveltest` clients run background work started with `r.Background` before a
   test request returns, so assertions see it; queued jobs do not run unless faked or
   dispatched on `sync`.
-- Morph aliases: the compat package has no morph helper yet
-  (`port/packages/compat/deviations.md`, "Not yet ported"). A package that needs the
-  alias → class mapping keeps a local minimal copy: a `morph.go` with `morphAliases`,
-  `canonicalMorphType` and `morphClassOf` (`api-go/tags/morph.go`,
-  `api-go/bookmarksnotes/morph.go`), recorded as a deviation. The compat port provides
-  the shared helper; later packages use it instead of copying again.
+- Morph aliases: the core package carries the shared registry (`api-go/core/morph.go`,
+  the port of `Ulams\Core\Support\MorphMap`). A package that needs the alias → class
+  mapping registers its aliases with `core.Register` during `Package.Register` (the
+  Go counterpart of the PHP service providers' `MorphMap::register`; registering the
+  same alias for the same class again is allowed, so it is idempotent) and reads and
+  writes through `core.Canonical` (PHP `MorphMap::canonical`) and `core.ClassOf` (PHP
+  `MorphMap::classOf`) — never a local copy. The pilot local copies
+  (`api-go/tags/morph.go`, `api-go/bookmarksnotes/morph.go`) are gone; the alias
+  tables now live in each package's `package.go` next to the registration.
 - A change to a `contracts` interface ripples into every package: the gate runs
   `go vet ./...` over the whole repository, so a fake in another package's tests fails
   the gate of the task that changed the interface (the 100303 retry). Update every

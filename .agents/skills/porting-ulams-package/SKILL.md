@@ -872,7 +872,7 @@ and where to read:
 | `per_page` / `order_by` / `order` query parameters | `compat.PerPage`, `compat.Page`, `compat.Order`; a FormRequest that validates them keeps the rules in the input struct | notes §12 |
 | Implicit route model binding | `model.FromRoute[T](r)` (404 when missing); `{post:slug}` binds by column | notes §2 |
 | `Route::resource` | `route.Resource(name, routing.Resource{...})` / `route.Singleton` | notes §2 |
-| Morph aliases (`topic`, `course` in `*_type` columns) | the PHP app stores aliases, the API shows class names; check `port/packages/compat/deviations.md` and the contracts map before storing or reading a `*_type` column. Compat has no morph helper yet: each package keeps a local minimal copy — a `morph.go` with `morphAliases`, `canonicalMorphType` and `morphClassOf` (pattern: `api-go/tags/morph.go`, `api-go/bookmarksnotes/morph.go`) — and records it as a deviation; once the compat port lands, use the shared helper instead of copying again | notes §4, §11, §13 |
+| Morph aliases (`topic`, `course` in `*_type` columns) | the PHP app stores aliases, the API shows class names; check the contracts map before storing or reading a `*_type` column. Use the core registry, never a local copy: register the package's aliases with `core.Register` during `Package.Register` (the Go counterpart of the PHP service providers' `MorphMap::register`; the same alias for the same class again is allowed, so registration is idempotent), and read/write through `core.Canonical` (PHP `MorphMap::canonical`, on write) and `core.ClassOf` (PHP `MorphMap::classOf`, on read). Pattern: `api-go/tags/package.go`, `api-go/bookmarksnotes/package.go` | notes §4, §11, §13 |
 
 ## 4. Porting a PHPUnit feature test
 

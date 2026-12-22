@@ -124,8 +124,12 @@ These were checked and match the PHP application:
 
 ## Not yet ported (later tasks)
 
-- The morph alias mapping the mapping table row "Morph maps / morph aliases"
-  names (PHP stores aliases like `topic` and `course` in `*_type` columns);
-  the `compat` package has no morph helper yet.
 - The database translation loader (deviation 4), with the translations
   package.
+
+The morph alias mapping the mapping table row "Morph maps / morph aliases"
+names (PHP stores aliases like `topic` and `course` in `*_type` columns) is
+ported — in the `core` package (`api-go/core/morph.go`), not in `compat`:
+packages register their aliases with `core.Register` during
+`Package.Register` and read and write through `core.Canonical` and
+`core.ClassOf` (see `port/LARAVEL-GO-NOTES.md` section 13).

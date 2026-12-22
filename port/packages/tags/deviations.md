@@ -50,6 +50,28 @@ later tasks append to this file.
   ancestor's alias); the Go map matches exact class names only, which covers
   every value the PHP application stores for the tags table.
 
+## Resolution to 3 (task 000130): the aliases live in the core registry
+
+- **PHP** — unchanged: `Ulams\Core\Support\MorphMap` holds the alias → class
+  map; the `MorphType` cast canonicalises class names to aliases on write and
+  resolves aliases to class names on read.
+- **Go** — resolved: `api-go/tags/morph.go` is deleted. The eight tag-owner
+  aliases now live in `morphAliases` in `package.go` and are registered with
+  the shared core registry (`core.Register`) during `Package.Register`, the
+  way the PHP service providers register them into `MorphMap`. The service and
+  the handlers read and write through `core.Canonical` (PHP
+  `MorphMap::canonical`) and `core.ClassOf` (PHP `MorphMap::classOf`); there is
+  no local helper. The stored `*_type` values and the class names in the JSON
+  responses are unchanged.
+- **Why** — the core package now ports `MorphMap` (`api-go/core/morph.go`), so
+  the tags package imports the shared registry instead of keeping a local copy
+  (the porting skill, section 3; `port/LARAVEL-GO-NOTES.md` section 13). The
+  PHP tags package registers no aliases of its own — the courses, cart, webinar
+  and core providers do — but those packages are not ported yet, so the tags
+  package registers the eight owners its `morphable_type` column can hold; when
+  those packages are ported, their tasks register the same aliases and the
+  idempotent `core.Register` makes the overlap harmless.
+
 ## 4. The morphable() morphTo relation is not ported
 
 - **PHP** — `Tag::morphable()` returns `$this->morphTo()`; the inverse
@@ -302,7 +324,7 @@ These were checked and match the PHP application:
   `{"message": ..., "errors": {...}}` shape and a denied permission the 403
   `{"error": "This action is unauthorized."}`.
 - The tag JSON shape (task 100103): `id`, `title`, `morphable_type` (the
-  class name behind the stored alias, via `morphClassOf`), `morphable_id`,
+  class name behind the stored alias, via `core.ClassOf`), `morphable_id`,
   `created_at` and `updated_at`; the unique endpoints answer
   `[{"title": "..."}]`, only the title field.
 

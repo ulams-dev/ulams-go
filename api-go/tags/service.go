@@ -7,7 +7,13 @@ import (
 	"go.laravel.com/model"
 
 	"app/contracts"
+	"app/core"
 )
+
+// courseAlias is the morph alias of Ulams\Courses\Models\Course, the tag
+// owner the courses package publishes. UniqueTagsFromActiveCourses filters
+// the morphable_type column by it.
+const courseAlias = "course"
 
 // The service holds the package's queries and writes, the way the PHP
 // packages keep their repositories behind their services
@@ -27,7 +33,7 @@ type TagEntry struct {
 // InsertTags creates one tag per entry with a non-empty title and returns
 // the created tags, the way TagService::insert does: no duplicate check,
 // morphable_id from the caller, morphable_type from the tag model map. The
-// map value goes through canonicalMorphType, the Go counterpart of the PHP
+// map value goes through core.Canonical, the Go counterpart of the PHP
 // MorphType cast: a class name is stored as its alias, an alias or an
 // unmapped value stays as it is. When the map holds no entry for modelType
 // the function answers an error before the insert: PHP stores null in the
@@ -38,7 +44,7 @@ func InsertTags(ctx context.Context, modelType string, modelID int64, entries []
 		return nil, fmt.Errorf("tags: the tag model map holds no entry for model_type %q: set %s", modelType, tagModelMapEnv)
 	}
 
-	morphType := canonicalMorphType(value)
+	morphType := core.Canonical(value)
 
 	created := make([]Tag, 0, len(entries))
 	for _, entry := range entries {

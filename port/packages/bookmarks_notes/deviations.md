@@ -41,6 +41,34 @@ seeder) append to this file.
   the Go map matches exact class names only, which covers every value the
   PHP application stores for the bookmarks table.
 
+## Resolution to 2 (task 000130): the aliases live in the core registry
+
+- **PHP** — unchanged: `Ulams\Core\Support\MorphMap` holds the alias → class
+  map; the `MorphType` cast canonicalises class names to aliases on write and
+  resolves aliases to class names on read.
+- **Go** — resolved: `api-go/bookmarksnotes/morph.go` is deleted. The four
+  bookmark-owner aliases now live in `morphAliases` in `package.go` and are
+  registered with the shared core registry (`core.Register`) during
+  `Package.Register`, the way the PHP service providers register them into
+  `MorphMap`. The service and the handlers read and write through
+  `core.Canonical` (PHP `MorphMap::canonical`) and `core.ClassOf` (PHP
+  `MorphMap::classOf`); there is no local helper. The stored `*_type` values
+  and the class names in the JSON responses for the bookmark owners the
+  package stores (`course`, `lesson`, `topic`, `user`) are unchanged. The
+  shared registry also carries the aliases the other ported packages
+  register (the tags package's `product`, `order`, `order_item`, `webinar`),
+  so a bookmark carrying one of those types now resolves through the
+  registry — matching PHP's global `MorphMap`, which the old local-only map
+  did not; no bookmark the endpoints or seeders create carries one.
+- **Why** — the core package now ports `MorphMap` (`api-go/core/morph.go`), so
+  the bookmarks package imports the shared registry instead of keeping a local
+  copy (the porting skill, section 3; `port/LARAVEL-GO-NOTES.md` section 13).
+  The PHP bookmarks package registers no aliases of its own — the courses and
+  core providers do — but those packages are not ported yet, so the bookmarks
+  package registers the owners its `bookmarkable_type` column can hold; when
+  the courses package is ported, its task registers the same aliases and the
+  idempotent `core.Register` makes the overlap harmless.
+
 ## 3. The user() belongsTo and bookmarkable() morphTo relations are not ported
 
 - **PHP** — `Bookmark::user()` returns `belongsTo(User::class)` and

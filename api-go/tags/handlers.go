@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/compat"
+	"app/core"
 )
 
 // The handlers are the Go counterpart of TagsAPIController
@@ -25,7 +26,7 @@ import (
 // morphable_type on serialization — the database holds the morph alias, the
 // API shows the class name — and the framework has no model casts, so the
 // handlers answer this struct built from a Tag with
-// MorphableType: morphClassOf(tag.MorphableType).
+// MorphableType: core.ClassOf(tag.MorphableType).
 type tagResponse struct {
 	ID            int64     `json:"id"`
 	Title         *string   `json:"title"`
@@ -41,7 +42,7 @@ func newTagResponse(tag Tag) tagResponse {
 	return tagResponse{
 		ID:            tag.ID,
 		Title:         tag.Title,
-		MorphableType: morphClassOf(tag.MorphableType),
+		MorphableType: core.ClassOf(tag.MorphableType),
 		MorphableID:   tag.MorphableID,
 		CreatedAt:     tag.CreatedAt,
 		UpdatedAt:     tag.UpdatedAt,
