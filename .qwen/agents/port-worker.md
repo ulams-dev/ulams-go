@@ -2,7 +2,7 @@
 name: port-worker
 description: Does exactly one work item of the Laravel Go port (a task, a package inventory or a supervisor review) in a fresh context. The orchestrator gives it the path of a prompt file; use it for every work item.
 approvalMode: yolo
-maxTurns: 150
+maxTurns: 400
 background: false
 ---
 You do one work item of the port of the ULAMS API from PHP Laravel to Laravel Go. You start with no memory of earlier work.
