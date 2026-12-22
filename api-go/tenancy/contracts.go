@@ -2,7 +2,6 @@ package tenancy
 
 import (
 	"context"
-	"fmt"
 
 	laravel "go.laravel.com"
 )
@@ -104,22 +103,10 @@ type TenantCommandRunner interface {
 	Run(ctx context.Context, host string, arguments []string) (string, error)
 }
 
-// commandRunner is the default TenantCommandRunner the package registers as
-// an application service. Task 101105 replaces it with the in-process
-// runner that resolves the tenant by host and calls the named command on
-// the application; until then it answers an error, so a caller that reaches
-// it learns the runner is not wired yet instead of silently doing nothing.
-type commandRunner struct{}
-
-// Run answers the not-wired-yet error.
-func (commandRunner) Run(ctx context.Context, host string, arguments []string) (string, error) {
-	return "", fmt.Errorf("tenancy: the in-process command runner is built by task 101105")
-}
-
 // CommandRunnerFrom returns the TenantCommandRunner ctx's application
 // installed, the way RegistryFrom and PoolsFrom read the package's other
 // services. It panics when the application carries no command runner; the
-// tenancy package registers the default one in its Register.
+// tenancy package registers the in-process runner in its Register.
 func CommandRunnerFrom(ctx context.Context) TenantCommandRunner {
 	return laravel.ServicesOf[TenantCommandRunner](ctx)
 }

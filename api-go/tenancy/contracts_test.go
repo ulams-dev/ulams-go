@@ -8,10 +8,10 @@ import (
 )
 
 // TestCommandRunnerFromResolvesTheDefault covers the wiring the task
-// requires: the package registers the default TenantCommandRunner as an
-// application service and CommandRunnerFrom reads it back. The default is
-// the not-wired-yet stub until task 101105 replaces it with the in-process
-// runner, so it answers an error.
+// requires: the package registers the in-process TenantCommandRunner as an
+// application service and CommandRunnerFrom reads it back. The runner
+// resolves the tenant by host, so a host no tenant answers gets an error;
+// command_runner_test.go covers the runner against a real tenant.
 func TestCommandRunnerFromResolvesTheDefault(t *testing.T) {
 	client := tests.New(t)
 
@@ -22,6 +22,6 @@ func TestCommandRunnerFromResolvesTheDefault(t *testing.T) {
 
 	out, err := runner.Run(client.Context(), "a.test", []string{"list"})
 	if err == nil {
-		t.Fatalf("the default runner answered %q, want the not-wired-yet error", out)
+		t.Fatalf("the runner answered %q for an unregistered host, want an error", out)
 	}
 }

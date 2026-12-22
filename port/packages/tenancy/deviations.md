@@ -493,6 +493,104 @@ resolver); later tenancy tasks append to this file.
   client fields, so the inserted row matches what `passport:client --personal`
   creates.
 
+## 36. The command runner is in-process, not a child `php artisan` process
+
+- **PHP** — `ProcessTenantCommandRunner`
+  (`src/Services/ProcessTenantCommandRunner.php`) spawns
+  `php <basePath>/artisan <arguments> --no-interaction --domain=<host>` in a
+  child process with a 900 s timeout and a scrubbed environment: every key of
+  `.env` and `.env.<host>` plus `$_ENV` is unset, keeping only
+  PATH/HOME/USER/HOSTNAME/TMPDIR/LANG/TERM, so the child boots with the
+  tenant's env file and nothing the platform process inherited. A failing
+  command throws a `RuntimeException` carrying the exit code and the combined
+  output.
+- **Go** — `inProcessCommandRunner` (`tenancy/command_runner.go`) resolves
+  the tenant by host with the registry, binds it with `tenancy.Run` and calls
+  the named command on the application with `laravel.App.Call` — the
+  `Artisan::call` equivalent. The application is reached with
+  `laravel.ServicesOf[*laravel.App]`: `app/services.New` registers the
+  application itself as a service, so package code reads it from the context
+  it carries; there is no global container. A failing command answers an
+  error carrying the combined output, the PHP `RuntimeException`.
+- **Why** — one long-lived process needs no child process (deviation 11 and
+  31 establish `Run`/`Each` as the in-process replacement for the process
+  fan-out). The env scrubbing has no in-process counterpart: one process
+  shares one environment, and a tenant's values come from its row's
+  `env_overrides`, not from a child process's env. The 900 s timeout has no
+  counterpart either: the command runs on the caller's context, which the
+  caller bounds.
+
+## 37. The domain registry is the tenants table, not the multidomain env files
+
+- **PHP** — `MultidomainRegistry`
+  (`src/Services/MultidomainRegistry.php`) wraps the laravel-multidomain
+  `domain:add`/`domain:remove` commands: it writes a `.env.<host>` file per
+  domain, keeps a per-host storage directory
+  (`storage/<host with underscores>`), answers registration from the domain
+  list plus the env file, and drops the cached config/routes/events of the
+  domain.
+- **Go** — `tenantsDomainRegistry` (`tenancy/domain_registry.go`):
+  `IsRegistered` is the registry resolving the host to an active tenant
+  (deviation 3); `StoragePath` is the tenant's storage directory
+  `storage/app/tenants/<slug>`, the `tenancy.Disk` local fallback root
+  (deviation 14), keyed by the tenant slug instead of the host; `Add` records
+  the env values on the tenant's `env_overrides` column and creates the
+  storage directory — there is no `.env.<host>` file to write; `Remove` is
+  the inverse. The cached-bootstrap drop has no counterpart: the Go port
+  caches nothing per host.
+- **Why** — deviations 3 and 9 already establish the tenants table as the
+  replacement for the per-host env files; this extends them to the
+  `DomainRegistryContract`. The PHP `storagePath` keys the directory by the
+  host with underscores; the Go port keys it by the tenant slug, the same
+  directory `tenancy.Disk` falls back to, so one tenant has one storage
+  directory.
+
+## 38. The pgsql_admin connection is registered from the DB_ADMIN_* environment
+
+- **PHP** — `config/database.php` declares the `pgsql_admin` connection with
+  `host`/`port`/`database`/`username`/`password` from
+  `env('DB_ADMIN_*', env('DB_*', <php default>))`; the provisioner reaches it
+  with `config('ulams_tenancy.admin_connection', 'pgsql_admin')`.
+- **Go** — the tenancy package's `Register` registers the named connection
+  `TENANCY_ADMIN_CONNECTION` (default `pgsql_admin`) in
+  `cfg.Database.Connections` with the URL `adminConnectionURL`
+  (`tenancy/database_provisioner.go`) builds from the same env names: every
+  `DB_ADMIN_*` setting falls back to its `DB_*` counterpart and then to the
+  PHP default (`127.0.0.1`, `5432`, `postgres`, `default`, `secret`). The
+  Postgres provisioner reaches it with `db.Connection(ctx, "pgsql_admin")`.
+  The connection name and the env names are the PHP ones; only the URL
+  assembly differs, because the Go framework takes a connection URL, not
+  driver settings.
+- **Why** — the task keeps the PHP env names so an existing deployment's
+  `DB_ADMIN_*` variables configure the Go port unchanged. The Go
+  application's own database is configured with `DATABASE_URL`, not the
+  `DB_*` names; the admin connection is the one place the PHP names still
+  apply. The implementation selection reads `TENANCY_DATABASE_PROVISIONER`
+  from the environment in `Register` with the PHP default `admin`, the
+  pattern deviation 22 establishes until task 101119 consolidates the
+  config; `SelectDatabaseProvisioner` is the exported selection helper task
+  101119 calls to replace the service.
+
+## 39. The null provisioners are services; the commerce null is a read-time fallback
+
+- **PHP** — the container binds `NullCommerceChannelProvisioner` and
+  `NullStorageIdentityProvisioner` as the defaults; a configured provider
+  replaces the binding.
+- **Go** — the tenancy package's `Register` registers both as application
+  services (task 101119 replaces them per config). The storage identity
+  provisioner is read with `optionalService`, so the null is simply the
+  registered default. The commerce provisioner is read through
+  `contracts.Use`, which a provider package replaces with its own `Provide`;
+  the null is therefore registered as a service the provisioner falls back
+  to when no package provided the contract
+  (`commerceProvisioner`, `tenancy/provisioner.go`). A test fake that
+  Provides the contract always wins, the way the PHP container's last binding
+  does.
+- **Why** — `contracts.Provide` is last-wins, so a null Provided by the
+  tenancy package would replace a fake a test provides after it; the service
+  fallback keeps the fake winning regardless of package order while the null
+  stays the default when no provider is installed.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -559,9 +657,15 @@ five service contracts (`tenancy/contracts.go`),
 (`TenantProvisioner` as `tenancy/provisioner.go`: the eleven steps,
 `SyncRuntime`, `Deprovision`, the commerce channel and the storage-key
 rotation) and the lifecycle (`TenantLifecycle` as `tenancy/lifecycle.go`:
-`Prepare`, `ApplyEnv`, `Delete`). The rest of the PHP package is out of scope
-so far: the concrete provisioners (`PostgresDatabaseProvisioner`,
-`S3BucketProvisioner`, storage identities), the console commands, the
-platform API (`/api/platform/*`), the jobs and commands behind templates,
-derivations, operations and upgrade steps, metrics and the H5P config
-exporter.
+`Prepare`, `ApplyEnv`, `Delete`); task 101105 added the infrastructure side
+of the services: the two database provisioners
+(`PostgresDatabaseProvisioner` and `ManualDatabaseProvisioner` as
+`tenancy/database_provisioner.go`, with the `SelectDatabaseProvisioner`
+selection helper and the `pgsql_admin` named connection), the in-process
+tenant command runner (`tenancy/command_runner.go`), the domain registry
+(`tenantsDomainRegistry` as `tenancy/domain_registry.go`) and the two null
+provisioners (`tenancy/nulls.go`). The rest of the PHP package is out of
+scope so far: the `S3BucketProvisioner`, the storage identity drivers, the
+console commands, the platform API (`/api/platform/*`), the jobs and commands
+behind templates, derivations, operations and upgrade steps, metrics and the
+H5P config exporter.

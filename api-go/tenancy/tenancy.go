@@ -12,10 +12,12 @@
 package tenancy
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
 
@@ -66,10 +68,52 @@ func (p *Package) Register(app *laravel.Registrar) error {
 
 	app.Services(p.registry)
 	app.Services(p.pools)
-	// The default tenant command runner, read back with CommandRunnerFrom.
-	// Task 101105 replaces it with the in-process runner that resolves the
-	// tenant by host and calls the named command on the application.
-	app.Services(commandRunner{})
+
+	// The privileged admin connection the Postgres database provisioner
+	// runs on, the PHP database.php pgsql_admin block: its URL comes from
+	// the DB_ADMIN_* environment, falling back to the DB_* names and then
+	// to the PHP defaults (adminConnectionURL). The connection's name is
+	// ulams_tenancy.admin_connection, TENANCY_ADMIN_CONNECTION in Go.
+	adminConnection := cmp.Or(env.String("TENANCY_ADMIN_CONNECTION", ""), "pgsql_admin")
+	cfg := app.Config()
+	if cfg.Database.Connections == nil {
+		cfg.Database.Connections = map[string]config.Connection{}
+	}
+	cfg.Database.Connections[adminConnection] = config.Connection{
+		URL:            adminConnectionURL(env),
+		MaxConnections: 5,
+	}
+
+	// The database provisioner the deployment selects, the PHP
+	// ulams_tenancy.database_provisioner: "manual" selects the manual
+	// provisioner, the default "admin" the Postgres one. Task 101119
+	// reads the setting from the config and may replace this service;
+	// SelectDatabaseProvisioner is the selection helper it calls.
+	app.Services(SelectDatabaseProvisioner(
+		env.String("TENANCY_DATABASE_PROVISIONER", "admin"),
+		adminConnection,
+		env.String("DATABASE_URL", ""),
+		[]db.Driver{postgres.Driver},
+	))
+
+	// The domain registry: the platform database's tenants table stands in
+	// for the multidomain `.env.<host>` files (deviations 3 and 9).
+	app.Services(tenantsDomainRegistry{})
+
+	// The tenant command runner, read back with CommandRunnerFrom: it
+	// resolves the tenant by host, binds it with Run and calls the named
+	// command on the application in-process (task 101105).
+	app.Services(inProcessCommandRunner{})
+
+	// The default null provisioners, the PHP NullCommerceChannelProvisioner
+	// and NullStorageIdentityProvisioner: no commerce provider and no
+	// storage identity driver is configured. Task 101119 replaces them per
+	// config. The commerce null is a service the provisioner falls back to
+	// when no package provided the contract, so a test fake that provides
+	// the contract always wins, the way the PHP container's last binding
+	// does.
+	app.Services(NullStorageIdentityProvisioner{})
+	app.Services(NullCommerceChannelProvisioner{})
 	// The in-process command registry the lti_keys and demo provisioning
 	// steps look their commands up in. Allocating the builder here makes the
 	// service exist even when no package registers a command; the lti and demo

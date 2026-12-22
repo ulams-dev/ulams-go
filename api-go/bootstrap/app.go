@@ -55,7 +55,10 @@ func Options() laravel.Options {
 		Listeners: listeners.All,
 		Jobs:      jobs.All,
 
-		Services: laravel.BuildServices(services.New),
+		// services.New registers the application itself as a service, so
+		// package code (the tenancy command runner) can reach *laravel.App
+		// and call console commands in-process (task 101105).
+		Services: services.New,
 	}
 
 	// The tenancy migrate step runs this list against a tenant's database.

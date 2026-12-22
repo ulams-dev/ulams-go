@@ -849,12 +849,15 @@ func createPersonalAccessClient(ctx context.Context, name string) error {
 // registered, reporting whether one is installed. With none, the PHP null
 // provisioner answers Enabled false, so a missing provider reads as disabled.
 func commerceProvisioner(ctx context.Context) (contracts.CommerceChannelProvisioner, bool) {
-	commerce, err := contracts.Use[contracts.CommerceChannelProvisioner](ctx)
-	if err != nil {
-		return nil, false
+	if commerce, err := contracts.Use[contracts.CommerceChannelProvisioner](ctx); err == nil {
+		return commerce, true
 	}
 
-	return commerce, true
+	// No package provided the contract: fall back to the null provisioner
+	// the tenancy package registers as a service, the PHP container's
+	// default binding. A provider that Provides the contract always wins,
+	// the way the PHP container's last binding does.
+	return optionalService[contracts.CommerceChannelProvisioner](ctx)
 }
 
 // optionalService returns the service of type T ctx's application installed,

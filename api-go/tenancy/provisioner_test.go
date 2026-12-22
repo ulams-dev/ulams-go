@@ -250,13 +250,16 @@ func (p fakePackage) Register(app *laravel.Registrar) error {
 }
 
 // newFakeClient builds the test application with the fakes installed, plus
-// any extra test options the caller passes.
+// any extra test options the caller passes. The fake package goes first: the
+// tenancy package registers its real implementations as services in its own
+// Register, and laravel.ServicesOf answers the first registered service of a
+// type, so a fake only wins when it registers before the package under test.
 func newFakeClient(t *testing.T, fp fakePackage, with ...laraveltest.Option) *laraveltest.Client {
 	t.Helper()
 
 	return tests.New(t, append([]laraveltest.Option{
 		laraveltest.OptionFunc(func(_ testing.TB, options *laravel.Options) {
-			options.Packages = append(options.Packages, fp)
+			options.Packages = append([]laravel.Package{fp}, options.Packages...)
 		}),
 	}, with...)...)
 }
