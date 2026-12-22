@@ -1,20 +1,25 @@
-// Package core is the Go port of the ULAMS core package's data layer and
-// HTTP layer (api/packages/core): the morph-alias registry every package's
-// polymorphic columns store their aliases in, the users-table completion,
-// the user_settings and csp_reports migrations, the CspReport model, the
-// StatusEnum and UserRole enums, the role seeder that creates the student,
-// tutor and admin roles, the global HTTP middleware, the CSP report
-// collector and health check services, the four core HTTP endpoints
-// (task 101005), the SafeHttp SSRF guard and the EventStream SSE loop.
+// Package core is the Go port of the ULAMS core package (api/packages/core):
+// the morph-alias registry every package's polymorphic columns store their
+// aliases in, the users-table completion, the user_settings and csp_reports
+// migrations, the CspReport model, the StatusEnum and UserRole enums, the
+// role seeder that creates the student, tutor and admin roles, the global
+// HTTP middleware, the CSP report collector and health check services, the
+// four core HTTP endpoints (task 101005), the SafeHttp SSRF guard, the
+// EventStream SSE loop, and the observability stack, the artisan commands
+// and their schedule and the LocalCopy storage helper (task 101006): this
+// package's Register is the Go counterpart of UlamsServiceProvider's
+// register and boot.
 //
 // The PHP core package is much larger — the BaseRepository and criteria
-// system, the observability stack and the artisan commands — and those
-// parts port in later tasks. See port/packages/core/inventory.md and
-// port/packages/core/deviations.md.
+// system port in earlier tasks; the parts that remain port in later tasks.
+// See port/packages/core/inventory.md and port/packages/core/deviations.md.
 package core
 
 import (
+	"context"
+
 	laravel "go.laravel.com"
+	"go.laravel.com/schedule"
 
 	"app/core/migrations"
 	"app/permissions"
@@ -75,7 +80,9 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// onto the Go global stack as recorded in
 	// port/packages/core/deviations.md: RequestId and EnforceTrustedOrigin
 	// are prepended ahead of the framework defaults, and SetTimezoneForUser,
-	// ProtectJsonResponses and Idempotency are appended after them.
+	// ProtectJsonResponses and Idempotency are appended after them. The
+	// RouteMatched listener that attaches Idempotency in PHP is replaced by
+	// the registration-time attachment above (port/packages/core/deviations.md).
 	cfg := &p.config
 	env := app.Config().App.Env
 	app.Middleware(func(m *laravel.Middleware) {
@@ -85,6 +92,38 @@ func (p *Package) Register(app *laravel.Registrar) error {
 		m.Global.Append(ProtectJsonResponses{})
 		m.Global.Append(Idempotency{})
 	})
+
+	// The observability stack: the metrics registry the PHP core provider
+	// builds as a container singleton (UlamsServiceProvider::register) and
+	// fills with the core collector (boot). GET /metrics — the tenancy
+	// package's route, not yet ported — renders it through MetricsFrom
+	// (port/packages/core/deviations.md).
+	registry := NewMetricsRegistry()
+	registry.Register("core", CollectCoreMetrics)
+	app.Services(registry)
+
+	// The artisan commands and their schedule (UlamsServiceProvider::boot).
+	// The health:check entry is parked: the spatie/laravel-health command has
+	// no Go counterpart yet, the health package is not ported
+	// (port/packages/core/deviations.md).
+	app.Commands(&PruneCspReportsCommand{}, &HeartbeatCommand{})
+	app.Jobs(QueueHeartbeatJob{})
+	app.Schedule(func(ctx context.Context, s *schedule.Schedule) {
+		s.Command("csp-reports:prune").DailyAt("03:20")
+		// liveness of the scheduler and of a queue worker, and fresh results
+		// for /api/health outside the Docker HEALTHCHECK too (ADR 0021,
+		// docs/operators/monitoring)
+		s.Command("ulams:heartbeat").EveryMinute()
+	})
+
+	// The memoised column listings must not outlive a schema change in this
+	// process: the PHP provider listens for MigrationsEnded and SchemaLoaded
+	// and flushes SchemaColumns. The Go framework has no migration events and
+	// the migrator has no completion hook, so the port clears the memo at
+	// registration instead — a process that migrates in place (the test
+	// harness) or restarts never reads a stale listing
+	// (port/packages/core/deviations.md).
+	SchemaColumnsFlush()
 
 	return nil
 }

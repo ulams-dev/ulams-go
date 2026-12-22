@@ -158,11 +158,166 @@ file.
 - **Why** — the Go binary has no composer InstalledVersions; the package
   registry is the native counterpart.
 
-## 12. The csp-reports:prune artisan command is not ported
+## 12. The core artisan commands run once per process and visit every tenant
 
-- **PHP** — the `csp-reports:prune` artisan command deletes reports not seen
-  for N days.
-- **Go** — the command is not ported yet; the service function it calls
-  (`core.PruneCspReports`) is proved directly in the tests.
-- **Why** — the artisan command layer ports in a later task; the service
-  function is the command's body and is proved here.
+- **PHP** — `csp-reports:prune` and `ulams:heartbeat` run inside each
+  domain's scheduler loop, so Laravel schedules them once per tenant and each
+  run touches that tenant's database and cache.
+- **Go** — the Go API is one long-lived process with one scheduler
+  (`port/LARAVEL-GO-NOTES.md`). `PruneCspReportsCommand` visits every active
+  tenant itself with `tenancy.Each` and sums the deleted rows;
+  `HeartbeatCommand` beats the scheduler heartbeat and dispatches
+  `QueueHeartbeatJob` once, so the heartbeat it proves (the scheduler and the
+  queue worker pool) is process-level.
+- **Why** — there is one scheduler process, not one per domain. `tenancy.Each`
+  is the established precedent (`permissions:sync`) for a command that must
+  act on every tenant. The `csp_reports` rows and the heartbeat cache are
+  per-tenant, so visiting every tenant reproduces the PHP per-domain runs.
+
+## 13. QueueHeartbeatJob is a durable job
+
+- **PHP** — `QueueHeartbeatJob` declares `$tries = 1` and `$timeout = 30`; the
+  scheduler's `ulams:heartbeat` command dispatches it every minute.
+- **Go** — `core.QueueHeartbeatJob` is registered as a queued job
+  (`app.Jobs`) with `queue.Options{Tries: 1, Timeout: 30s}` and the
+  `tenancy.Bind` middleware, so the tenant id travels in the job and a
+  dispatch without a tenant (the scheduler's) runs on the platform.
+- **Why** — the durable-or-in-process rule (port/LARAVEL-GO-NOTES.md section
+  7) makes anything that declares `tries` always durable; `$tries = 1` is a
+  literal `tries`, so the job is durable. It is a queued job, not an in-process
+  dispatch.
+
+## 14. The spatie health results and the health:check schedule entry are parked
+
+- **PHP** — `CoreMetrics` adds the spatie/laravel-health results
+  (`ResultStore::latestResults()`) to the scrape, and the provider schedules
+  `health:check` every minute.
+- **Go** — both are parked: `CollectCoreMetrics` does not add the health
+  results, and the `health:check` schedule entry is not registered.
+- **Why** — spatie/laravel-health has no maintained Go counterpart and the
+  health package is not ported yet. The rest of the core collector (queue
+  sizes and ages, failed jobs, heartbeats, database connections) ports now;
+  the health results join when the health package lands.
+
+## 15. FfmpegTemporaryFiles is parked
+
+- **PHP** — `FfmpegTemporaryFiles::clean()` calls
+  `Ffmpeg::cleanupTemporaryFiles()` in `finally` blocks and swallows the
+  errors, because the provider may not be registered.
+- **Go** — `core.CleanFfmpegTemporaryFiles()` is a no-op; the cleanup sites
+  call it and it does nothing.
+- **Why** — `protone-media/laravel-ffmpeg` has no Go counterpart, so there is
+  no ffmpeg provider and no temporary folders to clean. The function stays as
+  the no-op the cleanup sites call, and the PHP's `Log::warning` on a failing
+  cleanup has nothing to report.
+
+## 16. The Injectable trait and the model-fields conditional registration are skipped
+
+- **PHP** — `Providers/Injectable.php` is a deprecated trait; the provider
+  conditionally registers model fields behind `class_exists`
+  (`UlamsServiceProvider.php` lines 51–53).
+- **Go** — both are skipped: the trait has no counterpart, and the model-fields
+  registration is a bootstrap wiring concern the core `Register` does not
+  carry.
+- **Why** — the trait is deprecated and unused by the ported code; the
+  conditional model-fields registration belongs to the application bootstrap,
+  not the package's `Register`.
+
+## 17. The container bindings are exported Go services
+
+- **PHP** — `UlamsServiceProvider::register` binds
+  `HealthCheckServiceContract` and `CspReportServiceContract` (and the
+  `MetricsRegistry` singleton) in the container.
+- **Go** — the services are exported package-level types and functions
+  (`core.HealthCheckService`, `core.PruneCspReports`, …) and the metrics
+  registry is registered as a service value (`app.Services(registry)`, read
+  with `core.MetricsFrom`). No `api-go/contracts` interface is added.
+- **Why** — the Go services are reached by importing `app/core` (the
+  CONTRACTS.md exceptions row), the way the other core services are; no other
+  package needs a contracts interface for them yet.
+
+## 18. The monolog ContextProcessor becomes the framework's logging
+
+- **PHP** — `Observability/ContextProcessor.php` is a monolog processor that
+  adds `request_id`, `tenant`, `host`, `route` and `user_id` to every log
+  line.
+- **Go** — there is no separate processor: the framework's logging carries the
+  request id (the `RequestId` middleware puts it in the log context) and the
+  tenant slug (the tenancy middleware), so the fields land on the log lines
+  through `log/slog` context values.
+- **Why** — the framework's structured logging (port/LARAVEL-GO-NOTES.md
+  section 8) already binds the request and tenant to the context every log
+  call carries; a monolog-style processor has nothing left to add.
+
+## 19. The SchemaColumns memo flush happens at registration
+
+- **PHP** — the provider listens for `MigrationsEnded` and `SchemaLoaded` and
+  flushes the `SchemaColumns` memo, so a schema change in the process does not
+  leave a stale column listing.
+- **Go** — `core.Register` calls `SchemaColumnsFlush()` at registration
+  instead of wiring an event listener.
+- **Why** — the Go framework has no migration events and the migrator has no
+  completion hook. A process that migrates in place (the test harness) or
+  restarts never reads a stale listing, because the memo is cleared when the
+  package registers. The listener is in-process (a memo-cache clear), so this
+  is the faithful counterpart.
+
+## 20. The global middleware order and the RouteMatched listener
+
+- **PHP** — `UlamsServiceProvider::boot` prepends `EnforceTrustedOrigin` and
+  `RequestId`, pushes `SetTimezoneForUser` and `ProtectJsonResponses`, and
+  attaches `Idempotency` on the `RouteMatched` event.
+- **Go** — `RequestId` and `EnforceTrustedOrigin` are prepended ahead of the
+  framework defaults, and `SetTimezoneForUser`, `ProtectJsonResponses` and
+  `Idempotency` are appended after them on the global stack. The `RouteMatched`
+  listener that attaches `Idempotency` in PHP is replaced by the
+  registration-time attachment.
+- **Why** — the Go global middleware stack is the counterpart of the PHP
+  middleware pipeline; prepend/keep the PHP order. The `RouteMatched` listener
+  is in-process routing bookkeeping, replaced by attaching `Idempotency` when
+  the package registers.
+
+## 21. LocalCopy becomes a generic function over the tenant's disk
+
+- **PHP** — `LocalCopy::with($disk, $path, $callback, $extension)` hands a
+  local file path to a path-only library; it detects a local disk with the
+  `LocalFilesystemAdapter` check and streams a non-local object to a temp file
+  removed in `finally`.
+- **Go** — `core.LocalCopy[T any]` is a generic function that takes the disk
+  from `tenancy.Disk(ctx)` (the tenant's S3 bucket or local directory);
+  `core.LocalCopyOnDisk` takes an explicit disk. The local detection asks the
+  disk for a path and reads the `errors.ErrUnsupported` answer of a non-local
+  disk. A non-local object is streamed to a temp file removed after the
+  callback, also when it errors.
+- **Why** — Go has no PHP-style optional `$disk` argument, so the disk comes
+  from the tenant context (the port's rule: always use the context for
+  storage). The generic parameter replaces the PHP callback's untyped return.
+  One smaller difference: the PHP distinguishes a null extension (derive from
+  the object) from an empty one (none); the Go port treats an empty string as
+  "derive".
+
+## 22. GET /metrics is the tenancy package's route
+
+- **PHP** — the metrics endpoint is served by the application; the core
+  provider fills the `MetricsRegistry` singleton the controller renders.
+- **Go** — the core package installs the registry as a service
+  (`app.Services(registry)`, read with `core.MetricsFrom`); the `GET /metrics`
+  route is the tenancy package's, not yet ported. The tenancy task renders the
+  registry this package installs — it imports `app/core` (the CONTRACTS.md
+  exceptions row from task 101001) or consumes a contracts interface.
+- **Why** — the route lives with tenancy (the metrics are per-tenant); the
+  core package owns the registry and the collectors, tenancy owns the route.
+
+## 23. The failed-jobs test asserts the framework's UUID job id
+
+- **PHP** — `FailedJobsTest` asserts the app `config/queue.php` uses the
+  `database-uuids` failer (`failed_jobs.uuid` is NOT NULL) and that a failed
+  job is recorded under its uuid.
+- **Go** — the framework's queue config records failed jobs in the
+  `failed_jobs` table on the default database, and assigns every job a UUIDv7
+  (`queue.NewID`) stored in the `job_id` column. The ported test asserts the
+  config (table `failed_jobs`, not discarded, default connection) and that a
+  job that fails for good is recorded under its UUID `job_id`.
+- **Why** — the Go framework has no `database-uuids` failer switch; the
+  `job_id` column is the counterpart of the PHP `uuid` column, and the
+  UUIDv7 the framework assigns is the counterpart of the PHP `Str::uuid()`.
