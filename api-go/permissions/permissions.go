@@ -23,6 +23,7 @@ import (
 
 	laravel "go.laravel.com"
 
+	"app/contracts"
 	"app/permissions/migrations"
 )
 
@@ -45,11 +46,16 @@ func New() *Package {
 	return &Package{}
 }
 
-// Register installs the package's migrations and command. Laravel may call it
-// more than once; every call produces the same registrations.
+// Register installs the package's migrations, command and the cross-package
+// sync contract. Laravel may call it more than once; every call produces the
+// same registrations.
 func (p *Package) Register(app *laravel.Registrar) error {
 	app.Migrations(migrations.All...)
 	app.Commands(&SyncPermissions{})
+	// The tenancy provisioner's permissions step reaches the tenant sync
+	// through this contract: the permissions package imports tenancy, so
+	// tenancy cannot import it back (port/CONTRACTS.md).
+	contracts.Provide[contracts.PermissionsSync](app, permissionsSync{})
 
 	return nil
 }

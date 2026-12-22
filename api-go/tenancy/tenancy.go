@@ -70,6 +70,11 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// Task 101105 replaces it with the in-process runner that resolves the
 	// tenant by host and calls the named command on the application.
 	app.Services(commandRunner{})
+	// The in-process command registry the lti_keys and demo provisioning
+	// steps look their commands up in. Allocating the builder here makes the
+	// service exist even when no package registers a command; the lti and demo
+	// packages add their implementations during their own Register.
+	laravel.Builder[TenantCommands](app)
 	app.Migrations(migrations.All...)
 	app.Middleware(func(m *laravel.Middleware) {
 		m.Global.Append(Identify{pkg: p})

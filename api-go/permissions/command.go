@@ -62,6 +62,15 @@ func (*SyncPermissions) Run(ctx context.Context, c *console.Console) error {
 	})
 }
 
+// permissionsSync is the contracts.PermissionsSync implementation: it inserts
+// the declared permissions into the tenant database the context carries. The
+// tenancy provisioner's permissions step calls it on a tenant-bound context.
+type permissionsSync struct{}
+
+func (permissionsSync) SyncTenant(ctx context.Context) error {
+	return syncTenant(ctx, Defined())
+}
+
 // syncTenant inserts every declared permission that the tenant database does
 // not hold yet.
 func syncTenant(ctx context.Context, names []string) error {

@@ -131,6 +131,19 @@ type Pages interface {
 	GetBySlug(ctx context.Context, slug string) (PageRef, error)
 }
 
+// PermissionsSync is the interface the permissions package provides and the
+// tenancy provisioner calls: it inserts the permissions the application's
+// packages declared into the tenant database the context carries, the way the
+// PHP application's PermissionsSeeder seeds them. The tenancy package cannot
+// import the permissions package (the permissions package imports tenancy),
+// so the permissions step reaches the sync through this contract.
+type PermissionsSync interface {
+	// SyncTenant inserts every declared permission that the tenant database
+	// the context carries does not hold yet. Permissions that already exist
+	// are left alone.
+	SyncTenant(ctx context.Context) error
+}
+
 // CommerceChannelProvisioner is the interface the commerce-sylius package
 // provides and the tenancy package calls: it gives one tenant its sales
 // channel at the commerce provider (ADR 0131: one channel per tenant). The

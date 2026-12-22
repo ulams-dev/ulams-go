@@ -412,6 +412,87 @@ resolver); later tenancy tasks append to this file.
   established pattern of this package (naming.go, operation.go), and the
   names carry the resource so they read at the package level.
 
+## 31. The provisioning steps run in-process on tenant-bound contexts
+
+- **PHP** — `TenantProvisioner::runStep` shells every step out to a child
+  `php artisan <command> --domain=<host>` process through the
+  `TenantCommandRunnerContract`, so each step boots a fresh process carrying
+  the tenant's `.env`.
+- **Go** — the steps run in-process (`tenancy/provisioner.go`). `Provision`
+  runs on the platform context, where the tenant row lives; the steps that
+  touch the tenant database (`migrate`, `passport_client`, `permissions`,
+  `lti_keys`, `demo`) wrap their work in `tenancy.Run`, so their queries land
+  on the tenant's pool. The `lti_keys` and `demo` steps delegate to the
+  commands other packages register with `TenantCommands.Register`; a step is
+  skipped without recording while the package that owns its command is not
+  ported.
+- **Why** — one long-lived process needs no per-tenant child process.
+  Deviation 11 already establishes `Run`/`Each` as the in-process replacement
+  for the process fan-out; this extends it to the provisioning steps.
+
+## 32. The migrate step drives db.Migrator on the tenant pool
+
+- **PHP** — the `migrate` step runs `php artisan migrate --domain=<host>`; the
+  child process boots with the tenant's `.env`, so the migrator runs against
+  the tenant's database.
+- **Go** — the framework's migrate command only serves config-declared
+  connections, and a tenant pool is a dynamic connection that is not in the
+  config. The step therefore drives
+  `db.Migrator{DB: db.From(ctx), Migrations: tenantMigrations}.Migrate(ctx)`
+  directly on the tenant-bound context. `bootstrap.Options` records the
+  migration list with `SetTenantMigrations(laravel.Migrations(options))` — the
+  same list `laraveltest.RefreshDatabase` runs on the platform database, so
+  every tenant database gets the same schema.
+- **Why** — the migrate command's `--database=<name>` flag only names
+  connections the config declares; the tenant pool is opened per tenant at
+  runtime. Driving `db.Migrator` directly on the tenant-bound context is the
+  way to run the application's migrations on a tenant pool.
+
+## 33. The passport_keys step generates the RSA key pair itself
+
+- **PHP** — the `passport_keys` step runs `php artisan passport:keys --force`
+  and reads the files back; the Passport package generates the key pair.
+- **Go** — the passport package (`api-go/passport`) only parses a key pair
+  (`jwt.ParseRSAPrivateKeyFromPEM`, `jwt.ParseRSAPublicKeyFromPEM`); it
+  exposes no generation. The step generates an RSA 2048 pair itself and encodes
+  it the way Passport 13 stores it: the private key as a PKCS#1 PEM ("RSA
+  PRIVATE KEY", which `jwt.ParseRSAPrivateKeyFromPEM` reads) and the public key
+  as a SubjectPublicKeyInfo PEM ("PUBLIC KEY"), written with the key-permission
+  modes of task 101102.
+- **Why** — the passport package does not expose key-pair generation, so the
+  step generates the pair; the encoding matches what the passport package
+  parses back.
+
+## 34. The H5P export is called through a declared interface before task 101107
+
+- **PHP** — the provisioner calls `H5PServiceConfigExporter` (the H5P package's
+  service) to write a tenant's H5P configuration after provisioning and to
+  remove it when the tenant is deleted.
+- **Go** — task 101107 builds the exporter. The provisioner declares the
+  `H5PConfigExporter` interface (`ExportTenant`, `Remove`) in
+  `tenancy/provisioner.go` and calls it through `optionalService`; with no
+  implementation installed the call is skipped.
+- **Why** — the exporter does not exist yet. Declaring the interface now and
+  calling it through an optional service lets the provisioner work before task
+  101107 lands; the call site is one optional service that task fills in.
+
+## 35. Cross-package step calls use contracts and a local model to avoid import cycles
+
+- **PHP** — the `permissions` step calls the permissions package's sync and the
+  `passport_client` step runs the passport package's `passport:client
+  --personal`; the container resolves the services, so no import constraint
+  applies.
+- **Go** — Go forbids import cycles, and both `permissions` and `passport`
+  import `tenancy`, so `tenancy` cannot import them back. The `permissions`
+  step calls `contracts.PermissionsSync`, an interface in `app/contracts` that
+  the permissions package provides; the `passport_client` step inserts the
+  client row through a local `oauthClient` model that mirrors `passport.Client`
+  (table `oauth_clients`).
+- **Why** — the import-cycle rule (port/CONTRACTS.md) forces the contracts
+  interface and the local model; the local model mirrors the passport package's
+  client fields, so the inserted row matches what `passport:client --personal`
+  creates.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -474,8 +555,12 @@ five service contracts (`tenancy/contracts.go`),
 `contracts.CommerceChannelProvisioner`, the `TenantTemplates` service
 (`tenancy/templates.go`), the `TenantDerivations` service
 (`tenancy/derivations.go`) and the `RedisKeyPurger`
-(`tenancy/redis_purger.go`). The rest of the PHP package is out of scope so
-far: provisioning (`TenantProvisioner`, `PostgresDatabaseProvisioner`,
+(`tenancy/redis_purger.go`); task 101104 added the provisioner
+(`TenantProvisioner` as `tenancy/provisioner.go`: the eleven steps,
+`SyncRuntime`, `Deprovision`, the commerce channel and the storage-key
+rotation) and the lifecycle (`TenantLifecycle` as `tenancy/lifecycle.go`:
+`Prepare`, `ApplyEnv`, `Delete`). The rest of the PHP package is out of scope
+so far: the concrete provisioners (`PostgresDatabaseProvisioner`,
 `S3BucketProvisioner`, storage identities), the console commands, the
 platform API (`/api/platform/*`), the jobs and commands behind templates,
 derivations, operations and upgrade steps, metrics and the H5P config

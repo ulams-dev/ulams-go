@@ -28,7 +28,7 @@ import (
 )
 
 func Options() laravel.Options {
-	return laravel.Options{
+	options := laravel.Options{
 		Routes: laravel.Routes{
 			Web:      routes.Web,
 			API:      routes.API,
@@ -57,4 +57,14 @@ func Options() laravel.Options {
 
 		Services: laravel.BuildServices(services.New),
 	}
+
+	// The tenancy migrate step runs this list against a tenant's database.
+	// laravel.Migrations combines the packages' migrations with
+	// Options.Migrations, the same list laraveltest.RefreshDatabase runs on
+	// the platform database, so every tenant database gets the same schema.
+	if migrations, err := laravel.Migrations(options); err == nil {
+		tenancy.SetTenantMigrations(migrations)
+	}
+
+	return options
 }
