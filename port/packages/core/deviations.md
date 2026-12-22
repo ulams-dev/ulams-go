@@ -321,3 +321,79 @@ file.
 - **Why** — the Go framework has no `database-uuids` failer switch; the
   `job_id` column is the counterpart of the PHP `uuid` column, and the
   UUIDv7 the framework assigns is the counterpart of the PHP `Str::uuid()`.
+
+## 24. RuntimeDependenciesTest becomes an import-boundary test
+
+- **PHP** — the test runs `scripts/check-runtime-deps.php`, a guard that
+  walks the runtime sources and fails when one calls `Model::factory()`,
+  references Mockery or reaches outside the allowed package set; the test
+  asserts the guard exits 0 on the repository and exits 1 with the offending
+  `file:line` findings on a planted bad file.
+- **Go** — the guard is an import-boundary test
+  (`api-go/core/imports_test.go`): every non-test source file under
+  `api-go/core` imports only the framework (`go.laravel.com`), the standard
+  library, `app/compat`, `app/tenancy`, `app/passport`, `app/permissions`,
+  `app/contracts`, `app/models` and core's own subpackages (`app/core/...`,
+  which count as the package itself — `package.go` imports
+  `app/core/migrations`). The planted-bad-file test writes a file importing
+  `app/tests` and `app/bootstrap` beside an allowed `context` and asserts the
+  scanner flags exactly the two offending imports and leaves the allowed one
+  alone.
+- **Why** — Go's import graph is the dependency boundary the PHP guard
+  emulates with call/reference scans; the allowed set is the port's, and
+  core's subpackages belong to the package. The `app/` check precedes
+  `build.IsStandardImportPath` because a dotless first segment reads as
+  standard to it.
+
+## 25. BaseControllerTest asserts the compat envelopes and the core handlers
+
+- **PHP** — the test drives a test controller calling
+  `UlamsBaseController::sendResponse`, `sendError`, `sendSuccess`,
+  `sendResponseForResource` and `sendResponseWithMeta`: `sendResponse`
+  carries the data at any status with `success` derived from the 2xx range,
+  `sendResponseForResource` answers 201 for a recently created model, and
+  the user resource appends `avatar_url` and `email_verified` through
+  `$appends`.
+- **Go** — there is no `UlamsBaseController` type; the envelopes are the
+  compat helpers (task 101005), so the ported test pins `compat.OK`
+  (success true, data, 2xx use), `compat.Error` (success false, no data,
+  non-2xx use) and `compat.Paginated` (the sendResponseWithMeta shape) and
+  proves the envelope reaches the wire through the core health-check
+  handler. The 201-on-create is signalled through `compat.StatusCreated`,
+  which the creating handler sets. The Go `models.User` serializes the
+  columns; `avatar_url` and `email_verified` are methods (`AvatarURL`,
+  `EmailVerified`), not serialized keys.
+- **Why** — the PHP `sendResponse` carries data at any status; the Go port
+  splits that into OK/Error and no ported handler answers data at a
+  non-2xx, so the 400-with-data case has no Go counterpart to assert.
+
+## 26. The ExampleEntity mock's gt_created_at double-read is kept
+
+- **PHP** — `ExampleEntitySearchDto` builds the date criterion with
+  `$request->get($request->get('gt_created_at'))`: the value is looked up as
+  a parameter name, the lookup answers null and `Carbon(null)` is now, so
+  the criterion's value is the current time whatever the parameter carries.
+  `CriteriaApiTest::testDateCriterion` passes because the five entities
+  created five days ahead match `created_at > now`.
+- **Go** — the fixture keeps the quirk: the criterion's value is
+  `date.Now(r)` whatever the parameter carries.
+- **Why** — fixing the double-read would break the PHP test's data and
+  assertion: rows created at the parameter's own date would no longer match
+  `>`. The port reproduces the behaviour the test proves, quirk included.
+
+## 27. The ExampleEntity mock becomes test fixtures in the core package
+
+- **PHP** — the mock is a package (`tests/Mocks/ExampleEntity`) with a
+  service provider, routes, controller, DTOs, repository, service,
+  migration and factory; the test case registers the provider and runs the
+  migration in `getEnvironmentSetUp`.
+- **Go** — the mock is test fixtures in
+  `api-go/core/criteria_api_test.go`: the model, the table created on the
+  tenant database by the test setup (mirroring `getEnvironmentSetUp`), the
+  repository over `core.BaseRepository`, the service, the search criteria
+  and the two handlers, registered on the test app through a `laraveltest`
+  option. The fixture's paginate reads the first page; the PHP resolves the
+  page from the request, but the tests never page past the first.
+- **Why** — the test-only package's migrations are not part of the tenant
+  provisioning (`tenancytest` uses the bootstrap migrations), so the
+  fixture creates the table itself, the way the PHP test case does.
