@@ -130,3 +130,30 @@ type Pages interface {
 	// landing page as "use the blueprint fallback".
 	GetBySlug(ctx context.Context, slug string) (PageRef, error)
 }
+
+// CommerceChannelProvisioner is the interface the commerce-sylius package
+// provides and the tenancy package calls: it gives one tenant its sales
+// channel at the commerce provider (ADR 0131: one channel per tenant). The
+// tenancy code only knows this contract; the Sylius adapter implements it,
+// and without a configured provider the null implementation reports Enabled
+// false and the provisioning step is skipped (and not recorded, so it runs
+// on the first upgrade after commerce is switched on).
+//
+// The tenancy package registers the null implementation as the default; the
+// commerce-sylius package's second Provide replaces it, the way the PHP
+// container's last binding wins. The methods carry plain data (the tenant
+// slug, the URLs) instead of the tenancy Tenant model, per the contracts
+// rule: the provider copies the fields it needs.
+type CommerceChannelProvisioner interface {
+	// Enabled reports whether a commerce provider is configured for the
+	// deployment. The null implementation answers false.
+	Enabled(ctx context.Context) (bool, error)
+	// Ensure creates or updates the tenant's channel, idempotently, and
+	// points the provider's order events at the tenant API: webhookURL
+	// signed with webhookSecret. It answers the channel code the tenant
+	// sells through.
+	Ensure(ctx context.Context, tenantSlug, webhookURL, webhookSecret string) (string, error)
+	// Disable takes the tenant's channel off sale when the tenant is
+	// deleted. Orders are kept (accounting retention).
+	Disable(ctx context.Context, tenantSlug string) error
+}

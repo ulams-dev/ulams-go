@@ -340,6 +340,78 @@ resolver); later tenancy tasks append to this file.
   the error lets the caller (provisioning, the storage hand-over) react
   instead of failing later on an unreadable key.
 
+## 27. The five service contracts are Go interfaces in the tenancy package
+
+- **PHP** — `src/Services/Contracts/` declares six container contracts the
+  provisioner and the infrastructure services are written against
+  (BucketProvisionerContract, CommerceChannelProvisionerContract,
+  DatabaseProvisionerContract, DomainRegistryContract,
+  StorageIdentityProvisionerContract, TenantCommandRunnerContract).
+- **Go** — five of them stay inside the package as the exported interfaces
+  `BucketProvisioner`, `DatabaseProvisioner`, `DomainRegistry`,
+  `StorageIdentityProvisioner` and `TenantCommandRunner`
+  (`tenancy/contracts.go`), each method taking `ctx context.Context` first.
+  The demo, policy-lifecycle and course-builder packages read the command
+  runner with `tenancy.CommandRunnerFrom(ctx)` — `app/tenancy` is a shared
+  package, so no contracts entry is needed. The default
+  `TenantCommandRunner` the package registers is a stub answering a
+  not-wired-yet error until task 101105 replaces it with the in-process
+  runner.
+- **Why** — Go has no container; the interfaces are the contracts. The six
+  PHP contracts split five-to-one: only the commerce channel contract is
+  implemented outside the package (by commerce-sylius), so only it crosses
+  the boundary into `app/contracts`.
+
+## 28. contracts.CommerceChannelProvisioner carries plain data
+
+- **PHP** — `CommerceChannelProvisionerContract::ensure(Tenant $tenant,
+  string $webhookUrl, string $webhookSecret)` and
+  `disable(Tenant $tenant)` take the `Tenant` model.
+- **Go** — `contracts.CommerceChannelProvisioner` takes the tenant slug and
+  the URLs (`Ensure(ctx, tenantSlug, webhookURL, webhookSecret string)`,
+  `Disable(ctx, tenantSlug string)`); the provider copies the fields it
+  needs. The tenancy package registers the null implementation as the
+  default (task 101105); the commerce-sylius package's second `Provide`
+  replaces it, the way the PHP container's last binding wins.
+- **Why** — the contracts rule (port/CONTRACTS.md): no model in a contract,
+  because `app/contracts` imports nothing from other `api-go` packages and
+  so cannot name `tenancy.Tenant`.
+
+## 29. The Redis purger scans the two connections and answers zero without Redis
+
+- **PHP** — `RedisKeyPurger::purge` connects with a raw client (no platform
+  key prefix), selects the default and the cache database of the default
+  connection (`array_unique`), and throws when the server is unreachable —
+  the phpredis/Predis connect throws. It answers 0 only when the configured
+  client is unknown or the phpredis extension is missing.
+- **Go** — `tenancy.PurgeRedisKeys` SCANs and DELs the framework's `default`
+  and `cache` Redis connections (each carries its own configured database,
+  and the framework's clients carry no application key prefix, so the tenant
+  prefix matches as-is). It pings each connection first and skips the one
+  that does not answer, so a deployment without a Redis server gets
+  `(0, nil)` instead of an error.
+- **Why** — the framework's Redis clients are per-connection with their own
+  databases, so there is no SELECT to do; and deleting a tenant must not
+  fail over a cache that was never there. The PHP "unknown client → 0"
+  branch extends to "unreachable server → 0". When both connections point
+  at the same database the second pass finds nothing, the same effect the
+  PHP `array_unique` has.
+
+## 30. The template, derivation and purger services are package-level functions
+
+- **PHP** — the `TenantTemplates`, `TenantDerivations` and `RedisKeyPurger`
+  service classes with instance methods.
+- **Go** — `FindTemplate`/`SaveTemplate`/`DeleteTemplate`
+  (`tenancy/templates.go`), `RegisterDerivation`/`ActiveDerivationsOf`/
+  `MarkDerivationDeleted` (`tenancy/derivations.go`) and
+  `PurgeRedisKeys` (`tenancy/redis_purger.go`). The derivation quota reads
+  `TENANCY_MAX_DERIVED_PER_PARENT` from the environment with the PHP default
+  5, the way naming.go reads the environment until task 101119 consolidates
+  the config (deviation 22).
+- **Why** — Go has no service classes; the package-level functions are the
+  established pattern of this package (naming.go, operation.go), and the
+  names carry the resource so they read at the package level.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -397,9 +469,14 @@ registry tables (`tenant_upgrade_steps`, `tenant_operations`,
 `StorageCredentials` value type and the `Tenant` step-recording methods;
 task 101102 added the naming and support layer (`TenantNaming` as
 package-level functions in `tenancy/naming.go`, the `Tenant` URL methods,
-`ApplyPassportKeyPermissions` and `HandOverStorage`). The rest of the PHP
-package is out of scope so far: provisioning (`TenantProvisioner`,
-`PostgresDatabaseProvisioner`, `S3BucketProvisioner`, storage identities),
-the console commands, the platform API (`/api/platform/*`), the services,
-jobs and commands behind templates, derivations, operations and upgrade
-steps, metrics and the H5P config exporter.
+`ApplyPassportKeyPermissions` and `HandOverStorage`); task 101103 added the
+five service contracts (`tenancy/contracts.go`),
+`contracts.CommerceChannelProvisioner`, the `TenantTemplates` service
+(`tenancy/templates.go`), the `TenantDerivations` service
+(`tenancy/derivations.go`) and the `RedisKeyPurger`
+(`tenancy/redis_purger.go`). The rest of the PHP package is out of scope so
+far: provisioning (`TenantProvisioner`, `PostgresDatabaseProvisioner`,
+`S3BucketProvisioner`, storage identities), the console commands, the
+platform API (`/api/platform/*`), the jobs and commands behind templates,
+derivations, operations and upgrade steps, metrics and the H5P config
+exporter.

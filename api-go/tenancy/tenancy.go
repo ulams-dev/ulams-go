@@ -66,6 +66,10 @@ func (p *Package) Register(app *laravel.Registrar) error {
 
 	app.Services(p.registry)
 	app.Services(p.pools)
+	// The default tenant command runner, read back with CommandRunnerFrom.
+	// Task 101105 replaces it with the in-process runner that resolves the
+	// tenant by host and calls the named command on the application.
+	app.Services(commandRunner{})
 	app.Migrations(migrations.All...)
 	app.Middleware(func(m *laravel.Middleware) {
 		m.Global.Append(Identify{pkg: p})

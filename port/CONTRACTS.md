@@ -183,6 +183,7 @@ the application's `*contracts.Registry` service.
 | `Tags` (`UniqueTagsFromActiveCourses`) | the tags package | interface and provider (`api-go/tags`) |
 | `PageRef`, `PageUpdate` | — | data structs |
 | `Pages` (`InsertPage`, `UpdatePage`, `DeletePage`, `GetBySlug`) | the pages package | interface and provider (`api-go/pages`) |
+| `CommerceChannelProvisioner` (`Enabled`, `Ensure`, `Disable`) | the commerce-sylius package | interface; the tenancy package registers the null implementation (task 101105), commerce-sylius replaces it |
 
 Later package tasks add the interfaces they need (`Courses`, `Files`,
 `Settings`, ...) together with their providers.
