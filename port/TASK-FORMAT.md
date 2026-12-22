@@ -20,6 +20,13 @@ Rules for the body
 - Name the PHPUnit test files to port into Go tests in this task.
 - One concern per task: migrations+models, services, handlers+routes, jobs+listeners+commands, tests.
 
+Size rules (added 2026-12-22 after the pilot and `core`; a task that broke them took six attempts)
+- One attempt must finish in about one hour. If a task would write more than about 600 lines of Go including tests, split it.
+- Handlers+routes: at most 4 routes per task, grouped by controller. Their services are a separate, earlier task.
+- Infrastructure gets its own task, never bundled with routes: outbound HTTP clients (SSRF guards), streaming (SSE, WebSocket), file or media processing, crypto, anything with its own test harness.
+- Tests that need a running server, a stream or a timer must use a timeout, so a hanging test fails instead of stalling the loop.
+- Review task (`99`): fix small gaps itself (about 150 lines of Go in total). For larger gaps it writes follow-up task files `<base>9Na-<package>-<slug>.md` (N from 0 to 8, same format and size rules, `needs:` the review), lists them in `review.md`, and still ends with `REVIEW-COMPLETE`.
+
 Gates
 - Code tasks: `port/gates/go.sh <go package dir>`, for example `port/gates/go.sh tags`. It builds and vets everything and runs that package's tests.
 - Review task (`99`): `port/gates/go.sh && port/gates/file.sh port/packages/<package>/review.md REVIEW-COMPLETE`. The review compares the Go package with the inventory route by route, lists what is missing, writes `review.md` ending with the line `REVIEW-COMPLETE`, and makes sure `deviations.md` exists.

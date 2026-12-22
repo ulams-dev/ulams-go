@@ -233,6 +233,13 @@ class group), `handlers+routes` (split by controller), `jobs+listeners+commands`
 Estimated volume: about 140 implementation tasks, 70 test tasks and 124 inventory and
 review tasks, so **roughly 300 to 400 tasks** before retries.
 
+Measured after the pilot and `core` (2026-12-22): small packages took 1.5 to 3.5 hours with
+one attempt per task, but `101005-core-http` (four routes plus services, an SSRF-guarded
+client and an SSE stream in one task) needed six attempts. `port/TASK-FORMAT.md` now caps
+handler tasks at 4 routes, gives infrastructure its own task, and lets a review hand large
+gaps to follow-up tasks. After three watchdog interruptions the loop sends a task to the
+supervisor, which can split it.
+
 ### 6.3 Files on disk
 
 ```

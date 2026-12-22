@@ -41,7 +41,7 @@ Config keys, settings registered, permission names, language files.
 Test files with the number of test methods each and what they cover. Note any that need external services.
 
 ## Proposed task split
-Split the port into tasks. Each task reads at most 1,500 lines of PHP and names the exact files it covers. Use these types: migrations+models, services, handlers+routes, jobs+listeners+commands, tests. Give each task a number, a type, its files with line counts, and what it depends on.
+Split the port into tasks. Each task reads at most 1,500 lines of PHP and names the exact files it covers. Follow the size rules in `port/TASK-FORMAT.md`: at most 4 routes per handlers task, infrastructure (HTTP clients, streaming, file processing) in its own task. Use these types: migrations+models, services, handlers+routes, jobs+listeners+commands, tests. Give each task a number, a type, its files with line counts, and what it depends on.
 
 ## Unknowns
 Anything you could not determine.
