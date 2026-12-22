@@ -40,7 +40,14 @@ prepare_inventory() {
 prepare_task() {
   local id="$1" f="port/tasks/$1.md" a gate out last
   [ -f "$f" ] || { echo "ERROR no task file $f"; exit 1; }
-  a=$(( $(num "port/state/$id.attempts") + 1 )); echo "$a" > "port/state/$id.attempts"
+  a=$(num "port/state/$id.attempts")
+  # The watchdog cancels a work item that stalls or runs too long, so finish never runs and
+  # the gate never escalates. After MAX_ATTEMPTS such interruptions, hand the task to the
+  # supervisor here instead; finish then applies its decision.
+  if [ "$a" -ge "$MAX_ATTEMPTS" ] && [ ! -f "port/logs/$id.$a.gate" ]; then
+    escalate_interrupted "$id" "$a"; return
+  fi
+  a=$(( a + 1 )); echo "$a" > "port/state/$id.attempts"
   echo "task $id, attempt $a" > port/state/current
   gate=$(hdr "$f" gate); [ -z "$gate" ] && gate="port/gates/go.sh"
   out=$(prompt_file "$id")
@@ -93,8 +100,39 @@ supervisor_prompt() { # id, gate log; prints the prompt path
   echo "$out"
 }
 
+escalate_interrupted() { # id, attempts; prints the supervisor prompt path
+  local id="$1" a="$2" n note="port/logs/$1.interrupted"
+  n=$(( $(num "port/state/$id.interventions") + 1 ))
+  if [ "$n" -gt "$MAX_INTERVENTIONS" ]; then
+    park "$id" "interrupted $a times after $MAX_INTERVENTIONS supervisor interventions"
+    echo "port/state/prompts/parked-noop.md"; echo "The task was parked. Reply DONE." > port/state/prompts/parked-noop.md
+    echo parked > "port/state/$id.supmode"; return
+  fi
+  echo "$n" > "port/state/$id.interventions"
+  rm -f "port/state/$id.decision"
+  { echo "No gate output: the watchdog cancelled all $a attempts of this task before the gate ran,"
+    echo "because no file changed for 45 minutes or one attempt ran for 3 hours. The usual cause is a"
+    echo "task too large for one attempt (prefer split), or a command that hangs, such as a test that"
+    echo "never returns (then retry with a hint naming it). Watchdog lines for this task:"
+    grep -a -e "$id" -e "stopped: no file change" port/logs/loop.log | tail -n 20; } > "$note"
+  echo supervise > "port/state/$id.supmode"
+  echo "supervisor on $id, intervention $n (interrupted)" > port/state/current
+  log "supervisor on $id, intervention $n, after $a interrupted attempts"
+  supervisor_prompt "$id" "$note"
+}
+
 finish_task() {
   local id="$1" f="port/tasks/$1.md" a gate glog grc msg n
+  if [ -f "port/state/$id.supmode" ]; then
+    local m; m=$(cat "port/state/$id.supmode"); rm -f "port/state/$id.supmode"
+    [ "$m" = parked ] && { echo PARKED; return; }
+    case "$(cmd_decide "$id")" in
+      SPLIT) echo "RETRY the task was split into smaller tasks" ;;
+      RETRY) echo "RETRY with a supervisor hint" ;;
+      *) echo PARKED ;;
+    esac
+    return
+  fi
   a=$(num "port/state/$id.attempts")
   gate=$(hdr "$f" gate); [ -z "$gate" ] && gate="port/gates/go.sh"
   glog="port/logs/$id.$a.gate"
