@@ -273,6 +273,73 @@ resolver); later tenancy tasks append to this file.
   counterpart of `jsonSerialize`/`__serialize`, and `String`/`GoString` cover
   the debug paths. The secret leaves the type only through `Secret()`.
 
+## 22. The naming layer reads the environment directly until task 101119
+
+- **PHP** — `TenantNaming` reads `config('ulams_tenancy.*')`; the config
+  file (`src/config.php`) reads the environment through `env()` with the PHP
+  defaults.
+- **Go** — `tenancy/naming.go` reads the process environment directly
+  (`os.LookupEnv`) with the same defaults: `TENANCY_SCHEME` http,
+  `{slug}.localhost`, `{slug}.app.localhost`, `{slug}.admin.localhost`,
+  `{slug}.content.localhost`, `{slug}.ulams.app`, `ulams_{slug}`,
+  `ulams-{slug}`, `ulams_{slug}_`, `http://storage.localhost`, null and
+  `secret`. The functions take a `context.Context` they do not read yet.
+- **Why** — the full config merge is task 101119; until then the naming
+  functions read the environment directly (the framework exports the `.env`
+  variables into the process environment at startup). The context parameter
+  lets 101119 switch the source to the package `Config` without touching the
+  call sites. Tests set the variables with `t.Setenv`.
+
+## 23. TENANCY_PORT=0 is rejected, not ignored
+
+- **PHP** — `config('ulams_tenancy.port')` reads `env('TENANCY_PORT') ?:
+  null`. Laravel's `env()` parses numeric strings into numbers, so
+  `TENANCY_PORT=0` becomes int 0 and the `?:` turns it back into null: the
+  port is ignored. A config value of 0 (which the unit test sets directly)
+  fails the 1–65535 range check instead.
+- **Go** — `Origin` parses `TENANCY_PORT` with `strconv.Atoi`; `"0"` fails
+  the range check and `Origin` answers `TENANCY_PORT must be between 1 and
+  65535.`. An unset or empty variable means no port, the `?: null` parity.
+- **Why** — the ported unit test
+  (`testDefaultPortsRemainCanonicalAndInvalidPortsAreRejected`) expects port
+  0 to be rejected; the Go port reads the environment directly, so 0 arrives
+  as a value and is rejected. The PHP env path that silently ignores `"0"`
+  is the only reachable difference.
+
+## 24. NewTenantAttributes returns a typed struct
+
+- **PHP** — `TenantNaming::newTenantAttributes` returns an array of
+  attributes.
+- **Go** — `tenancy.NewTenantAttributes` returns a `TenantAttributes` struct
+  with the same fields; the secrets are plain — the `Tenant` model's
+  encrypted casts encrypt them on save, the way the PHP model's encrypted
+  casts do. `Steps` is an empty map, the PHP `[]`.
+- **Why** — Go has no mixed-type array; the struct is the typed counterpart
+  and the provisioning task builds the `Tenant` row from it.
+
+## 25. StorageOwnership.HandOver is a no-op for non-root processes
+
+- **PHP** — `StorageOwnership::handOver` applies the Passport key modes,
+  then, when the process is root, chowns the tenant storage directory and
+  every item inside it to the owner of `storage_path()` (skipping when the
+  owner is root or unreadable).
+- **Go** — `tenancy.HandOverStorage` applies the key modes whenever the
+  directory exists; the chown runs only when `os.Geteuid() == 0` and is a
+  no-op otherwise. `os.Chown` sets owner and group in one call, the PHP
+  chown+chgrp pair; the per-item chown errors stay suppressed, the PHP `@`.
+- **Why** — a Go process usually is not root; the root check is kept so the
+  hand-over behaves like the PHP one when it runs as root.
+
+## 26. ApplyPassportKeyPermissions surfaces chmod errors
+
+- **PHP** — `PassportKeyPermissions::apply` suppresses the chmod errors with
+  `@chmod`.
+- **Go** — `tenancy.ApplyPassportKeyPermissions` returns a chmod error;
+  missing files are skipped, the `is_file` parity.
+- **Why** — a failed chmod means Passport refuses the key file; surfacing
+  the error lets the caller (provisioning, the storage hand-over) react
+  instead of failing later on an unreadable key.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -291,6 +358,31 @@ These were checked and match the PHP package:
   package decrypts them on load and encrypts them on write.
 - Global middleware registration (PHP `$kernel->prependMiddleware`, Go
   `m.Global.Append`).
+- `TenantContext::slug()`/`isPlatform()` (`src/Support/TenantContext.php`)
+  against `tenancy.From(ctx)`: verified, no gap, no new code. The Go port
+  has no per-tenant process; `From` reports the tenant of the context (the
+  `Identify` middleware stores it, `tenancy.Run` and the queue's `Bind`
+  bind it for jobs and commands) and no tenant on platform hosts, which
+  pass through the middleware without a context tenant. `slug()` is
+  `tenant.Slug` when `From` reports a tenant, `isPlatform()` is `From`'s
+  false result — the same values the PHP process reads from `TENANT_SLUG`.
+- The dotenv quoting: `EnvValue` matches `TenantNaming::envValue` — the
+  plain-token character set `[A-Za-z0-9_.:/@+=,-]`, the sequential `\`, `"`
+  and `$` escaping and the double-quote wrapping.
+- The H5P internal token: `H5P_INTERNAL_TOKEN` is the hex-encoded
+  HMAC-SHA256 of `ulams-h5p-internal-token` keyed with the tenant's app
+  key, the same 64-character lowercase hex digest as the PHP
+  `hash_hmac('sha256', ...)`.
+- `Str::random(40)`: `strRandom` reproduces Laravel's generation exactly —
+  base64 of random bytes with `/`, `+` and `=` removed, truncated to the
+  length, repeated until it is reached.
+- The legacy `ANTROPHIC_API_KEY` fallback: `InheritedValues` reads
+  `ANTHROPIC_API_KEY` and falls back to `ANTROPHIC_API_KEY` only when the
+  former is unset, the PHP `env('ANTHROPIC_API_KEY',
+  env('ANTROPHIC_API_KEY'))`.
+- The `+` operator precedence of `envValues`: the inherited values win over
+  the storage keys, the storage keys over the commerce keys, and all of
+  them over the fixed list.
 
 ## Not yet ported (later tasks)
 
@@ -302,10 +394,12 @@ hidden tenant id the queue carries), the `tenancy.Schedule` scheduler helper,
 `tenancy.Cache` and `tenancy.Disk`; task 101101 added the four remaining
 registry tables (`tenant_upgrade_steps`, `tenant_operations`,
 `tenant_templates`, `tenant_derivations`), their models, the
-`StorageCredentials` value type and the `Tenant` step-recording methods. The
-rest of the PHP package is out of scope so far: provisioning
-(`TenantProvisioner`, `PostgresDatabaseProvisioner`, `S3BucketProvisioner`,
-storage identities), the console commands, the platform API
-(`/api/platform/*`), the services, jobs and commands behind templates,
-derivations, operations and upgrade steps, metrics and the H5P config
-exporter.
+`StorageCredentials` value type and the `Tenant` step-recording methods;
+task 101102 added the naming and support layer (`TenantNaming` as
+package-level functions in `tenancy/naming.go`, the `Tenant` URL methods,
+`ApplyPassportKeyPermissions` and `HandOverStorage`). The rest of the PHP
+package is out of scope so far: provisioning (`TenantProvisioner`,
+`PostgresDatabaseProvisioner`, `S3BucketProvisioner`, storage identities),
+the console commands, the platform API (`/api/platform/*`), the services,
+jobs and commands behind templates, derivations, operations and upgrade
+steps, metrics and the H5P config exporter.

@@ -62,6 +62,23 @@ func (t Tenant) Active() bool {
 	return t.Status == StatusActive
 }
 
+// APIURL returns the tenant's API origin, the PHP Tenant::apiUrl: the
+// scheme and the api_host with the optional non-default gateway port
+// (TenantNaming::origin).
+func (t Tenant) APIURL(ctx context.Context) (string, error) {
+	return Origin(ctx, t.APIHost)
+}
+
+// FrontURL returns the tenant's frontend origin, the PHP Tenant::frontUrl.
+func (t Tenant) FrontURL(ctx context.Context) (string, error) {
+	return Origin(ctx, t.FrontHost)
+}
+
+// AdminURL returns the tenant's admin origin, the PHP Tenant::adminUrl.
+func (t Tenant) AdminURL(ctx context.Context) (string, error) {
+	return Origin(ctx, t.AdminHost)
+}
+
 // StorageCredentials returns the tenant's own object-store key pair, or nil
 // while it uses the platform keys, the PHP model's storageCredentials.
 func (t Tenant) StorageCredentials() *StorageCredentials {
