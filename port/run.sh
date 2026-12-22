@@ -27,7 +27,11 @@ age() { echo $(( $(date +%s) - $(stat -c %Y "$1" 2>/dev/null || echo 0) )); }
 # Seconds since the last change by the worker or a gate. The watchdog's own files do not count.
 idle_age() {
   local t
-  t=$(find api-go port/packages port/tasks port/logs port/done port/parked -type f \
+  # The worker's own transcript counts too: it grows with every model turn, so a worker that
+  # reads and plans for a long time is not taken for a stalled one. A hung command (a test that
+  # never returns) still stops both the transcript and the files.
+  t=$(find api-go port/packages port/tasks port/logs port/done port/parked \
+        "$HOME/.qwen/projects/-home-gaming-ulams/subagents" -type f \
         ! -name 'orch.*' ! -name 'watchdog.err' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
   echo $(( $(date +%s) - ${t%.*} ))
 }
