@@ -1,9 +1,11 @@
 package tenancy
 
 import (
+	"context"
 	"time"
 
 	"go.laravel.com/crypt"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 )
@@ -58,4 +60,56 @@ type Tenant struct {
 // writes once the tenant is active; the Go port reads the status column.
 func (t Tenant) Active() bool {
 	return t.Status == StatusActive
+}
+
+// StorageCredentials returns the tenant's own object-store key pair, or nil
+// while it uses the platform keys, the PHP model's storageCredentials.
+func (t Tenant) StorageCredentials() *StorageCredentials {
+	if t.StorageKey == nil || t.StorageSecret == nil {
+		return nil
+	}
+
+	credentials := NewStorageCredentials(t.StorageKey.Value, t.StorageSecret.Value)
+
+	return &credentials
+}
+
+// HasCompleted reports whether the one-off step already ran for the tenant,
+// the PHP model's hasCompleted.
+func (t Tenant) HasCompleted(step string) bool {
+	if t.Steps == nil {
+		return false
+	}
+
+	_, ok := t.Steps.V[step]
+
+	return ok
+}
+
+// MarkCompleted records that the one-off step ran: it writes an ISO-8601
+// timestamp into the steps column and saves, the PHP model's markCompleted.
+func (t *Tenant) MarkCompleted(ctx context.Context, step string) error {
+	steps := t.Steps
+	if steps == nil {
+		steps = &db.JSON[map[string]string]{}
+		t.Steps = steps
+	}
+	if steps.V == nil {
+		steps.V = map[string]string{}
+	}
+	steps.V[step] = date.Now(ctx).Format(time.RFC3339)
+
+	return model.Save(ctx, t)
+}
+
+// Forget removes the step keys from the in-memory steps column without
+// saving, the PHP model's forget.
+func (t *Tenant) Forget(steps ...string) {
+	if t.Steps == nil {
+		return
+	}
+
+	for _, step := range steps {
+		delete(t.Steps.V, step)
+	}
 }

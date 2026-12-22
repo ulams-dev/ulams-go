@@ -205,6 +205,74 @@ resolver); later tenancy tasks append to this file.
   long-job connections belong to the provisioning task, which ports the jobs that
   need them.
 
+## 16. Scope of the registry tables port
+
+- **PHP** — the tenancy package's registry spans five tables: `tenants` plus
+  `tenant_upgrade_steps`, `tenant_operations`, `tenant_templates` and
+  `tenant_derivations`.
+- **Go** — the `tenants` table, the `Tenant` model and `TenantContext` were
+  already ported by tasks 000030–000050 (deviations 1–15 above). Task
+  101101 adds the four remaining registry tables, their models, the
+  `StorageCredentials` value type and the `Tenant` step-recording methods
+  (`StorageCredentials`, `HasCompleted`, `MarkCompleted`, `Forget`).
+- **Why** — one task per concern; the earlier tasks built the tenant registry
+  and the host resolver first.
+
+## 17. The migration guards replace the isPlatform check
+
+- **PHP** — the four migrations return early when
+  `!TenantContext::isPlatform()`, so the tables live in the platform database
+  only.
+- **Go** — each migration guards on its table's absence (`schema.HasTable`),
+  the established pattern of deviations 5 and 10; the tables are therefore
+  also created (empty) in tenant databases.
+- **Why** — deviations 5 and 10 already cover the platform/tenant process
+  distinction; the new migrations follow the same guard instead of
+  duplicating it.
+
+## 18. The operation id is the framework's ULID
+
+- **PHP** — `TenantOperation::start` stores
+  `strtolower((string) Str::ulid())` in the 26-character string primary key.
+- **Go** — the `TenantOperation.ID` field carries the `db:",ulid"` tag; the
+  framework generates a 26-character lowercase ULID (`str.ULID`) on create.
+- **Why** — the framework's native key generator produces exactly the PHP
+  shape (26 lowercase Crockford base-32 characters, time-ordered), so no
+  third-party generator is needed and none is recorded in
+  `port/DEPENDENCIES.md`.
+
+## 19. Empty operation input is stored as an empty object
+
+- **PHP** — `TenantOperation::start` defaults `$input` to `[]`, so an
+  operation without input stores the JSON array `[]`.
+- **Go** — `StartOperation` takes `map[string]any` and stores `{}` for nil
+  input.
+- **Why** — the Go callers build the input as a map (the PHP controller
+  builds `array_filter([...])`, also a map); an empty map is the natural
+  empty value. The column is nullable and the platform API (a later task)
+  shapes the response.
+
+## 20. Step timestamps are RFC 3339
+
+- **PHP** — `markCompleted`, `recordStep`, `markSucceeded` and `markFailed`
+  stamp `now()->toIso8601String()` (Carbon's `Y-m-d\TH:i:sP`, e.g.
+  `2026-12-22T10:00:00+00:00`).
+- **Go** — the methods stamp `date.Now(ctx).Format(time.RFC3339)` (e.g.
+  `2026-12-22T10:00:00Z`).
+- **Why** — both are ISO-8601/RFC 3339 and parse to the same instant; only
+  the offset spelling differs (`Z` vs `+00:00`). `date.Now` reads the
+  application's clock, so tests can move it.
+
+## 21. StorageCredentials redaction covers Go's serialisation paths
+
+- **PHP** — `StorageCredentials` redacts the secret in `__debugInfo`,
+  `jsonSerialize`, `__toString` and `__serialize` (native serialization).
+- **Go** — `StorageCredentials` redacts it in `String()` (and therefore fmt's
+  `%v`), `GoString()` (`%#v`) and `MarshalJSON`.
+- **Why** — Go has no native object serialization; `MarshalJSON` is the
+  counterpart of `jsonSerialize`/`__serialize`, and `String`/`GoString` cover
+  the debug paths. The secret leaves the type only through `Secret()`.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -231,8 +299,13 @@ middleware; task 000040 added the per-tenant connection pools, the middleware's
 connection binding, `tenancy.Run`/`tenancy.Each` and the `tenancytest` helper;
 task 000050 added the tenant-aware queue middleware (`tenancy.Bind` and the
 hidden tenant id the queue carries), the `tenancy.Schedule` scheduler helper,
-`tenancy.Cache` and `tenancy.Disk`. The rest of the PHP package is out of scope
-so far: provisioning (`TenantProvisioner`, `PostgresDatabaseProvisioner`,
-`S3BucketProvisioner`, storage identities), the console commands, the platform
-API (`/api/platform/*`), templates, derivations, operations, upgrade steps,
-metrics and the H5P config exporter.
+`tenancy.Cache` and `tenancy.Disk`; task 101101 added the four remaining
+registry tables (`tenant_upgrade_steps`, `tenant_operations`,
+`tenant_templates`, `tenant_derivations`), their models, the
+`StorageCredentials` value type and the `Tenant` step-recording methods. The
+rest of the PHP package is out of scope so far: provisioning
+(`TenantProvisioner`, `PostgresDatabaseProvisioner`, `S3BucketProvisioner`,
+storage identities), the console commands, the platform API
+(`/api/platform/*`), the services, jobs and commands behind templates,
+derivations, operations and upgrade steps, metrics and the H5P config
+exporter.
