@@ -93,3 +93,76 @@ file.
   (`go.laravel.com/db` read path).
 - **Why** — the native way to express the same SQL with the builder the
   framework provides.
+
+## 6. The Swagger annotations are not ported
+
+- **PHP** — `HealthCheckSwagger.php` and `CspReportControllerSwagger.php`,
+  and the `@OA` annotations on `CoreController::packages`, carry the OpenAPI
+  annotations for the core endpoints.
+- **Go** — the port has no OpenAPI layer yet, so the handlers carry no
+  annotations. The operationIds are recorded here for a future OpenAPI task:
+  `core.packages.get` (GET /api/core/packages), `csp-report.post` (POST
+  /api/csp-report), `admin.csp-reports.get` (GET /api/admin/csp-reports) and
+  `health-check.get` (the health check).
+- **Why** — the port has no OpenAPI layer to attach the annotations to (the
+  tags precedent). Recording the operationIds keeps them available when that
+  task lands.
+
+## 7. UlamsBaseController becomes the compat envelopes
+
+- **PHP** — the core controllers extend `UlamsBaseController`, which wraps
+  every answer in the API's success and error envelope.
+- **Go** — the handlers answer through the compat envelopes (`compat.OK`,
+  `compat.Error`, `compat.Paginated`); the base controller has no
+  counterpart.
+- **Why** — the compat package is the port's counterpart of the base
+  controller's envelope; the parity is verified by the compat tests and the
+  handler tests here.
+
+## 8. LivenessController becomes the framework's /up
+
+- **PHP** — `LivenessController` answers the liveness probe.
+- **Go** — the framework's health endpoint (`Options.Health = "/up"`) answers
+  it; the port registers no liveness controller.
+- **Why** — the framework answers GET /up with 200 on any host before
+  middleware runs, which is the liveness probe's job.
+
+## 9. Guzzle becomes net/http
+
+- **PHP** — `Http/SafeHttp.php` builds its outbound requests with
+  `GuzzleHttp\Client`.
+- **Go** — the port uses `net/http`, the standard library; no new dependency.
+- **Why** — net/http is the native HTTP client and covers the guard's needs;
+  the port avoids adding a Guzzle-like dependency.
+
+## 10. The redis probe's Go counterpart
+
+- **PHP** — the health check probes redis and lets a failure surface as an
+  error in the answer.
+- **Go** — the port probes redis with `redis.From(ctx).Ping(ctx).Result()`,
+  bounded by a 5-second context timeout (`redisProbeTimeout`) and a recover,
+  so an unreachable redis degrades the answer (`Connection failed: ...`)
+  instead of blocking the request.
+- **Why** — the Go redis client's pool retries dials until the context's
+  deadline; without the bound a health check against an unreachable redis
+  blocks for the pool's full retry window (over 30s in tests). The bound keeps
+  the health check answering.
+
+## 11. The packages registry becomes a package registry, not composer's InstalledVersions
+
+- **PHP** — `CoreController::packages` fills the list from composer's
+  `InstalledVersions` and the vendored `packages/versions.json` manifest.
+- **Go** — the Go binary has no composer, so the core package records its own
+  entry (`RegisterPackage(PackageName, PackageVersion)`) and later ported
+  packages add theirs the same way.
+- **Why** — the Go binary has no composer InstalledVersions; the package
+  registry is the native counterpart.
+
+## 12. The csp-reports:prune artisan command is not ported
+
+- **PHP** — the `csp-reports:prune` artisan command deletes reports not seen
+  for N days.
+- **Go** — the command is not ported yet; the service function it calls
+  (`core.PruneCspReports`) is proved directly in the tests.
+- **Why** — the artisan command layer ports in a later task; the service
+  function is the command's body and is proved here.

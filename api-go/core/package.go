@@ -1,14 +1,15 @@
-// Package core is the Go port of the ULAMS core package's data layer
-// (api/packages/core): the morph-alias registry every package's polymorphic
-// columns store their aliases in, the users-table completion, the
-// user_settings and csp_reports migrations, the CspReport model, the
-// StatusEnum and UserRole enums, and the role seeder that creates the
-// student, tutor and admin roles.
+// Package core is the Go port of the ULAMS core package's data layer and
+// HTTP layer (api/packages/core): the morph-alias registry every package's
+// polymorphic columns store their aliases in, the users-table completion,
+// the user_settings and csp_reports migrations, the CspReport model, the
+// StatusEnum and UserRole enums, the role seeder that creates the student,
+// tutor and admin roles, the global HTTP middleware, the CSP report
+// collector and health check services, the four core HTTP endpoints
+// (task 101005), the SafeHttp SSRF guard and the EventStream SSE loop.
 //
-// The PHP core package is much larger — the base controller envelopes, the
-// BaseRepository and criteria system, the HTTP middleware, the
-// observability stack and the artisan commands — and those parts port in
-// later tasks. See port/packages/core/inventory.md and
+// The PHP core package is much larger — the BaseRepository and criteria
+// system, the observability stack and the artisan commands — and those
+// parts port in later tasks. See port/packages/core/inventory.md and
 // port/packages/core/deviations.md.
 package core
 
@@ -46,6 +47,15 @@ func (p *Package) Register(app *laravel.Registrar) error {
 		return err
 	}
 	Enforce()
+
+	// The HTTP layer: the four core endpoints (task 101005). The packages
+	// endpoint enumerates the registry below, which the PHP
+	// CoreController::packages fills from composer's installed packages and
+	// the vendored packages/versions.json manifest; the Go binary has no
+	// composer, so the core package records its own entry here and later
+	// ported packages add theirs the same way (deviations.md).
+	RegisterPackage(PackageName, PackageVersion)
+	app.API(routes)
 
 	app.Migrations(migrations.All...)
 	app.Seeders(seeders...)
