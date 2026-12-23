@@ -210,18 +210,20 @@ file.
   caller can force a load; the contract's narrower declaration is a PHP-side
   inconsistency. The unknown (any `forced:true` caller) stays open.
 
-## 13. The config-file-rewrite path is deferred to task 101204
+## 13. The config-file-rewrite path (ported in task 101204)
 
 - **PHP** — `storeConfig` writes the config to files when
   `ulams_settings.use_database` is false, through the `ConfigRepositoryExtension`
   and the `ConfigRewriter`/`FileRewriter` classes
   (`api/packages/settings/src/ConfigRewriter/`).
-- **Go** — this task builds the database and cache paths only.
-  `StoreConfig` caches the writable config and, when `use_database` is set,
-  saves it to the config table; the file branch is a no-op that reports success
-  the way PHP's `saveConfigToFiles` returns true. The rewriter lands in 101204.
-- **Why** — the task scopes 101203 to the database and cache paths; the
-  file-rewrite path needs the config repository extension (101204).
+- **Go** — `StoreConfig` caches the writable config and, when `use_database` is
+  not set, calls `saveConfigToFiles` (`config_service.go`): a key whose config
+  file exists is rewritten in place through the `ConfigRepositoryExtension`
+  (`config_rewriter.go`), a key whose file was not published gets a whole file
+  written from the tenant's values, the PHP `var_export` branch.
+- **Why** — task 101203 scoped the database and cache paths; the file-rewrite
+  path landed in 101204. The deviations below record how the port differs from
+  the PHP rewriter.
 
 ## 14. The config repository becomes a per-tenant values map
 
@@ -290,3 +292,75 @@ file.
   config file does.
 - **Why** — there are no config files in the Go port; an environment variable
   is the straightforward counterpart of the single published config key.
+
+## 19. The vendored daftspunk/laravel-config-writer is ported in-house
+
+- **PHP** — `ConfigRewriter\FileRewriter` is a vendored copy of
+  daftspunk/laravel-config-writer (its docblock links the GitHub repo), pure
+  PHP regex rewriting with no other dependencies.
+- **Go** — `api-go/settings/config_rewriter.go` ports the regex rewriting
+  directly with the standard library's `regexp`; there is no Go dependency. The
+  original is MIT-licensed; see `port/DEPENDENCIES.md`.
+- **Why** — no Go library rewrites values inside PHP config files; the regex
+  rewriting is small enough to port in-house and keeps the dependency tree flat.
+
+## 20. The rewriter is a package helper, not a config-repository extension
+
+- **PHP** — `ConfigRepositoryExtension` extends `Illuminate\Config\Repository`
+  and overrides `write()` so `Config::write($key, $value)` persists to the file
+  and updates the runtime repository. The service provider extends the app's
+  config repository with it.
+- **Go** — the framework's config package has no writable repository and no
+  runtime file writing (`config.Config` is a typed struct, read-only once
+  built; there are no config files). The rewriter is a package helper the
+  service calls from `saveConfigToFiles`; `ConfigRepositoryExtension` is kept
+  as a thin type whose `Write` splits the key and rewrites the file. The
+  runtime half of PHP's `write()` (the `$this->set($key, $value)`) is inherent:
+  `SetConfig` already stored the value in the service's per-tenant values map
+  before `StoreConfig` runs.
+- **Why** — there is no config repository to extend; the helper is the
+  straightforward counterpart and the runtime update already happened.
+
+## 21. The PHP eval-based verification becomes a PHP array parser
+
+- **PHP** — `ConfigRewriter::hasKey` and `FileRewriter::toContent` verify with
+  `eval('?>' . $contents)`: they evaluate the config file and check the key
+  exists (hasKey) or its value changed (toContent).
+- **Go** — `parsePHPArray` (`config_rewriter.go`) reads the config file's
+  top-level array: quoted string keys and values, integers, floats,
+  true/false/null in any case, arrays in `[..]` and `array(..)` syntax, and
+  comments. Values it cannot read (`env()` calls, class constants,
+  concatenations) are marked present-but-unverifiable: the key still counts as
+  present for `hasKey`, and `toContent` skips the value comparison for them.
+- **Why** — Go cannot evaluate PHP; the parser covers the literal subset the
+  rewriter writes and the config files carry, and the unverifiable case keeps a
+  key present instead of failing a rewrite the PHP code would accept.
+
+## 22. The config directory is the ULAMS_CONFIG_PATH variable or base_path/config
+
+- **PHP** — `saveConfigToFiles` resolves the config files through
+  `App::configPath()`, the application's `config/` directory.
+- **Go** — `configDir` (`config_service.go`) reads the `ULAMS_CONFIG_PATH`
+  environment variable, defaulting to the `config` directory beneath the
+  application's base path (`config.From(ctx).App.BasePath`), the counterpart of
+  PHP's `config_path()`. The `test_store_to_files` test writes to `t.TempDir()`
+  through the variable instead of the application's config path.
+- **Why** — the Go framework has no config directory of its own; the variable
+  points the rewriter at the published PHP config files and lets the test use a
+  temp dir.
+
+## 23. The rewriter's regex patterns are ported verbatim, quirks included
+
+- **PHP** — the vendored `FileRewriter` matches `array(` with no space, so a
+  value written as `array (` (the `var_export` output) is not rewritten by the
+  array pattern; the second `storeConfig` leaves those values as the first
+  write left them, and the test's assertions still hold because the values are
+  unchanged.
+- **Go** — the patterns in `config_rewriter.go` are ported verbatim, including
+  the `array\(` quirk and the `['|"]` character class (the `|` is a literal
+  inside the class). The key and item names are `regexp.QuoteMeta`-escaped,
+  which the PHP code does not do; a key with a regex metacharacter rewrites in
+  the Go port where PHP would mis-match.
+- **Why** — porting the patterns verbatim keeps the rewrite behaviour identical
+  to the vendored library; the QuoteMeta is a safe improvement for keys the PHP
+  code would mishandle.

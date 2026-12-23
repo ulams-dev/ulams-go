@@ -3,6 +3,9 @@ package settings
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -100,9 +103,8 @@ func (s *AdministrableConfigService) Set(ctx context.Context, key string, value 
 
 // StoreConfig is the PHP storeConfig: it caches the writable (non-readonly)
 // config under CacheKey, then saves it to the config table when
-// ulams_settings.use_database is set. The config-file rewrite branch is task
-// 101204; until then it is a no-op that reports success, the way PHP's
-// saveConfigToFiles returns true. See port/packages/settings/deviations.md.
+// ulams_settings.use_database is set, or to the published PHP config files
+// when it is not. See port/packages/settings/deviations.md.
 func (s *AdministrableConfigService) StoreConfig(ctx context.Context) error {
 	s.ensureLoaded(ctx)
 
@@ -115,7 +117,7 @@ func (s *AdministrableConfigService) StoreConfig(ctx context.Context) error {
 		return err
 	}
 
-	return nil
+	return s.saveConfigToFiles(ctx)
 }
 
 // LoadConfigFromCache restores the config from the tenant's cache, the PHP
@@ -399,6 +401,162 @@ func (s *AdministrableConfigService) saveConfigToDatabase(ctx context.Context) (
 	}
 
 	return true, nil
+}
+
+// saveConfigToFiles is the PHP saveConfigToFiles: it writes the writable
+// config to the published PHP config files. A key whose config file exists is
+// rewritten in place through the ConfigRepositoryExtension — the regex
+// rewriter that leaves the file's comments and everything else intact; a key
+// whose file was not published gets a whole file written from the tenant's
+// current values, the PHP var_export branch. See
+// port/packages/settings/deviations.md.
+func (s *AdministrableConfigService) saveConfigToFiles(ctx context.Context) error {
+	configDir := s.configDir(ctx)
+	extension := NewConfigRepositoryExtension(configDir)
+
+	writable := s.writableConfig(ctx)
+
+	keys := make([]string, 0, len(writable))
+	for key := range writable {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	// The keys whose config file does not exist get a whole file written.
+	var missing []string
+	seen := map[string]bool{}
+
+	for _, key := range keys {
+		filename, _, _ := strings.Cut(key, ".")
+
+		if _, err := os.Stat(filepath.Join(configDir, filename+".php")); err != nil {
+			if !seen[filename] {
+				seen[filename] = true
+				missing = append(missing, filename)
+			}
+
+			continue
+		}
+
+		if err := extension.Write(key, writable[key]); err != nil {
+			return err
+		}
+	}
+
+	for _, filename := range missing {
+		path := filepath.Join(configDir, filename+".php")
+		content := "<?php\n\nreturn " + varExport(s.configForMasterKey(ctx, filename)) + ";"
+
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// configDir answers the directory the published PHP config files live in, the
+// PHP App::configPath: the ULAMS_CONFIG_PATH override, or the config directory
+// beneath the application's base path.
+func (s *AdministrableConfigService) configDir(ctx context.Context) string {
+	if path := s.env.String(ConfigPathEnv); path != "" {
+		return path
+	}
+
+	return filepath.Join(config.From(ctx).App.BasePath, "config")
+}
+
+// configForMasterKey answers the tenant's whole config sub-array for one
+// master key, the PHP Config::get($master_key): every value the tenant's
+// repository holds under the key, registered or not, readonly or not.
+func (s *AdministrableConfigService) configForMasterKey(ctx context.Context, masterKey string) map[string]any {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	tenantID := s.tenantID(ctx)
+
+	prefix := masterKey + "."
+	result := map[string]any{}
+
+	for key, value := range s.values[tenantID] {
+		if strings.HasPrefix(key, prefix) {
+			setDotted(result, strings.TrimPrefix(key, prefix), value)
+		}
+	}
+
+	return result
+}
+
+// varExport renders a value the way PHP's var_export does: a PHP array
+// literal with single-quoted strings, NULL, true/false and numbers. The
+// saveConfigToFiles branch writes it into a freshly published config file.
+func varExport(value any) string {
+	var out strings.Builder
+
+	writeVarExport(&out, value, 0)
+
+	return out.String()
+}
+
+func writeVarExport(out *strings.Builder, value any, depth int) {
+	indent := strings.Repeat("  ", depth)
+	childIndent := strings.Repeat("  ", depth+1)
+
+	switch typed := value.(type) {
+	case nil:
+		out.WriteString("NULL")
+	case bool:
+		if typed {
+			out.WriteString("true")
+		} else {
+			out.WriteString("false")
+		}
+	case string:
+		out.WriteString("'" + escapePHPString(typed) + "'")
+	case float64:
+		out.WriteString(formatPHPNumber(typed))
+	case int:
+		out.WriteString(strconv.Itoa(typed))
+	case int64:
+		out.WriteString(strconv.FormatInt(typed, 10))
+	case []any:
+		writeVarExportArray(out, typed, depth, childIndent, indent)
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+
+		out.WriteString("array (\n")
+		for _, key := range keys {
+			out.WriteString(childIndent + "'" + escapePHPString(key) + "' => ")
+			writeVarExport(out, typed[key], depth+1)
+			out.WriteString(",\n")
+		}
+		out.WriteString(indent + ")")
+	default:
+		fmt.Fprintf(out, "%v", typed)
+	}
+}
+
+func writeVarExportArray(out *strings.Builder, array []any, depth int, childIndent, indent string) {
+	out.WriteString("array (\n")
+	for i, value := range array {
+		out.WriteString(childIndent + strconv.Itoa(i) + " => ")
+		writeVarExport(out, value, depth+1)
+		out.WriteString(",\n")
+	}
+	out.WriteString(indent + ")")
+}
+
+// escapePHPString escapes a string the way PHP's var_export does for a
+// single-quoted literal: backslashes and single quotes.
+func escapePHPString(value string) string {
+	value = strings.ReplaceAll(value, "\\", "\\\\")
+	value = strings.ReplaceAll(value, "'", "\\'")
+
+	return value
 }
 
 // writableConfig answers the current values of the registered non-readonly

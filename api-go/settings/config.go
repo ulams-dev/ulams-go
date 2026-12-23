@@ -27,6 +27,11 @@ const (
 	// persists to the config table (true) or to config files (false). It
 	// defaults to false.
 	UseDatabaseEnv = "CONFIG_USE_DATABASE"
+
+	// ConfigPathEnv overrides the directory the published PHP config files
+	// live in, the PHP App::configPath. It defaults to the config directory
+	// beneath the application's base path.
+	ConfigPathEnv = "ULAMS_CONFIG_PATH"
 )
 
 // cacheForever is the time-to-live the Go port gives the cache entry that

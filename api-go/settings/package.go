@@ -56,7 +56,13 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// register config keys through and the config endpoints read and write.
 	// It is registered as an application service so laravel.ServicesOf
 	// resolves it; its per-tenant config load runs lazily on first use, the
-	// Go counterpart of the PHP provider's boot() load. See
+	// Go counterpart of the PHP provider's boot() load. When
+	// ulams_settings.use_database is not set, the service persists the
+	// writable config to the published PHP config files through the package's
+	// ConfigRewriter — the port of the vendored daftspunk/laravel-config-writer
+	// logic in config_rewriter.go. The Go framework has no config repository
+	// to extend, so the rewriter is a package helper the service calls, not a
+	// config-repository extension. See
 	// port/packages/settings/deviations.md.
 	app.Services(NewAdministrableConfigService(app.Env()))
 
