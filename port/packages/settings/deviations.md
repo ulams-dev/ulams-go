@@ -364,3 +364,87 @@ file.
 - **Why** — porting the patterns verbatim keeps the rewrite behaviour identical
   to the vendored library; the QuoteMeta is a safe improvement for keys the PHP
   code would mishandle.
+
+## 24. The SVG sanitiser walks `encoding/xml`; the allow-list is ported by hand
+
+- **PHP** — `Ulams\Settings\Support\SvgSanitizer` parses the upload with
+  DOM/libxml (`loadXML` with `LIBXML_NONET | LIBXML_NOBLANKS | LIBXML_COMPACT`),
+  walks the DOM, and answers `$dom->saveXML($root)` — the re-serialised
+  document. `Ulams\Settings\Support\UnsafeSvg` is a RuntimeException carrying
+  the reason.
+- **Go** — `api-go/settings/svg_sanitizer.go` parses with the standard
+  library's `encoding/xml` and re-serialises the surviving tree by hand. No
+  third-party SVG library is used (the Go toolchain carries none and the
+  allow-list is small enough to port by hand), so `port/DEPENDENCIES.md`
+  gains no entry. `UnsafeSvg` becomes `settings.UnsafeSvgError`, an error
+  type carrying the reason.
+- **Why** — the task names `encoding/xml` as the parser; the dependency tree
+  stays flat.
+
+## 25. The sanitiser's node handling differs from DOM/libxml in three places
+
+- **Entities** — PHP loads without `LIBXML_NOENT`, so an undefined entity
+  stays an entity-reference node and the walk refuses it (node type 5);
+  predefined entities are decoded by libxml. Go's decoder errors on any
+  undefined entity (the DOCTYPE that would define one is refused before
+  parsing), so both answer "The file is not well-formed SVG (XML).";
+  predefined entities decode in both.
+- **CDATA** — PHP sees a CDATA-section node and applies the same text rule
+  as text nodes. Go's decoder merges CDATA into character data, so the rule
+  applies to the merged text; the outcome is the same.
+- **Comments and the XML declaration** — PHP drops comments during the walk
+  and `saveXML($root)` never carries the declaration or a comment outside
+  the root. Go skips comment tokens and writes neither, so the outcome is
+  the same.
+- **Why** — the three differences are in how the parser reports nodes, not
+  in what survives; the allow-list, the complexity limits and every refusal
+  message match the PHP.
+
+## 26. The sanitiser's messages are hardcoded English
+
+- **PHP** — every refusal goes through `__('…')`. None of the sanitiser's
+  keys exists in `api/resources/lang` (checked: the keys appear only in
+  `SvgSanitizer.php`), so `__()` answers the English key with its
+  replacements in every locale.
+- **Go** — `svg_sanitizer.go` carries the English messages directly; there
+  is no `compat.T` call because a lookup would answer the same string.
+- **Why** — the translation is a no-op for these keys; hardcoding keeps
+  `Sanitize` pure (no context) as the task specifies.
+
+## 27. `size` answers `([2]int, error)`; PHP answers a float pair or null
+
+- **PHP** — `SvgSanitizer::size` answers `[float, float]` or `null` (when
+  the document does not parse or carries no readable dimensions).
+- **Go** — `settings.Size` answers `([2]int, error)`: the dimensions
+  truncated to integers, or `settings.ErrSVGSizeUnknown` in the cases PHP
+  answers `null`. The `viewBox` regex and the PHP `(float)` cast for
+  `width`/`height` (leading number, 0 when none) are ported as they are.
+- **Why** — the task fixes the `([2]int, error)` signature; the only caller
+  (the theme-logo endpoint, task 101210) compares the size against a pixel
+  limit, where truncation changes nothing.
+
+## 28. `html.UnescapeString` stands in for `html_entity_decode`
+
+- **PHP** — `checkValue` decodes the value with
+  `html_entity_decode($value, ENT_QUOTES | ENT_HTML5)` before matching the
+  unsafe-value and `url()` patterns.
+- **Go** — `checkSVGValue` decodes with the standard library's
+  `html.UnescapeString`, which covers the HTML5 named entities and numeric
+  references the check relies on (the XML parser has already resolved the
+  numeric references by the time the value is checked).
+- **Why** — Go has no `html_entity_decode`; `html.UnescapeString` is the
+  standard-library counterpart and the patterns only match ASCII sequences,
+  so the narrower entity set changes no refusal.
+
+## 29. The prefix map for error messages is not scope-aware
+
+- **PHP** — DOM keeps each element's `nodeName` ("x:y"), so a refusal names
+  the element or attribute exactly as written.
+- **Go** — `encoding/xml` resolves prefixes to namespace URIs, so the
+  sanitiser records every `xmlns:prefix` declaration it walks into one map
+  and reverses it when naming an offender. A prefix redeclared deeper in
+  the tree under another name would be named by the last declaration seen;
+  only error-message text can differ, never a decision.
+- **Why** — the map exists only to reproduce the `nodeName` in the refusal
+  messages; the allow-list decisions are made on the resolved namespace URI,
+  which the decoder reports exactly.
