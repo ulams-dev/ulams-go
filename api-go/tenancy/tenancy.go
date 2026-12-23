@@ -112,6 +112,9 @@ func (p *Package) Register(app *laravel.Registrar) error {
 		env.String("H5P_SERVICE_CONFIG_DIR", ""),
 	))
 
+	// The operator-facing tenant provisioning command.
+	app.Commands(&CreateTenantCommand{})
+
 	// The command that re-exports the platform and every provisioned tenant.
 	app.Commands(&ExportH5PConfigCommand{})
 

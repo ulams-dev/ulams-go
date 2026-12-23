@@ -878,6 +878,47 @@ resolver); later tenancy tasks append to this file.
 - **Why** — the framework delivers the signals the loop needs as context
   cancellation; trapping them separately would only duplicate it.
 
+## 57. The create command's step lines are plain text
+
+- **PHP** — `CreateTenantCommand::handle` prints each provisioning step with
+  colour tags: `"  <comment>skip</comment>  {$step} (already done)"` and
+  `"  <info>run</info>   {$step}"`.
+- **Go** — `CreateTenantCommand.Run` prints the same text without colour:
+  `c.Line("  skip  " + step + " (already done)")` and
+  `c.Line("  run   " + step)`.
+- **Why** — the Go console writes plain text; the colour tags are a terminal
+  formatting detail. The text content and the column alignment (`skip` and
+  `run` padded to the same width) match the PHP lines, so the step output is
+  recognisably identical.
+
+## 58. The repeatable --redo=* option is a string slice
+
+- **PHP** — the signature's `{--redo=*}` is an array option; `handle` reads it
+  with `(array) $this->option('redo')`.
+- **Go** — `CreateTenantCommand.Flags` binds `--redo` to a `stringSliceFlag`
+  (`flag.Var`), which appends each occurrence; `Run` passes the slice to
+  `Prepare` as the redo steps.
+- **Why** — the Go flag package has no native repeatable option, so a
+  `stringSliceFlag` collects the repeated `--redo=step` values into a slice,
+  the established pattern (`UpgradeCommand`'s `--tenant` and `--force-step`).
+  Verified: `--redo=demo` and `--redo=passport_keys` re-run the named step and
+  skip the rest.
+
+## 59. The create-command test's database step creates a real database
+
+- **PHP** — `CreateTenantCommandTest` mocks `DatabaseProvisionerContract`,
+  because every step, `migrate` included, runs through its
+  `FakeTenantCommandRunner`; no real database is touched.
+- **Go** — the test's database step wraps the real `PostgresDatabaseProvisioner`
+  in a recording fake (`createDatabase` in
+  `tenancy/create_tenant_command_test.go`), so it both records the call and
+  creates the tenant's role and database.
+- **Why** — the Go `migrate` step is native (deviation 32) and connects to the
+  tenant's database, so the test's database step must create the role and
+  database for the `migrate`, `passport_client` and `permissions` steps to
+  reach. The recording wrapper keeps the PHP test's call assertions; the admin
+  connection points at the test PostgreSQL through `adminEnv`.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -972,7 +1013,12 @@ conversion); task 101110 added the two cron-style commands
 (`ScheduleLoopCommand` and `WorkOnceCommand` as
 `tenancy/schedule_loop_command.go` and `tenancy/work_once_command.go`: the
 long-lived per-minute scheduler with the per-minute replica lock and the
-queue drainer with the optional scheduler tick, deviations 54 to 56). The rest
-of the PHP package is out of scope so far: the remaining console commands, the
-platform API (`/api/platform/*`), the jobs and commands behind templates,
+queue drainer with the optional scheduler tick, deviations 54 to 56); task
+101111 added the `ulams:tenant:create` command
+(`tenancy/create_tenant_command.go`: the platform-only operator command that
+registers the derivation, runs `Prepare`, `Provision` with the console step
+reporter, the `StorageOwnership` hand-over and the URL/demo-account table,
+deviations 57 to 59). The rest of the PHP package is out of scope so far: the
+remaining console commands (sync-env, set-env, delete and list, task 101112),
+the platform API (`/api/platform/*`), the jobs and commands behind templates,
 derivations and operations, and metrics.
