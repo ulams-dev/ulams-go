@@ -992,6 +992,44 @@ resolver); later tenancy tasks append to this file.
   effect of `sync-env --migrate` in the Go port. The key contents are the real
   generated RSA public key PEM, not a mock string.
 
+## 64. The template and derivation error messages are lower-cased
+
+- **PHP** — `TenantTemplates::save`
+  (`src/Services/TenantTemplates.php`) and `TenantDerivations::register`
+  (`src/Services/TenantDerivations.php`) throw `InvalidArgumentException`
+  with messages that start with a capital letter: "Invalid template slug
+  ...", "The template name is 1 to 100 characters ...", "Invalid theme ...",
+  "Invalid accent ...", "Demo users are 0 to 50.", "Template settings are
+  KEY=value ...", "The parent tenant '...' does not exist.", "This reference
+  already has the tenant '...'.", "The tenant '...' was created for another
+  purpose.", "The purpose is 2 to 32 lowercase letters, digits and
+  underscores, starting with a letter.", "The reference is 1 to 128
+  characters." and "'...' already has N tenants created from it; the limit is
+  M (TENANCY_MAX_DERIVED_PER_PARENT).". The `ulams:tenant:template` and
+  `ulams:tenant:create` commands print them as-is.
+- **Go** — `SaveTemplate` (`tenancy/templates.go`) and `RegisterDerivation`
+  (`tenancy/derivations.go`) carry the same messages with a lower-cased
+  first letter, and the two commands print them as-is.
+- **Why** — the task 101103 service port lower-cased the first letter of the
+  messages that start with a word; the wording, the quota numbers and the
+  `(TENANCY_MAX_DERIVED_PER_PARENT)` hint are identical, only the case of the
+  first letter differs. The messages starting with a quote or a dash
+  ("'...' was itself created for another tenant ...", "--purpose and
+  --reference go with --derived-from.") match the PHP exactly.
+
+## 65. The template table's Settings column lists the keys sorted
+
+- **PHP** — `TemplateCommand::handle`
+  (`src/Console/TemplateCommand.php`) prints
+  `implode(', ', array_keys((array) $template->env_overrides))`; `array_keys`
+  of the stored array is its insertion order.
+- **Go** — `TemplateCommand.Run` (`tenancy/template_command.go`) collects the
+  keys of the `env_overrides` map and sorts them before joining, the pattern
+  of deviation 61.
+- **Why** — the Go `env_overrides` is a `map[string]string`, which has no
+  insertion order; sorting makes the table deterministic. The key names are
+  the same set the PHP prints, in a stable order; only the order can differ.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -1102,7 +1140,14 @@ commands (`DeleteTenantCommand`, `ListTenantsCommand`, `SyncTenantEnvCommand`,
 `tenancy/sync_tenant_env_command.go`, `tenancy/set_tenant_env_command.go` and
 `tenancy/recreate_views_command.go`: the deletion, the listing, the per-tenant
 env rebuild with the storage-key rotation and prune, the env override editor
-and the searchable-events view recreation, deviations 60 to 63). The rest of
-the PHP package is out of scope so far: the platform API (`/api/platform/*`),
-the jobs and commands behind templates, derivations and operations, and
-metrics.
+and the searchable-events view recreation, deviations 60 to 63); task 101113
+added the `ulams:tenant:template` command (`tenancy/template_command.go`: the
+platform-only create/change/remove command over the `TenantTemplates` service
+with the `--name`, `--theme`, `--accent`, `--demo`, `--users`, `--set=*` and
+`--delete` options and the template table, deviations 64 and 65) and its test
+coverage of the template and derivation services
+(`tenancy/template_command_test.go`, the port of
+`tests/Feature/TenantTemplateTest.php` and
+`tests/Feature/DerivedTenantTest.php`). The rest of the PHP package is out of
+scope so far: the platform API (`/api/platform/*`), the jobs and commands
+behind operations, and metrics.

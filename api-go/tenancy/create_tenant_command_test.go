@@ -121,8 +121,9 @@ type createFakes struct {
 // commands are registered so their provisioning steps run and are recorded,
 // the way the PHP test binds its FakeTenantCommandRunner. The database step
 // runs the real Postgres provisioner (adminEnv points its admin connection at
-// the test PostgreSQL) so the native migrate step has a database.
-func newCreateClient(t *testing.T) (*laraveltest.Client, *createFakes) {
+// the test PostgreSQL) so the native migrate step has a database. Extra test
+// options (deadRedisEnv and the like) are appended after adminEnv.
+func newCreateClient(t *testing.T, with ...laraveltest.Option) (*laraveltest.Client, *createFakes) {
 	t.Helper()
 
 	fakes := &createFakes{
@@ -143,7 +144,7 @@ func newCreateClient(t *testing.T) (*laraveltest.Client, *createFakes) {
 			"ulams:lti:rotate-keys":  fakes.commands.command("ulams:lti:rotate-keys"),
 			"ulams:tenant:seed-demo": fakes.commands.command("ulams:tenant:seed-demo"),
 		},
-	}, adminEnv())
+	}, append([]laraveltest.Option{adminEnv()}, with...)...)
 
 	return client, fakes
 }

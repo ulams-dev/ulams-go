@@ -115,6 +115,10 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// The operator-facing tenant provisioning command.
 	app.Commands(&CreateTenantCommand{})
 
+	// The tenant template command: create, change or remove the starting
+	// point of new tenants (ulams:tenant:create --template), task 101113.
+	app.Commands(&TemplateCommand{})
+
 	// The command that re-exports the platform and every provisioned tenant.
 	app.Commands(&ExportH5PConfigCommand{})
 
