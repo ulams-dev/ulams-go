@@ -1126,6 +1126,43 @@ resolver); later tenancy tasks append to this file.
   the key nil and the platform answers 401 like a PHP installation without
   Passport keys.
 
+## 72. The 409 conflict bodies carry a `code` key the error renderer lacks
+
+- **PHP** — `PlatformTenantController::conflict()` builds the
+  operation_in_progress 409 by hand as a JSON response with a `code` key
+  (`{"success": false, "message": ..., "code": "operation_in_progress",
+  "data": {"operation": ...}}`), and `destroy` builds the has_derived_tenants
+  409 the same way (`"code": "has_derived_tenants"`, `"data": {"derived":
+  [...]}`). The package's standard error renderer emits only
+  success/message/data — no `code` key.
+- **Go** — the two conflict bodies are raw structs (`operationConflict`,
+  `derivedConflict` in `tenancy/handlers_platform.go`) with a `Code` field,
+  rendered through `web.JSON` so the struct's field order keeps the PHP key
+  order (success, message, code, data). The "already exists" 409, which PHP
+  builds without a `code` key, goes through `compat.Error` like the other plain
+  errors.
+- **Why** — the framework's `compat.Error` has no `code` field, so the extra
+  key the PHP conflict bodies carry needs a raw struct; a Go map would marshal
+  the keys alphabetically instead of in the PHP order, so the struct keeps the
+  order explicit.
+
+## 73. The write tests assert the job queue, not the recorded connection
+
+- **PHP** — `ProvisionTenantJob` and `DeleteTenantJob` dispatch on the
+  `long_job` connection (`queue.long_job.connection`).
+- **Go** — the dispatch helpers route with
+  `queue.OnConnection(tenancy.LongJobConnection)` (`tenancy/jobs.go`), but the
+  framework's queue in testing mode (`q.shared.testing`) overrides the
+  connection to the default, so `queuetest` records the default connection
+  rather than `long_job`. The write-side feature tests
+  (`tenancy/platform_tenant_write_test.go`) therefore assert the pushed job's
+  queue name (`long_job`) and payload (operation id, user count) and leave the
+  recorded connection unasserted; the `long_job` routing itself is proved by
+  the job's registered connection in `tenancy/jobs_test.go`.
+- **Why** — asserting the recorded connection would assert testing-mode noise
+  (the default connection) rather than the production routing; the queue name
+  and the registered connection carry the same fact without the noise.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -1250,10 +1287,14 @@ read side (`tenancy/middleware_platform.go`, `tenancy/routes.go` and
 platform route group behind `passport.Auth` and the 60/min throttle, the
 `platform_admin` authorization and the Index, Show and Derived tenant read
 endpoints, deviations 69 to 71, with the feature tests in
-`tenancy/platform_tenants_test.go`). The rest of the PHP package is out of
-scope so far: the platform API's write endpoints (POST/PATCH/DELETE tenants
-and the template and operation endpoints, tasks 101116–101117), the jobs and
-commands behind operations, and metrics.
+`tenancy/platform_tenants_test.go`); task 101116 added the platform API's
+write side (`tenancy/handlers_platform.go` and `tenancy/routes.go`: the
+Store, Env and Destroy tenant endpoints behind the same platform middleware
+chain, the raw 409 conflict bodies and the queued provisioning/deletion jobs,
+deviations 72 and 73, with the feature tests in
+`tenancy/platform_tenant_write_test.go`). The rest of the PHP package is out
+of scope so far: the platform API's template and operation endpoints (task
+101117), the jobs and commands behind operations, and metrics.
 
 `PlatformTenantSwagger` (`src/Swagger/PlatformTenantSwagger.php`): the port
 has no OpenAPI layer yet, so the platform tenant endpoints' Swagger

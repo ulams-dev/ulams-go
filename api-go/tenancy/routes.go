@@ -59,8 +59,8 @@ var (
 // The slug constraint is the PHP route's where('slug', '[a-z0-9]{2,30}'): a
 // non-matching slug answers the routing 404 before the middleware runs.
 //
-// The write endpoints (POST/PATCH/DELETE tenants) and the template and
-// operation endpoints come in tasks 101116 and 101117.
+// The write endpoints (POST/PATCH/DELETE tenants) came in task 101116; the
+// template and operation endpoints come in task 101117.
 func platformRoutes(route *routing.Router, pkg *Package) {
 	platform := route.
 		Prefix("platform").
@@ -73,6 +73,9 @@ func platformRoutes(route *routing.Router, pkg *Package) {
 		Where("slug", routing.Matches(`[a-z0-9]{2,30}`))
 
 	platform.Get("/tenants", Index)
+	platform.Post("/tenants", Store)
 	platform.Get("/tenants/{slug}", Show)
+	platform.Patch("/tenants/{slug}/env", Env)
+	platform.Delete("/tenants/{slug}", Destroy)
 	platform.Get("/tenants/{slug}/derived", Derived)
 }
