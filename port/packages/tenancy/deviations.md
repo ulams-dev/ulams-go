@@ -1385,6 +1385,85 @@ resolver); later tenancy tasks append to this file.
   login, 403 without the `platform_admin` permission, and the scoped-token
   refusals of deviation 84.
 
+## 87. The TenantIsolationTest coverage is the tenancy-level subset
+
+- **PHP** — `tests/Integration/TenantIsolationTest.php` provisions two real
+  tenants and, on top of the tenancy-level isolation, exercises the
+  per-feature isolation of packages that are not ported yet:
+  `testDataAndTokensDoNotCrossTenants` (the token half: cross-tenant 401s
+  from per-tenant Passport keys, and the login),
+  `testLearnerInsightsDoNotCrossTenants`,
+  `testIdentityProvidersAndSignInStateDoNotCrossTenants` (OIDC),
+  `testSamlProvidersAndTheirEndpointsDoNotCrossTenants`,
+  `testScimTokensAndTheUsersTheyProvisionDoNotCrossTenants`,
+  `testSocialLoginStateAndCodesDoNotCrossTenants`,
+  `testLtiKeySetsAndRegistrationsDoNotCrossTenants`,
+  `testLayoutTopicsDoNotCrossTenants`,
+  `testLiaScriptSourcesDoNotCrossTenants`,
+  `testInteractivePackagesDoNotCrossTenants`,
+  `testCourseBuilderSessionsDoNotCrossTenants` and
+  `testCourseAsCodeEndpointsDoNotCrossTenants`.
+- **Go** — task 101121 ports the tenancy-level subset the Go stack supports
+  (`tenancy/isolation_test.go`): tenants are served on their own hosts and an
+  unknown host 404s (the RejectUnknownHost parity); data written on one
+  tenant's database is invisible to the other (the per-tenant pools); the
+  tenant's identity (slug, hosts, status) comes from its own row; the
+  platform API sees all tenants but answers only on platform hosts; and the
+  provisioning writes (env overrides, storage credentials, passport keys)
+  stay on the tenant's row and never leak into another tenant's context. The
+  data half of `testDataAndTokensDoNotCrossTenants` is ported; its token half
+  and every other per-feature test are deferred.
+- **Why** — the features the remaining PHP tests exercise live in packages
+  that are not ported yet: the auth package (tokens, login, `/api/profile/me`),
+  learner insights, the identity providers (OIDC, SAML, SCIM), social login,
+  LTI, the layout topic type, LiaScript, the interactive packages, the course
+  builder and the course-as-code endpoints. Each comes with the task that
+  ports its package.
+
+## 88. The StorageIsolationTest runs against a fake object store
+
+- **PHP** — `tests/Integration/StorageIsolationTest.php` runs the real
+  provisioning commands against a real SeaweedFS (`S3_COMPAT=1`) and proves
+  the keys that land in each tenant's env file work on that tenant's bucket
+  and are refused on the other's (list, write and delete 403; a public-read
+  file is readable by name), that without a public-read policy another tenant
+  cannot even read a file, that public read still shows files to anyone, that
+  rotation and pruning change which keys work, that deleting a tenant removes
+  its identity and keys, and that the keys never appear in the command output.
+- **Go** — task 101121 ports it against a fake S3 store (the seam task
+  101106's provisioner tests use) and the local-disk fallback
+  (`tenancy/storage_isolation_test.go`). The keys-work-on-own-bucket property
+  becomes "the tenant disk resolves to the tenant's bucket and signs with the
+  tenant's own credentials — never the platform's — and the store refuses the
+  other tenant's keys with the 403 the bucket policy answers"; the local
+  fallback proves each tenant's disk is a directory of its own beneath
+  `storage/app/tenants`. What could not be proved without a real store: the
+  real bucket-policy enforcement (the public-read ACL, anonymous reads, the
+  bulk-delete refusal), the effect of key rotation and pruning on the store,
+  and the removal of the SeaweedFS IAM identity when a tenant is deleted.
+- **Why** — the test environment has no real object store
+  (`port/compose.yml` provides PostgreSQL only). The fake store proves the
+  resolution and refusal properties; the policy, ACL, rotation and identity
+  behaviours need a real SeaweedFS, the PHP test's `S3_COMPAT=1` setup.
+
+## 89. The RedisKeyPurgerTest skips: the test environment has no Redis
+
+- **PHP** — `tests/Integration/RedisKeyPurgerTest.php` runs against the test
+  environment's Redis and loops over the phpredis and predis clients: only the
+  keys with the tenant prefix go, the others stay.
+- **Go** — task 101121 ports it as `TestPurgesOnlyTheTenantPrefix`
+  (`tenancy/redis_purger_integration_test.go`). The test environment has no
+  Redis: `port/compose.yml` provides PostgreSQL only and the committed test
+  environment (`app/tests`) sets no `REDIS_URL`, so the framework default
+  `redis://127.0.0.1:6379` has nothing listening. The test pings and skips
+  with that reason, the way the PHP test marks itself skipped when no Redis is
+  reachable. The "with either client" (phpredis/predis) half has no
+  counterpart: the Go port has a single Redis client implementation.
+- **Why** — there is no Redis server to run against, so the test skips and the
+  skip records the reason. The purger's behaviour itself is covered by the
+  unit-level tests in `tenancy/redis_purger_test.go`, which also skip when no
+  Redis is reachable.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
