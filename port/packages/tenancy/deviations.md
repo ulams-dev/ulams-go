@@ -629,6 +629,72 @@ resolver); later tenancy tasks append to this file.
   `TestSeaweedFsIdentityCredentialsDoNotShowTheSecret` covers the credentials
   the provisioner issues.
 
+## 42. The H5P exporter parses dotenv files with a hand-written parser
+
+- **PHP** — `H5PServiceConfigExporter::filter` parses an env file with
+  `Dotenv::parse` (vlucas/phpdotenv) and intersects the result with the
+  service's `KEYS` list.
+- **Go** — `H5PEnvFilter` (`tenancy/h5p_export.go`) parses with the small
+  hand-written `parseDotenv`: `KEY=VALUE` lines, an optional `export `
+  prefix, blank lines and `#` comments, single-quoted (literal) and
+  double-quoted values with the `\n \r \t \" \\ \$` escapes, inline ` #`
+  comments on unquoted values, later keys replacing earlier ones in place.
+- **Why** — Go has no phpdotenv equivalent. The parser covers the subset the
+  H5P service's own parser documents (`api/h5p/src/tenancy/dotenv.ts`),
+  which is the subset the PHP unit test exercises. Two differences from
+  vlucas/phpdotenv: no `${VAR}` interpolation — an exported file carries the
+  reference as-is and the H5P service expands it from the exported keys —
+  and no multi-line quoted values, which the exporter's own output never
+  carries.
+
+## 43. The command's platform-only guard reads the context's tenant
+
+- **PHP** — `ExportH5PServiceConfigCommand` refuses a tenant context with
+  `TenantContext::isPlatform()` (the `ulams_tenancy.tenant_slug` config,
+  `TENANT_SLUG` in the environment of the `--domain` child process).
+- **Go** — `ExportH5PConfigCommand`
+  (`tenancy/export_h5p_config_command.go`) refuses when `tenancy.From(ctx)`
+  reports a tenant and exits with status 1, the PHP `FAILURE`. This is the
+  first ported command with the guard; the Parity note below already maps
+  `isPlatform()` to `From`'s false result.
+- **Why** — the Go port has no per-tenant process: the in-process command
+  runner binds a tenant with `tenancy.Run` before it reaches a command, so a
+  context carrying a tenant is exactly the PHP `--domain` case, and a
+  context without one is the platform.
+
+## 44. The command iterates the tenants table instead of tenancy.Each
+
+- **PHP** — the command iterates `Tenant::query()->orderBy('slug')->get()`
+  behind a `Schema::hasTable` guard and skips the tenants whose `env` step
+  is not done.
+- **Go** — the command runs the same query on the platform context; the
+  `HasTable` guard has no counterpart because the tenants table exists in
+  every database (deviation 10). The task suggested `tenancy.Each`, but Each
+  visits only the active tenants while PHP exports every tenant whose env
+  step is done whatever its status, and Each binds each tenant's database
+  pool while the domain registry's storage-path lookup reads the platform
+  database's tenants table — a tenant-bound context would resolve it against
+  the tenant database's empty copy (deviation 10).
+- **Why** — the PHP filter is `hasCompleted('env')`, not the status column,
+  and the export needs the platform connection for the registry lookup; the
+  direct loop on the platform context reproduces both.
+
+## 45. The per-tenant export reads `.env.<host>` files the Go port does not write
+
+- **PHP** — the multidomain registry writes a `.env.<host>` file per domain
+  (deviation 37), so the exporter always finds the tenant's env file.
+- **Go** — the domain registry stores the env values on the tenant row, so
+  `<envDir>/.env.<host>` does not exist unless the deployment provides it.
+  The exporter answers the PHP `Env file ... does not exist` error for a
+  missing file: `ulams:h5p:export-config` reports it per tenant and carries
+  on, and the provisioner fails the tenant's provisioning at the export.
+- **Why** — the exporter is the faithful port of the PHP file-based
+  exporter; the platform `.env` exists at the application base path, and a
+  deployment that sets `H5P_SERVICE_CONFIG_DIR` provides the tenant files
+  beside it. The exporter is registered unconditionally, the PHP container
+  singleton: every method is a no-op without `H5P_SERVICE_CONFIG_DIR`, so
+  the provisioner's optional-service call is a no-op in development.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -706,8 +772,11 @@ provisioners (`tenancy/nulls.go`); task 101106 added the object-store side of
 the infrastructure: the S3 bucket provisioner (`S3BucketProvisioner` as
 `tenancy/s3_provisioner.go`) and the SeaweedFS embedded-IAM identity
 provisioner (`SeaweedFsIdentityProvisioner` as `tenancy/seaweedfs_identity.go`,
-with the exported constructors task 101119 wires the driver choice to). The
-rest of the PHP package is out of scope so far: the console commands, the
-platform API (`/api/platform/*`), the jobs and commands behind templates,
-derivations, operations and upgrade steps, metrics and the H5P config
-exporter.
+with the exported constructors task 101119 wires the driver choice to); task
+101107 added the H5P config exporter (`H5PServiceConfigExporter` as
+`tenancy/h5p_export.go`, registered as the application service the
+provisioner's `H5PConfigExporter` optional service resolves) and the
+`ulams:h5p:export-config` command (`tenancy/export_h5p_config_command.go`).
+The rest of the PHP package is out of scope so far: the remaining console
+commands, the platform API (`/api/platform/*`), the jobs and commands behind
+templates, derivations, operations and upgrade steps and metrics.

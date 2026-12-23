@@ -100,6 +100,21 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// for the multidomain `.env.<host>` files (deviations 3 and 9).
 	app.Services(tenantsDomainRegistry{})
 
+	// The H5P service config exporter: the least-privilege env files and
+	// Passport public keys the H5P service mounts in production. The PHP
+	// container binds it as a singleton built from the environment path,
+	// storage_path() and the ulams_tenancy.h5p_service_config_dir setting;
+	// every method is a no-op without H5P_SERVICE_CONFIG_DIR, the PHP
+	// disabled exporter (task 101107).
+	app.Services(NewH5PServiceConfigExporter(
+		cfg.App.BasePath,
+		cfg.App.StoragePath(),
+		env.String("H5P_SERVICE_CONFIG_DIR", ""),
+	))
+
+	// The command that re-exports the platform and every provisioned tenant.
+	app.Commands(&ExportH5PConfigCommand{})
+
 	// The tenant command runner, read back with CommandRunnerFrom: it
 	// resolves the tenant by host, binds it with Run and calls the named
 	// command on the application in-process (task 101105).
