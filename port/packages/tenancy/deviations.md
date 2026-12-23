@@ -767,6 +767,73 @@ resolver); later tenancy tasks append to this file.
   time and are not recorded, so they run on the first upgrade that has the
   command.
 
+## 50. The tokens() conversion is ported but in-process execution does not need it
+
+- **PHP** — `UpgradeCommand::tokens` converts an `Artisan::call`-style
+  argument array (`['--force' => true, '--class' => 'PermissionsSeeder',
+  0 => 'positional']`) into command line tokens, because the steps hand
+  those arrays to the child `php artisan` process.
+- **Go** — `tenancy.Tokens([]UpgradeArgument)` is the faithful conversion
+  (a positional argument becomes its value, a true option its bare name,
+  false and nil are dropped, a slice repeats `key=value`). The in-process
+  execution path does not use it: the registry's `Command` helper takes
+  command line tokens directly (`[]string`) and the in-process command
+  runner hands them to `app.Call` unchanged.
+- **Why** — the Go framework's `app.Call` takes command line tokens, not an
+  `Artisan::call` array, so the conversion has nothing to do at run time.
+  `Tokens` is ported for parity and for a ported package that registers a
+  step from a PHP `Artisan::call`-style argument array.
+
+## 51. The per-target report is plain text and its status lines go to stderr
+
+- **PHP** — `UpgradeCommand` prints each target name in bold
+  (`<bold>{$target}</bold>` through SymfonyStyle) and its `$this->info`,
+  `$this->warn` and `$this->error` calls all write to the command's output,
+  which the artisan test reads as one stream.
+- **Go** — `UpgradeCommand` prints the target name as a plain line
+  (`c.Line`) and the framework's `console.Info`/`Warn`/`Error` write to
+  stderr while `c.Line` writes to stdout.
+- **Why** — the Go console carries no bold markup, and the framework routes
+  Info/Warn/Error to stderr and Line to stdout. The report's content, order
+  and the exit codes match the PHP command; only the styling and the stream
+  placement differ. The ported tests assert accordingly
+  (`AssertOutputContains` for report lines, `AssertErrorOutputContains` for
+  the warnings and errors).
+
+## 52. The permissions step's `db:seed --class=PermissionsSeeder` fails until the seeder is ported
+
+- **PHP** — the default `permissions` step runs
+  `db:seed --class=PermissionsSeeder --force`; Laravel's `db:seed` takes a
+  `--class` option.
+- **Go** — the framework's `db:seed` takes the seeder as a positional
+  argument (`db:seed PermissionsSeeder --force`) and declares only
+  `--force` and `--database`, so `--class=PermissionsSeeder` is an unknown
+  flag. The registry (task 101108) registers the PHP form and
+  `PermissionsSeeder` is not ported yet.
+- **Why** — the registry mirrors the PHP registration verbatim; the step
+  fails against the real runner (an unknown-flag usage error) until the
+  permissions package ports the seeder and the step switches to the
+  positional form. The ported tests use a fake command runner that records
+  the call without executing it, mirroring the PHP tests, so the difference
+  does not surface there.
+
+## 53. The upgrade's migrate step runs the framework's migrate on the platform connection
+
+- **PHP** — the `migrate` step runs `php artisan migrate --domain=<host>`;
+  the child process boots with the tenant's `.env`, so the migrator runs
+  against the tenant's database.
+- **Go** — the step runs `migrate --force` through the tenant command
+  runner, but the framework's `migrate` command resolves its target with
+  `migrationTarget("")`, which is the application's default connection
+  (`a.db`), not the tenant-bound pool. The step therefore migrates the
+  platform database.
+- **Why** — the framework's migrate command serves only config-declared
+  connections and does not read the tenant binding, the same root cause as
+  deviation 32, where the provisioner's migrate step drives `db.Migrator`
+  directly on the tenant pool. Until the command runner or the migrate
+  command learns the tenant pool, the upgrade's migrate step migrates the
+  platform database.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -853,8 +920,10 @@ task 101108 added the two queued jobs (`ProvisionTenantJob` and
 `DeleteTenantJob` as `tenancy/jobs.go`, durable, on the `long_job`
 connection) and the upgrade registry (`UpgradeSteps`, `UpgradeStep`,
 `UpgradeContext` and `DefaultUpgradeSteps` as `tenancy/upgrade.go`, with the
-`CommandRegistered` check task 101109's `ulams:upgrade` command uses). The
-rest of the PHP package is out of scope so far: the remaining console
-commands (including `ulams:upgrade`, task 101109), the platform API
-(`/api/platform/*`), the jobs and commands behind templates, derivations and
-operations, and metrics.
+`CommandRegistered` check task 101109's `ulams:upgrade` command uses); task
+101109 added the `ulams:upgrade` command (`tenancy/upgrade_command.go`: the
+per-target upgrade runner with the `--tenant`, `--platform-only`,
+`--force-step` and `--dry-run` flags, the per-target report and the `Tokens`
+conversion). The rest of the PHP package is out of scope so far: the
+remaining console commands, the platform API (`/api/platform/*`), the jobs
+and commands behind templates, derivations and operations, and metrics.

@@ -115,6 +115,9 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// The command that re-exports the platform and every provisioned tenant.
 	app.Commands(&ExportH5PConfigCommand{})
 
+	// The per-target upgrade runner over the upgrade registry.
+	app.Commands(&UpgradeCommand{})
+
 	// The tenant command runner, read back with CommandRunnerFrom: it
 	// resolves the tenant by host, binds it with Run and calls the named
 	// command on the application in-process (task 101105).
