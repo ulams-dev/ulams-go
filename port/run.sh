@@ -33,7 +33,7 @@ idle_age() {
   # never returns) still stops both the transcript and the files.
   t=$(find api-go port/packages port/tasks port/logs port/done port/parked \
         "$HOME/.qwen/projects/-home-gaming-ulams/subagents" -type f \
-        ! -name 'orch.*' ! -name 'watchdog.err' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
+        ! -name 'orch.*' ! -name 'watchdog.err' ! -name 'loop.log' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
   echo $(( $(date +%s) - ${t%.*} ))
 }
 
@@ -43,7 +43,7 @@ idle_age() {
 code_age() {
   local t
   t=$(find api-go port/packages port/tasks port/logs port/done port/parked -type f \
-        ! -name 'orch.*' ! -name 'watchdog.err' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
+        ! -name 'orch.*' ! -name 'watchdog.err' ! -name 'loop.log' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
   echo $(( $(date +%s) - ${t%.*} ))
 }
 
