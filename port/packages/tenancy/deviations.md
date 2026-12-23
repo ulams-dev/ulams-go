@@ -1069,6 +1069,63 @@ resolver); later tenancy tasks append to this file.
   package's schema); the demo seeder fills it so the account carries a display
   name.
 
+## 69. The platform API's middleware is injected through package variables
+
+- **PHP** — the platform routes (`src/routes.php`) attach `EnsurePlatformApi`,
+  `auth:api` and `throttle:ulams-platform` directly; the tenancy package names
+  the middleware it needs without an import cycle.
+- **Go** — the tenancy package cannot import `app/passport` or
+  `app/permissions`: passport reaches tenancy through models
+  (`models.User.AvatarURL` resolves the tenant disk), and the permissions
+  package imports tenancy for its `permissions:sync` command. The platform
+  route group therefore names `passport.Auth`, `permissions.Require` and
+  `permissions.Define` through package variables (`tenancy.PlatformAuth`,
+  `tenancy.PlatformRequire`, `tenancy.DefinePermission`) that the permissions
+  package — which imports both — installs in its `init`
+  (`permissions/platform.go`), which runs before any package Register and
+  before the route functions.
+- **Why** — Go forbids the import cycle the PHP package does not have. The
+  init runs before the tenancy Register reads `DefinePermission` and before
+  the router builds the platform group, so the values are in place. Breaking
+  the models→tenancy and permissions→tenancy edges with contracts instead
+  would touch the shared models and permissions packages for one package's
+  routes.
+
+## 70. The platform throttle is a framework throttle with a bucket
+
+- **PHP** — `RateLimiter::for('ulams-platform', ...)` is a named limiter:
+  `Limit::perMinute(60)->by('platform:' . ($request->user('api')?->getAuthIdentifier() ?? $request->ip()))`.
+- **Go** — the platform group carries
+  `middleware.ThrottlePerMinute(60).WithBucket("ulams-platform")`, placed
+  after `passport.Auth`. The framework's throttle counts by the authenticated
+  user's id (`auth.ID`) when a request guard authenticated one and by the IP
+  otherwise — the same keying the PHP limiter uses — and the bucket isolates
+  the counter the way the PHP named limiter does, so the platform routes do
+  not share a counter with another 60/min throttle (core's csp-report).
+- **Why** — the framework's throttle reproduces the PHP limiter's 60/min per
+  user-or-IP behaviour. The counter key's format differs (the framework's
+  `throttle|bucket:...|user:...` versus the PHP `platform:<id>`), but the
+  keying and the limit match.
+
+## 71. The platform tenant is synthesized from the storage key files
+
+- **PHP** — `TenantContext::isPlatform()` reads the process's `tenant_slug`
+  config; the platform is the process that carries no tenant. The platform API
+  authenticates with the platform's own Passport key pair.
+- **Go** — the port has no platform/tenant process distinction (deviations 5
+  and 10). `EnsurePlatformApi` resolves the platform from the request's host
+  (`Package.isPlatformHost`) and binds a synthesized platform tenant — slug
+  "platform", the Passport key pair read from `storage/oauth-private.key` and
+  `storage/oauth-public.key` — into the request's context, so `passport.Auth`
+  verifies the bearer token against the platform's public key. The platform is
+  not a row of the tenants table (its slug is reserved) and no database pool is
+  bound: platform requests keep the default connection, the platform database.
+- **Why** — the Go passport package verifies a token against the tenant its
+  context carries, so the platform API needs a tenant in the context. The
+  synthesized tenant carries the platform's key pair; a missing key file leaves
+  the key nil and the platform answers 401 like a PHP installation without
+  Passport keys.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -1187,6 +1244,17 @@ with the `--name`, `--theme`, `--accent`, `--demo`, `--users`, `--set=*` and
 coverage of the template and derivation services
 (`tenancy/template_command_test.go`, the port of
 `tests/Feature/TenantTemplateTest.php` and
-`tests/Feature/DerivedTenantTest.php`). The rest of the PHP package is out of
-scope so far: the platform API (`/api/platform/*`), the jobs and commands
-behind operations, and metrics.
+`tests/Feature/DerivedTenantTest.php`); task 101115 added the platform API's
+read side (`tenancy/middleware_platform.go`, `tenancy/routes.go` and
+`tenancy/handlers_platform.go`: the `EnsurePlatformApi` middleware, the
+platform route group behind `passport.Auth` and the 60/min throttle, the
+`platform_admin` authorization and the Index, Show and Derived tenant read
+endpoints, deviations 69 to 71, with the feature tests in
+`tenancy/platform_tenants_test.go`). The rest of the PHP package is out of
+scope so far: the platform API's write endpoints (POST/PATCH/DELETE tenants
+and the template and operation endpoints, tasks 101116–101117), the jobs and
+commands behind operations, and metrics.
+
+`PlatformTenantSwagger` (`src/Swagger/PlatformTenantSwagger.php`): the port
+has no OpenAPI layer yet, so the platform tenant endpoints' Swagger
+operationIds are not ported; they come with the OpenAPI task.

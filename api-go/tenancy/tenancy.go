@@ -20,6 +20,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
+	"go.laravel.com/routing"
 
 	"app/tenancy/migrations"
 )
@@ -36,6 +37,11 @@ type Config struct {
 	// PlatformHosts are the hosts the platform answers on, without a tenant.
 	// TENANCY_PLATFORM_HOSTS, comma-separated.
 	PlatformHosts []string
+	// PlatformAPI turns the platform API on: the platform routes answer their
+	// JSON only while it is true and the request is on a platform host, and
+	// answer the 404 otherwise (the PHP ulams_tenancy.platform_api).
+	// TENANCY_PLATFORM_API, off unless set to true.
+	PlatformAPI bool
 }
 
 // Package installs the tenancy middleware, the tenant registry, the
@@ -59,6 +65,7 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	p.config = Config{
 		EnforceKnownHosts: env.Bool("TENANCY_ENFORCE_HOSTS", true),
 		PlatformHosts:     hostList(env.String("TENANCY_PLATFORM_HOSTS", defaultPlatformHosts)),
+		PlatformAPI:       env.Bool("TENANCY_PLATFORM_API", false),
 	}
 	p.registry = NewRegistry()
 	// Tenant pools connect to the platform database's host and port with the
@@ -196,6 +203,23 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	app.Middleware(func(m *laravel.Middleware) {
 		m.Global.Append(Identify{pkg: p})
 	})
+
+	// The platform API's read endpoints (task 101115): the platform route
+	// group behind EnsurePlatformApi, passport.Auth and the 60/min throttle,
+	// guarded by platform_admin. The route function runs after every package
+	// Register, so the middleware the permissions package installs into the
+	// tenancy package (permissions/platform.go) is in place by then.
+	app.API(func(route *routing.Router, cfg *config.Config) {
+		platformRoutes(route, p)
+	})
+
+	// The platform_admin permission every platform request requires, so
+	// permissions:sync inserts it into the tenant databases. The permissions
+	// package installs Define into the tenancy package (this package cannot
+	// import it back); its init sets it before this Register runs.
+	if DefinePermission != nil {
+		DefinePermission(PlatformPermission)
+	}
 
 	return nil
 }
