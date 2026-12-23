@@ -10,9 +10,11 @@
 // PermissionTableSeeder). The service layer — the SettingsService functions
 // (service.go), the SettingsRepository (repository.go) and the
 // contracts.Settings provider (contracts.go) — is ported by task 101202.
-// The HTTP layer — the settings and config controllers behind passport.Auth
-// and the permission checks, the routes and the SettingPackageConfigUpdated
-// event — is ported by task 101206. See port/packages/settings/deviations.md.
+// The public HTTP layer — the settings list, the settings show and the
+// public config list (handlers.go, routes.go) — is ported by task 101206.
+// The admin HTTP layer — the settings and config controllers behind
+// passport.Auth and the permission checks — is ported by a later task. See
+// port/packages/settings/deviations.md.
 package settings
 
 import (
@@ -40,6 +42,7 @@ func New() *Package {
 func (p *Package) Register(app *laravel.Registrar) error {
 	app.Migrations(migrations.All...)
 	app.Seeders(seeders...)
+	app.API(routes)
 
 	names := make([]string, 0, len(SettingsPermissions))
 	for _, permission := range SettingsPermissions {

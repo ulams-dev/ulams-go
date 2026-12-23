@@ -448,3 +448,39 @@ file.
 - **Why** — the map exists only to reproduce the `nodeName` in the refusal
   messages; the allow-list decisions are made on the resolved namespace URI,
   which the decoder reports exactly.
+
+## 30. The settings list builds the nested map directly (task 101206)
+
+- **PHP** — `SettingsController::index` answers
+  `sendResponse(new SettingsCollection($settings), "index success")`.
+  `SettingsCollection` (a `ResourceCollection`,
+  `api/packages/settings/src/Http/Resources/SettingsCollection.php`) builds
+  `data[group][key] = $value->data` in `toArray`, so the response is the
+  nested map, not the pagination envelope. An empty collection leaves `$data
+  = []`, and `json_encode([])` answers `[]`.
+- **Go** — `api-go/settings/handlers.go` `Index` builds the nested map
+  (`map[string]map[string]any`) directly and answers it through `compat.OK`
+  with the message "index success"; the framework has no `ResourceCollection`
+  layer. The empty case answers `json.RawMessage("[]")` so an empty list
+  keeps the PHP `[]` shape rather than `{}`. The public config endpoint
+  (`ConfigList`) applies the same empty-array special case: PHP's
+  `getPublicConfig` answers `undot([])` = `[]` for no public keys.
+- **Why** — the task fixes the nested-map shape (not the pagination
+  envelope); the empty-array special case keeps the `json_encode([])` shape
+  a client could otherwise tell.
+
+## 31. The Swagger operationIds have no OpenAPI layer yet — not yet ported
+
+- **PHP** — `SettingsControllerContract` and `ConfigControllerContract`
+  (`api/packages/settings/src/Http/Controllers/Swagger/`) carry `@OA`
+  annotations with the operationIds `settings.get`
+  (`GET /api/settings`), `settings.by-group.by-key.get`
+  (`GET /api/settings/{group}/{key}`) and `config.get`
+  (`GET /api/config`).
+- **Go** — the port has no OpenAPI layer; the three public routes carry no
+  annotations. The operationIds are recorded here for a future OpenAPI task.
+- **Why** — there is no OpenAPI layer to annotate yet.
+
+The `data` field of the settings responses is computed by the `Setting.Data`
+method, not a column or an accessor — deviation 1 above; the handlers
+(task 101206) call it to build the `data` JSON field.
