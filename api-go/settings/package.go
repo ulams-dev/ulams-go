@@ -7,15 +7,18 @@
 // migrations, the Setting and Config models (including the computed data
 // accessor as the Setting.Data method), the SettingTypes and
 // SettingsPermissions enums, and the two seeders (DatabaseSeeder and
-// PermissionTableSeeder). The HTTP layer — the settings and config
-// controllers behind passport.Auth and the permission checks, the routes and
-// the SettingPackageConfigUpdated event — is ported by task 101206. See
-// port/packages/settings/deviations.md.
+// PermissionTableSeeder). The service layer — the SettingsService functions
+// (service.go), the SettingsRepository (repository.go) and the
+// contracts.Settings provider (contracts.go) — is ported by task 101202.
+// The HTTP layer — the settings and config controllers behind passport.Auth
+// and the permission checks, the routes and the SettingPackageConfigUpdated
+// event — is ported by task 101206. See port/packages/settings/deviations.md.
 package settings
 
 import (
 	laravel "go.laravel.com"
 
+	"app/contracts"
 	"app/permissions"
 	"app/settings/migrations"
 )
@@ -32,8 +35,8 @@ func New() *Package {
 // Register installs the package's components. Laravel may call it more than
 // once; every call produces the same registrations: the migration list is
 // fixed and guarded on the tables' absence, the seeder list is fixed and the
-// seeders are idempotent, and permissions.Define deduplicates the names it is
-// given.
+// seeders are idempotent, permissions.Define deduplicates the names it is
+// given, and contracts.Provide writes to the same registry.
 func (p *Package) Register(app *laravel.Registrar) error {
 	app.Migrations(migrations.All...)
 	app.Seeders(seeders...)
@@ -43,6 +46,11 @@ func (p *Package) Register(app *laravel.Registrar) error {
 		names = append(names, string(permission))
 	}
 	permissions.Define(names...)
+
+	// The tenancy demo seeder (ulams:tenant:seed-demo) reads the public
+	// settings through the contracts.Settings interface; the package
+	// provides the implementation over the Setting model.
+	contracts.Provide[contracts.Settings](app, settingsService{})
 
 	return nil
 }

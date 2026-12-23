@@ -83,7 +83,89 @@ file.
   neither true nor false-ish, and the accessor's callers treat that as false,
   which the Go `false` default matches.
 
-## 6. `SettingPackageConfigUpdated` is in-process
+## 6. The policy becomes `permissions.Require` middleware
+
+- **PHP** — `Ulams\Settings\Policies\SettingsPolicy`
+  (`api/packages/settings/src/Policies/SettingsPolicy.php`) maps list/view/
+  create/update/delete to `$user->can(...)` checks: `list` allows
+  `settings_list` **or** `settings_list_readonly`, `view` allows
+  `settings_read`, `create` allows `settings_create`, `update` allows
+  `settings_update`, `delete` allows `settings_delete`. The policy is
+  registered for the `Setting` model (`AuthServiceProvider.php`).
+- **Go** — the checks are simple permission checks with no per-model
+  ownership, so the Go handlers use the `permissions.Require(...)`
+  middleware on the routes (tasks 101207–101208), not `auth.Authorize`.
+  There is no policy class to port.
+- **The `list` policy's two-permission check** — `permissions.Require`
+  (`api-go/permissions/middleware.go`) takes a single permission name, so
+  it cannot express the `settings_list OR settings_list_readonly` check on
+  its own. The admin list route (task 101207) must combine the two: either
+  a small OR middleware in the settings package that answers the same 403
+  when neither permission is held, or two chained checks. The 403 body
+  (`{"error": "This action is unauthorized."}`) stays the same.
+- **Why** — the framework's authorization for Spatie-style permissions is
+  the `permissions` package's middleware; a policy object would add a layer
+  the handlers never call. The single-name `Require` is the package's public
+  API, so the OR check belongs to the route wiring, recorded here for
+  tasks 101207–101208.
+
+## 7. The repository/service split keeps the PHP shape
+
+- **PHP** — `SettingsService` queries the `Setting` model directly;
+  `SettingsRepository` extends `Ulams\Core\Repositories\BaseRepository`
+  with `$fieldSearchable = ['key', 'group']` and adds `findOrCreate`. The
+  split exists only because the container binds
+  `SettingsRepositoryContract`; the admin controller uses the repository,
+  the public endpoints use the service.
+- **Go** — `api-go/settings/service.go` holds the service functions
+  (`PublicList`, `Find`, `SearchAndPaginate`, `Groups`, `Put`) querying the
+  model directly, and `api-go/settings/repository.go` holds
+  `SettingsRepository` embedding the core `BaseRepository[Setting]` with
+  the key and group searchable fields and `FindOrCreate`. The Go handlers
+  (task 101206) call the same functions the PHP controller and service
+  call.
+- **Why** — the task allows either extending the core repository or
+  querying directly; the port keeps the PHP split because the admin
+  handlers were written against the repository's find/update/delete/
+  findOrCreate calls and the core base already ports them. There is no
+  container in Go, so the repository is a plain struct the handler
+  constructs (`settings.NewSettingsRepository()`); nothing binds it.
+
+## 8. The `contracts.Settings` provider maps to `exists()` and `updateOrCreate`
+
+- **PHP** — the tenancy demo seeder checks and writes public settings
+  through the `Setting` model: `Setting::query()->where([...])->exists()`
+  and `Setting::query()->updateOrCreate(['group' => ..., 'key' => ...],
+  ['value' => ..., 'type' => 'text', 'public' => true, 'enumerable' =>
+  true])` (the `SettingsService::put` defaults).
+- **Go** — `api-go/settings/contracts.go` implements
+  `contracts.Settings`: `Has` runs the group-and-key query's `Exists`, and
+  `Put` delegates to the package's `Put` with the PHP defaults — type
+  `text`, public `true`, enumerable `true`, and sort left to the column
+  default `0` on create (an updated row keeps its sort, the way the PHP
+  `updateOrCreate` leaves the columns outside its values array alone). The
+  package registers it in `Package.Register` with
+  `contracts.Provide[contracts.Settings]`.
+- **Why** — the contract carries only what the demo seeder calls, and the
+  defaults must match the PHP `put` signature so the seeded settings are
+  the public, enumerable, text settings the front reads.
+
+## 9. `SearchAndPaginate` reads the page number from the request context
+
+- **PHP** — `searchAndPaginate` calls `$query->paginate($per_page)`, which
+  reads the current page number from the request's `page` query parameter.
+- **Go** — `SearchAndPaginate` type-switches its context: when the caller
+  passes the `*web.Request` the handler carries (the request is a
+  `context.Context`), it reads the page number with `request.Page(perPage)`
+  exactly as the PHP reads it; a context that is not a request (a test, a
+  command) paginates the first page.
+- **Why** — the service must not take the request as a separate parameter
+  (the task gives every service function a `context.Context`), and the
+  framework's `Paginate` needs the page number. Reading it from the request
+  context keeps the PHP behaviour for HTTP callers and a sane default for
+  the others.
+
+## 10. `SettingPackageConfigUpdated` is in-process
 
 - **PHP** — the settings package dispatches a `SettingPackageConfigUpdated`
   event when a config-type setting changes (task 101203). It is dispatched
