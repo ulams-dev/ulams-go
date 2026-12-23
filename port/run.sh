@@ -10,6 +10,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 . port/lib.sh
 STALL_S="${STALL_S:-2700}"            # no file changed for 45 min: the worker is stuck
 MAX_ITEM_S="${MAX_ITEM_S:-10800}"     # one work item may take at most 3 hours
+NOWRITE_S="${NOWRITE_S:-5400}"       # 90 min without a repo change, transcript aside: the worker only reads
 HEADLESS_TIMEOUT="${HEADLESS_TIMEOUT:-4h}"
 D="python3 port/qwen_daemon.py"
 
@@ -32,6 +33,16 @@ idle_age() {
   # never returns) still stops both the transcript and the files.
   t=$(find api-go port/packages port/tasks port/logs port/done port/parked \
         "$HOME/.qwen/projects/-home-gaming-ulams/subagents" -type f \
+        ! -name 'orch.*' ! -name 'watchdog.err' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
+  echo $(( $(date +%s) - ${t%.*} ))
+}
+
+# Seconds since the last change in the repository, not counting the worker's transcript. A
+# worker that keeps reading and planning without writing anything shows up here and not in
+# idle_age.
+code_age() {
+  local t
+  t=$(find api-go port/packages port/tasks port/logs port/done port/parked -type f \
         ! -name 'orch.*' ! -name 'watchdog.err' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
   echo $(( $(date +%s) - ${t%.*} ))
 }
@@ -64,9 +75,10 @@ while true; do
   case "$st" in
     active)
       $D log "$sid" "port/logs/orch.$n.log"
-      ia=$(idle_age); wa=$(age port/state/item.started)
-      if [ "$ia" -gt "$STALL_S" ] || [ "$wa" -gt "$MAX_ITEM_S" ]; then
-        log "orchestrator $n stopped: no file change for ${ia}s, work item running ${wa}s; cancelling"
+      ia=$(idle_age); ca=$(code_age); wa=$(age port/state/item.started)
+      if [ "$ia" -gt "$STALL_S" ] || [ "$wa" -gt "$MAX_ITEM_S" ] \
+         || { [ "$ca" -gt "$NOWRITE_S" ] && [ "$wa" -gt "$NOWRITE_S" ]; }; then
+        log "orchestrator $n stopped: no file change for ${ia}s, no repo change for ${ca}s, work item running ${wa}s; cancelling"
         $D cancel "$sid"; sleep 10
         start_orchestrator
       fi
