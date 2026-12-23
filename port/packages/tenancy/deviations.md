@@ -1030,6 +1030,45 @@ resolver); later tenancy tasks append to this file.
   insertion order; sorting makes the table deterministic. The key names are
   the same set the PHP prints, in a stable order; only the order can differ.
 
+## 66. The seed-demo command reads and writes settings through contracts.Settings
+
+- **PHP** — `SeedTenantDemoCommand::handle`
+  (`src/Console/SeedTenantDemoCommand.php`) reads and writes the public
+  settings through `Ulams\Settings\Models\Setting`:
+  `Setting::query()->where([...])->exists()` and
+  `Setting::query()->updateOrCreate([...], [...])`.
+- **Go** — `SeedTenantDemoCommand.Run` (`tenancy/seed_demo_command.go`) reads
+  and writes them through the `contracts.Settings` interface (`Has`, `Put`)
+  obtained with `contracts.Use`. The settings package is not ported yet, so
+  `contracts.Use` answers the missing-provider error until the settings task
+  provides the provider.
+- **Why** — the tenancy package cannot import the settings package's `Setting`
+  model (the package is not ported and the import would cycle back through
+  tenancy); `contracts.Settings` is the stand-in the settings task implements.
+
+## 67. The demo names come from a built-in list, not Faker
+
+- **PHP** — `SeedTenantDemoCommand::handle` creates `Faker\Factory::create()`
+  and `seedUser` fills `first_name` and `last_name` from `$faker->firstName()`
+  and `$faker->lastName()`.
+- **Go** — `SeedTenantDemoCommand` draws the demo names from the built-in
+  `demoFirstNames` and `demoLastNames` lists (ten names each) with `math/rand`
+  (`demoName`).
+- **Why** — Go has no faker dependency; the built-in list stands in. The names
+  are drawn at random but from a fixed set, so they differ from the PHP
+  faker's random realistic names.
+
+## 68. The Go users table carries a name column the PHP one does not
+
+- **PHP** — `SeedTenantDemoCommand::seedUser` forceFills `email`,
+  `first_name`, `last_name`, `password`, `is_active` and `email_verified_at`;
+  the PHP users table has no `name` column.
+- **Go** — the Go users table carries a `name` column; `seedUser` writes
+  `name` as the demo first and last name joined.
+- **Why** — the Go users table schema carries a `name` column (the users
+  package's schema); the demo seeder fills it so the account carries a display
+  name.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:

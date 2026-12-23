@@ -114,6 +114,7 @@ type createFakes struct {
 	domains    *recordingDomain
 	identities *fakeIdentities
 	commands   *commandRecorder
+	commerce   *fakeCommerce
 }
 
 // newCreateClient builds the test application with the provisioner fakes and
@@ -134,12 +135,17 @@ func newCreateClient(t *testing.T, with ...laraveltest.Option) (*laraveltest.Cli
 		domains:    &recordingDomain{base: t.TempDir()},
 		identities: &fakeIdentities{keys: map[string][]string{}},
 		commands:   &commandRecorder{},
+		// The commerce provider starts disabled, the PHP null provisioner, so
+		// the create tests that do not care about commerce keep their steps;
+		// the commerce tests switch it on (task 101114).
+		commerce: &fakeCommerce{on: false, channels: map[string]fakeChannel{}},
 	}
 	client := newFakeClient(t, fakePackage{
 		database:   fakes.database,
 		buckets:    fakes.buckets,
 		domains:    fakes.domains,
 		identities: fakes.identities,
+		commerce:   fakes.commerce,
 		commands: map[string]tenancy.TenantCommand{
 			"ulams:lti:rotate-keys":  fakes.commands.command("ulams:lti:rotate-keys"),
 			"ulams:tenant:seed-demo": fakes.commands.command("ulams:tenant:seed-demo"),

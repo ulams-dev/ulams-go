@@ -144,6 +144,24 @@ type PermissionsSync interface {
 	SyncTenant(ctx context.Context) error
 }
 
+// Settings is the interface the settings package provides and the tenancy
+// demo seeder (ulams:tenant:seed-demo) calls: the public settings the front
+// reads, written through the PHP Ulams\Settings\Models\Setting. The settings
+// package is not ported yet; its own task provides the implementation. Until
+// then contracts.Use answers the missing-provider error and the tests supply a
+// fake (port/CONTRACTS.md). The methods carry only what the seeder calls: an
+// existence check and an upsert of a public, enumerable setting.
+type Settings interface {
+	// Has reports whether the tenant database holds the setting with the
+	// given group and key, the PHP Setting::query()->where([...])->exists().
+	Has(ctx context.Context, group, key string) (bool, error)
+	// Put upserts the public, enumerable setting: it creates the setting when
+	// the group and key are new and writes its value when they already exist,
+	// the PHP updateOrCreate with type=text, public=true, enumerable=true and
+	// sort=0.
+	Put(ctx context.Context, group, key, value string) error
+}
+
 // CommerceChannelProvisioner is the interface the commerce-sylius package
 // provides and the tenancy package calls: it gives one tenant its sales
 // channel at the commerce provider (ADR 0131: one channel per tenant). The

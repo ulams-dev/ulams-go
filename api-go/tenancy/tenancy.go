@@ -131,6 +131,13 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	app.Commands(&SetTenantEnvCommand{})
 	app.Commands(&RecreateViewsCommand{})
 
+	// The demo seeder, the bucket reconciler and the commerce-channel
+	// reconciler (task 101114). The demo seeder is the last step of
+	// ulams:tenant:create; the two reconcilers are operator-facing.
+	app.Commands(&SeedTenantDemoCommand{})
+	app.Commands(&EnsureBucketsCommand{})
+	app.Commands(&CommerceChannelCommand{})
+
 	// The per-target upgrade runner over the upgrade registry.
 	app.Commands(&UpgradeCommand{})
 
