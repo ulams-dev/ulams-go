@@ -51,6 +51,7 @@ type Package struct {
 	config   Config
 	registry *Registry
 	pools    *Pools
+	metrics  metricsSettings
 }
 
 // New returns the package.
@@ -67,6 +68,11 @@ func (p *Package) Register(app *laravel.Registrar) error {
 		PlatformHosts:     hostList(env.String("TENANCY_PLATFORM_HOSTS", defaultPlatformHosts)),
 		PlatformAPI:       env.Bool("TENANCY_PLATFORM_API", false),
 	}
+	// The ulams.core.metrics settings the /metrics gate and the tenant
+	// collector read (metrics.go): the core package owns the PHP config, but
+	// tenancy cannot import core, so they are read from the same environment
+	// variables here (deviations.md).
+	p.metrics = readMetricsSettings(env)
 	p.registry = NewRegistry()
 	// Tenant pools connect to the platform database's host and port with the
 	// tenant's own credentials, the way the PHP application's per-tenant env
@@ -212,6 +218,24 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	app.API(func(route *routing.Router, cfg *config.Config) {
 		platformRoutes(route, p)
 	})
+
+	// The Prometheus scrape endpoint (task 101118): a bare route, no auth
+	// middleware — the handler gates the platform host and the scraper (a
+	// private-network CIDR or the bearer token) itself. The global Identify
+	// middleware still runs on it, so an unknown host answers its 404 before
+	// the handler, the PHP RejectUnknownHost parity.
+	app.Bare(func(route *routing.Router, cfg *config.Config) {
+		route.Get("/metrics", p.Metrics)
+	})
+
+	// The tenant metrics collector, registered with the core package's
+	// metrics registry through the hook core installs (core imports tenancy,
+	// not the other way around). The PHP registers it on the platform process
+	// only; the Go process serves every host, so it is registered always and
+	// the /metrics route gates the host (deviations.md).
+	if RegisterMetricsCollector != nil {
+		RegisterMetricsCollector("tenancy", p.CollectTenantMetrics)
+	}
 
 	// The platform_admin permission every platform request requires, so
 	// permissions:sync inserts it into the tenant databases. The permissions

@@ -24,6 +24,7 @@ import (
 
 	"app/core/migrations"
 	"app/permissions"
+	"app/tenancy"
 )
 
 // Package installs the core package: its migrations, its seeders, the user
@@ -106,10 +107,40 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// The observability stack: the metrics registry the PHP core provider
 	// builds as a container singleton (UlamsServiceProvider::register) and
 	// fills with the core collector (boot). GET /metrics — the tenancy
-	// package's route, not yet ported — renders it through MetricsFrom
+	// package's route (task 101118) — renders it through MetricsFrom
 	// (port/packages/core/deviations.md).
 	registry := NewMetricsRegistry()
 	registry.Register("core", CollectCoreMetrics)
+
+	// The tenancy package's collector registers itself through this hook:
+	// core imports tenancy, not the other way around, so tenancy cannot name
+	// the registry or its Metric type. The closure converts the tenancy
+	// metric shape to the registry's when the hook fires; tenancy's Register
+	// runs after this one (the bootstrap lists core first).
+	tenancy.RegisterMetricsCollector = func(name string, collector func(ctx context.Context) ([]tenancy.MetricFamily, error)) {
+		registry.Register(name, func(ctx context.Context) ([]Metric, error) {
+			families, err := collector(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			metrics := make([]Metric, 0, len(families))
+			for _, family := range families {
+				samples := make([]Sample, 0, len(family.Samples))
+				for _, sample := range family.Samples {
+					labels := make([]Label, 0, len(sample.Labels))
+					for _, label := range sample.Labels {
+						labels = append(labels, Label{Name: label.Name, Value: label.Value})
+					}
+					samples = append(samples, Sample{Value: sample.Value, Labels: labels})
+				}
+				metrics = append(metrics, Metric{Name: family.Name, Type: family.Type, Help: family.Help, Samples: samples})
+			}
+
+			return metrics, nil
+		})
+	}
+
 	app.Services(registry)
 
 	// The artisan commands and their schedule (UlamsServiceProvider::boot).

@@ -59,9 +59,9 @@ var (
 // The slug constraint is the PHP route's where('slug', '[a-z0-9]{2,30}'): a
 // non-matching slug answers the routing 404 before the middleware runs.
 //
-// The write endpoints (POST/PATCH/DELETE tenants) came in task 101116 and
-// the template endpoints in task 101117; the operation endpoints come in a
-// later task.
+// The write endpoints (POST/PATCH/DELETE tenants) came in task 101116, the
+// template endpoints in task 101117 and the operation endpoints in task
+// 101118.
 func platformRoutes(route *routing.Router, pkg *Package) {
 	platform := route.
 		Prefix("platform").
@@ -89,4 +89,11 @@ func platformRoutes(route *routing.Router, pkg *Package) {
 	platform.Post("/templates", TemplatesStore)
 	platform.Get("/templates/{slug}", TemplatesShow).Where("slug", templateSlug)
 	platform.Delete("/templates/{slug}", TemplatesDestroy).Where("slug", templateSlug)
+
+	// The operation endpoints (task 101118): the platform's tenant
+	// operations, newest first. The id is a 26-character ULID, the PHP
+	// route's where('id', '[0-9a-z]{26}'): an id outside the pattern answers
+	// the routing 404 before the middleware runs.
+	platform.Get("/operations", OperationsIndex)
+	platform.Get("/operations/{id}", OperationsShow).Where("id", routing.Matches(`[0-9a-z]{26}`))
 }

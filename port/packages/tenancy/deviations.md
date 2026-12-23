@@ -1188,6 +1188,72 @@ resolver); later tenancy tasks append to this file.
   settings; the allow-list and the empty-value checks stay in the
   `templateEnvRule` validation rule and in the service's `templateEnv`.
 
+## 76. The metrics collector is registered unconditionally; the route gates the host
+
+- **PHP** — `UlamsTenancyServiceProvider::boot` registers the `TenantMetrics`
+  collector only when `TenantContext::isPlatform()` holds, so the collector
+  exists on the platform process only.
+- **Go** — `Package::Register` calls `RegisterMetricsCollector("tenancy",
+  p.CollectTenantMetrics)` on every application, because the Go process
+  serves every host. The `/metrics` handler gates the host itself:
+  `Package::Metrics` answers the plain-text 404 for a request that is not on
+  a platform host.
+- **Why** — the Go binary serves all hosts in one process; there is no
+  per-host process to register the collector on. The collector is therefore
+  always registered and the route decides whether to answer.
+
+## 77. The metrics gate and collector settings are read from the environment
+
+- **PHP** — `MetricsController::allowed` and `TenantMetrics` read
+  `config('ulams.core.metrics.token')`, `.allowed_cidrs` and `.queues`, the
+  core package's config (`ulams.core.metrics`, from `METRICS_TOKEN`,
+  `METRICS_ALLOWED_CIDRS` and `METRICS_QUEUES`).
+- **Go** — `readMetricsSettings` reads the same three environment variables
+  at registration, because the tenancy package cannot import core (core
+  imports tenancy, so the import would be a cycle). The defaults match
+  `core/config.go`.
+- **Why** — the import cycle forbids tenancy from naming `core.Config`; the
+  settings are read from the environment the config file reads, with the
+  same values and defaults.
+
+## 78. The CIDR check uses the standard net package, not Symfony IpUtils
+
+- **PHP** — `MetricsController::allowed` matches the client IP with
+  `IpUtils::checkIp($ip, $cidrs)`.
+- **Go** — `Package::metricsAllowed` parses each configured CIDR with
+  `net.ParseCIDR` and matches with `network.Contains`; a configured plain
+  address is matched exactly with `net.ParseIP`, the IpUtils behaviour for a
+  bare address.
+- **Why** — the standard library's `net` package answers the same question;
+  the two agree on the CIDR semantics and on the exact match of a bare
+  address.
+
+## 79. The tenant Redis prefix is prepended to the keys, not set on the connection
+
+- **PHP** — `TenantMetrics::tenantQueues` builds a `RedisManager` per tenant
+  with `options.prefix` set to the tenant's `redis_prefix`, and reads
+  `queues:<name>`, `queues:<name>:delayed` and `queues:<name>:reserved`
+  through it.
+- **Go** — `queueSize` reads the same three keys through the default Redis
+  client with the tenant's `RedisPrefix` prepended to every key.
+- **Why** — the framework's Redis client carries no connection prefix
+  option; prepending the prefix to the key reaches the same keys the PHP
+  prefixed connection reads.
+
+## 80. Without a Redis queue the scrape answers the tenant gauge only
+
+- **PHP** — `TenantMetrics::__invoke` adds the `ulams_tenant_queue_size`
+  family only when the default queue connection's driver is `redis`; a
+  deployment whose queue runs elsewhere answers the `ulams_tenants` gauge
+  only.
+- **Go** — `CollectTenantMetrics` makes the same decision through
+  `redisQueue`, which reads the framework's queue config. The queue-gauge
+  test skips when no Redis answers at `127.0.0.1:6379`, the reason recorded
+  in the skip message.
+- **Why** — the behaviour matches the PHP; the skip only reflects that the
+  test environment carries no Redis server (port/compose.yml runs postgres
+  alone).
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -1235,6 +1301,17 @@ These were checked and match the PHP package:
   tenants only, the PHP `where('status', STATUS_ACTIVE)->each(line(api_host))`.
   The table form carries the same columns (slug, name, theme, demo on/off,
   status, api, front, admin, steps `done/total`) the PHP table builds.
+- The `RejectUnknownHost` middleware (`src/Http/Middleware/RejectUnknownHost.php`)
+  against the Go `Identify` middleware (`tenancy/middleware.go`): verified for
+  task 101118, no gap, no new code. Both skip enforcement when
+  `TENANCY_ENFORCE_HOSTS` is `false`, exempt the `/up` liveness path, resolve
+  the host from `X-Forwarded-Host` then `Host` with the port stripped
+  (`ResolveHost` matches `hostOf`; the lower-casing is deviation 1), treat a
+  host as known when it is a platform host or resolves to an active tenant
+  (the known-host source is deviation 3), and answer the 404 JSON
+  `{"success": false, "message": "Unknown host."}`. `Identify` is global — PHP
+  prepends `RejectUnknownHost` to the kernel — so an unknown host answers its
+  404 before any route handler, including the `/metrics` handler.
 
 ## Not yet ported (later tasks)
 
@@ -1323,14 +1400,28 @@ the Index, Show, Store and Destroy template endpoints behind the same
 platform middleware chain, the 200-vs-201 on update-vs-create, the
 `TenantTemplateResource` response shape with the sorted env_override_keys,
 the template slug route constraint, deviations 74 and 75, with the feature
-tests in `tenancy/platform_templates_test.go`). The rest of the PHP package
-is out of scope so far: the platform API's operation endpoints, the jobs and
-commands behind operations, and metrics.
+tests in `tenancy/platform_templates_test.go`); task 101118 added the platform
+API's operation endpoints and the Prometheus scrape endpoint
+(`tenancy/handlers_operations.go`, `tenancy/metrics.go`, `tenancy/routes.go`
+and `core/package.go`: the Index and Show operation endpoints behind the same
+platform middleware chain, the bare `GET /metrics` route with the
+platform-host and scraper gate — the CIDR/token check, the
+forwarded-header refusal and the plain-text 404 — and the tenant gauges the
+tenancy collector registers through the `RegisterMetricsCollector` hook,
+deviations 76 to 80, with the feature tests in `tenancy/operations_test.go`
+and `tenancy/metrics_test.go`). With task 101118 the PHP package's HTTP
+surface and observability are fully ported; what remains unported is the
+Swagger operationIds below.
 
-`PlatformTenantSwagger` (`src/Swagger/PlatformTenantSwagger.php`) and
-`PlatformTemplateSwagger` (`src/Swagger/PlatformTemplateSwagger.php`): the
-port has no OpenAPI layer yet, so the platform tenant and template
-endpoints' Swagger operationIds are not ported; they come with the OpenAPI
-task. The template operationIds are `platform.templates.get`,
+`PlatformTenantSwagger`
+(`src/Http/Controllers/Swagger/PlatformTenantSwagger.php`),
+`PlatformTemplateSwagger`
+(`src/Http/Controllers/Swagger/PlatformTemplateSwagger.php`) and
+`PlatformOperationSwagger`
+(`src/Http/Controllers/Swagger/PlatformOperationSwagger.php`): the port has no
+OpenAPI layer yet, so the platform tenant, template and operation endpoints'
+Swagger operationIds are not ported; they come with the OpenAPI task. The
+template operationIds are `platform.templates.get`,
 `platform.templates.by-slug.get`, `platform.templates.post` and
-`platform.templates.by-slug.delete`.
+`platform.templates.by-slug.delete`; the operation operationIds are
+`platform.operations.get` and `platform.operations.by-id.get`.
