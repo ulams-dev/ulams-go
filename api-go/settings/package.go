@@ -52,5 +52,13 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// provides the implementation over the Setting model.
 	contracts.Provide[contracts.Settings](app, settingsService{})
 
+	// The administrable-config service is the singleton other packages
+	// register config keys through and the config endpoints read and write.
+	// It is registered as an application service so laravel.ServicesOf
+	// resolves it; its per-tenant config load runs lazily on first use, the
+	// Go counterpart of the PHP provider's boot() load. See
+	// port/packages/settings/deviations.md.
+	app.Services(NewAdministrableConfigService(app.Env()))
+
 	return nil
 }

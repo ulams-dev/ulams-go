@@ -174,4 +174,119 @@ file.
   and no listeners, so losing it on a crash costs nothing. It is not queued.
 - **Why** — per `port/LARAVEL-GO-NOTES.md` section 7 "Durable or in-process",
   a synchronous dispatch with no listeners and no external side effect belongs
-  in-process; queueing it would add durability the event does not need.
+  in-process; queueing it would add durability the event does not need. The
+  event type itself is carried in `api-go/settings/events.go`; the dispatch
+  lands with the admin config controller in task 101209.
+
+## 11. The `AdministrableConfig` facade has no Go counterpart — not yet ported
+
+- **PHP** — `Ulams\Settings\Facades\AdministrableConfig` is a facade over the
+  `AdministrableConfigService` contract. About fifteen other packages call
+  `AdministrableConfig::registerConfig(...)` at boot to register their config
+  keys, and the config endpoints call it through the facade.
+- **Go** — `api-go/settings/config_service.go` builds the service
+  (`AdministrableConfigService`) and registers it as an application service in
+  `Package.Register`; callers resolve it with
+  `laravel.ServicesOf[*settings.AdministrableConfigService](ctx)` and call it
+  directly. There is no facade class.
+- **Why** — none of the ~15 consumer packages is ported yet, so there is no
+  cross-package caller to give the facade's job to. When a consumer is ported,
+  add a contracts interface (e.g. `contracts.AdministrableConfig`) so it can
+  reach the service across the import boundary. Recorded as **not yet ported**.
+
+## 12. The contract/implementation `$forced` parameter mismatch
+
+- **PHP** — the `AdministrableConfigService` contract declares
+  `loadConfigFromCache()` and `loadConfigFromDatabase()` with no parameter,
+  while the implementation declares `loadConfigFromCache(bool $forced = false)`
+  and `loadConfigFromDatabase(bool $forced = false)`. The service provider's
+  boot calls them without `forced`. Whether any caller outside the package
+  passes `forced: true` was not searched.
+- **Go** — `LoadConfigFromCache(ctx, forced bool)` and
+  `LoadConfigFromDatabase(ctx, forced bool)` carry the implementation's
+  signature (the `forced` parameter is part of the ported service). The lazy
+  boot load calls them with `forced=false`, matching the provider.
+- **Why** — the port keeps the richer implementation signature so a future
+  caller can force a load; the contract's narrower declaration is a PHP-side
+  inconsistency. The unknown (any `forced:true` caller) stays open.
+
+## 13. The config-file-rewrite path is deferred to task 101204
+
+- **PHP** — `storeConfig` writes the config to files when
+  `ulams_settings.use_database` is false, through the `ConfigRepositoryExtension`
+  and the `ConfigRewriter`/`FileRewriter` classes
+  (`api/packages/settings/src/ConfigRewriter/`).
+- **Go** — this task builds the database and cache paths only.
+  `StoreConfig` caches the writable config and, when `use_database` is set,
+  saves it to the config table; the file branch is a no-op that reports success
+  the way PHP's `saveConfigToFiles` returns true. The rewriter lands in 101204.
+- **Why** — the task scopes 101203 to the database and cache paths; the
+  file-rewrite path needs the config repository extension (101204).
+
+## 14. The config repository becomes a per-tenant values map
+
+- **PHP** — the service keeps the current values of the registered keys in
+  Laravel's config repository: `Config::set($key, $value)` and
+  `Config::get($key)`, a generic key-value store.
+- **Go** — the framework has no generic config repository, so
+  `AdministrableConfigService` carries the values as a per-tenant map keyed by
+  tenant id (`values map[int64]map[string]any`). `Set` writes one value (the
+  `Config::set` counterpart); the get methods read the map. One Go process
+  serves every tenant while one PHP process serves one request, so the map is
+  keyed by tenant.
+- **Why** — there is no `Config::get`/`Config::set` in the Go framework; a
+  per-tenant map is the straightforward counterpart and keeps tenants isolated.
+
+## 15. `Cache::forever` becomes a 100-year TTL
+
+- **PHP** — `storeConfigInCache` and the tests use `Cache::forever(CACHE_KEY,
+  ...)`, which stores the entry with no expiry.
+- **Go** — the framework's `cache.Put(ctx, key, value, ttl)` removes the key
+  when the ttl is zero or negative and has no "forever" ttl, so the port stores
+  the entry under `cacheForever = 100 * 365 * 24 * time.Hour`, which outlives
+  any process.
+- **Why** — there is no forever ttl in the framework; a century is the closest
+  stand-in and never expires in practice.
+
+## 16. The provider's per-request boot load becomes a lazy per-tenant load
+
+- **PHP** — `UlamsSettingsServiceProvider::boot` calls
+  `AdministrableConfig::loadConfigFromCache()` falling back to
+  `loadConfigFromDatabase()`. The provider boots per request, so the load runs
+  for the current tenant on every request.
+- **Go** — `Package.Register` runs once at startup, before any tenant is known,
+  so it registers the service but cannot load a tenant's config. The load runs
+  lazily on the tenant's first use: `ensureLoaded` runs the cache-first,
+  database-fallback load once per tenant per process, the Go counterpart of the
+  per-request boot.
+- **Why** — one long-lived Go process serves every tenant; a per-tenant lazy
+  load reproduces the boot load's effect without a boot hook per tenant.
+
+## 17. Rule validation runs through a one-field wrapper
+
+- **PHP** — `setConfig` builds `Validator::make($data, $rules)` over the whole
+  config map and keys the failures by the key with dots replaced by `__`.
+- **Go** — the framework's validator is struct-based and has no map validator,
+  so `validateValue` checks each value on its own through a one-field
+  `valueWrapper{Value any}` and `validation.Validate`, then keys the messages
+  by the config key with dots replaced by `__` (the PHP flat-key trick). The
+  failure answers the `*web.InputError` the handler renders as the 422 the PHP
+  `ValidationException` produces. `parseRules` maps the registered PHP rule
+  strings (required, string, numeric, integer, boolean, json, email, url,
+  array, nullable, in, min, max) to framework checks; an unrecognised rule is
+  ignored, and `arrayRule` stands in for the PHP `array` rule the framework's
+  rule package does not carry.
+- **Why** — there is no map validator; the one-field wrapper is the
+  straightforward way to run the registered rules per value and keep the PHP
+  error keys.
+
+## 18. `ulams_settings.use_database` becomes the `CONFIG_USE_DATABASE` variable
+
+- **PHP** — the package publishes `config/ulams_settings.php` with a single
+  key, `use_database`, read through `Config::get('ulams_settings.use_database')`.
+- **Go** — the framework has no config files, so `api-go/settings/config.go`
+  reads the `CONFIG_USE_DATABASE` environment variable through
+  `config.Env.Bool(UseDatabaseEnv, false)`, defaulting to false the way the PHP
+  config file does.
+- **Why** — there are no config files in the Go port; an environment variable
+  is the straightforward counterpart of the single published config key.
