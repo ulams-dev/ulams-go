@@ -834,6 +834,50 @@ resolver); later tenancy tasks append to this file.
   command learns the tenant pool, the upgrade's migrate step migrates the
   platform database.
 
+## 54. The cron-style commands are thin wrappers over the framework's built-ins
+
+- **PHP** — `ScheduleLoopCommand` runs the scheduler of one domain in its own
+  long-lived process (workers.sh starts one per domain and restarts it when it
+  exits), and `WorkOnceCommand` boots the domain's Laravel once per minute for
+  both the scheduler tick and the queue drain.
+- **Go** — the Go API is one long-lived process that already runs the scheduler
+  and the queue worker pool (`serve.go`). `ulams:tenant:schedule-loop` keeps the
+  per-minute cache lock — the replica guard, the point of the command: two
+  replicas must not tick the same minute twice — and runs the framework
+  scheduler's due entries once per tick (`schedule:run`); tenant-bound entries
+  fan out per tenant with `tenancy.Schedule`. `ulams:tenant:work-once` runs the
+  framework's `queue:work --stop-when-empty` with the given queues and
+  connection, plus the optional `--schedule` tick. This extends deviation 15:
+  the per-domain process model is replaced by the single-process scheduler plus
+  the per-minute lock.
+- **Why** — the framework's built-in `queue:work` and `schedule:run` already do
+  what the PHP commands compose; the commands serve cron-style hosts and
+  multi-replica deployments, where the lock — not the process model — prevents
+  a minute from being ticked twice.
+
+## 55. The --memory and --timeout flags have no worker-level counterpart
+
+- **PHP** — `WorkOnceCommand` passes `--memory=256` and `--timeout=60` to
+  `queue:work`: the worker exits with 12 when it exceeds its memory limit, and
+  a single job may run for at most the timeout.
+- **Go** — the framework's `queue:work` has neither flag: a job's timeout comes
+  from the job's `JobOptions` (`queue.Options{Timeout: ...}`), and the Go worker
+  does not enforce a memory limit. The flags are accepted for command-line
+  parity and ignored.
+- **Why** — the Go worker's resource story is the process's: the queue worker
+  pool runs inside the one long-lived process, and per-job timeouts are a job
+  property, not a worker property.
+
+## 56. The signal trapping maps to context cancellation
+
+- **PHP** — `ScheduleLoopCommand` traps SIGTERM, SIGINT and SIGQUIT (with
+  ext-pcntl) and sets `$stopping`, which ends the sleep and the loop.
+- **Go** — the framework cancels the command's context on SIGINT and SIGTERM
+  (notes §9); the loop ends when the context ends. SIGQUIT has no counterpart:
+  the process exits on it.
+- **Why** — the framework delivers the signals the loop needs as context
+  cancellation; trapping them separately would only duplicate it.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -924,6 +968,11 @@ connection) and the upgrade registry (`UpgradeSteps`, `UpgradeStep`,
 101109 added the `ulams:upgrade` command (`tenancy/upgrade_command.go`: the
 per-target upgrade runner with the `--tenant`, `--platform-only`,
 `--force-step` and `--dry-run` flags, the per-target report and the `Tokens`
-conversion). The rest of the PHP package is out of scope so far: the
-remaining console commands, the platform API (`/api/platform/*`), the jobs
-and commands behind templates, derivations and operations, and metrics.
+conversion); task 101110 added the two cron-style commands
+(`ScheduleLoopCommand` and `WorkOnceCommand` as
+`tenancy/schedule_loop_command.go` and `tenancy/work_once_command.go`: the
+long-lived per-minute scheduler with the per-minute replica lock and the
+queue drainer with the optional scheduler tick, deviations 54 to 56). The rest
+of the PHP package is out of scope so far: the remaining console commands, the
+platform API (`/api/platform/*`), the jobs and commands behind templates,
+derivations and operations, and metrics.

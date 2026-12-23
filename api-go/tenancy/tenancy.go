@@ -118,6 +118,17 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// The per-target upgrade runner over the upgrade registry.
 	app.Commands(&UpgradeCommand{})
 
+	// The cron-style commands for hosts that cannot keep the long-lived
+	// process: the per-minute scheduler with the replica lock and the queue
+	// drainer (task 101110). The lock setting and the tenant slug come from
+	// the environment, the PHP ulams_tenancy.scheduler_lock and
+	// ulams_tenancy.tenant_slug.
+	app.Commands(&ScheduleLoopCommand{
+		SchedulerLock: env.Bool("TENANCY_SCHEDULER_LOCK", true),
+		TenantSlug:    env.String("TENANT_SLUG", ""),
+	})
+	app.Commands(&WorkOnceCommand{})
+
 	// The tenant command runner, read back with CommandRunnerFrom: it
 	// resolves the tenant by host, binds it with Run and calls the named
 	// command on the application in-process (task 101105).
