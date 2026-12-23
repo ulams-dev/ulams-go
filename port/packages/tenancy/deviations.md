@@ -591,6 +591,44 @@ resolver); later tenancy tasks append to this file.
   fallback keeps the fake winning regardless of package order while the null
   stays the default when no provider is installed.
 
+## 40. The object store is reached through aws-sdk-go-v2
+
+- **PHP** — `S3BucketProvisioner` and `SeaweedFsIdentityProvisioner` talk to
+  the store through `aws/aws-sdk-php` (`Aws\S3\S3Client`, `Aws\Iam\IamClient`).
+- **Go** — `tenancy/s3_provisioner.go` and `tenancy/seaweedfs_identity.go`
+  use `github.com/aws/aws-sdk-go-v2` (`service/s3`, `service/iam`,
+  Apache-2.0, recorded in `port/DEPENDENCIES.md`). The framework signs S3
+  requests itself for file disks, but its signer is internal to
+  `go.laravel.com` (`internal/aws`) and exposes no bucket-level operations
+  (HeadBucket, CreateBucket, PutBucketPolicy, DeleteBucket, ListObjectsV2,
+  DeleteObjects) nor the SeaweedFS embedded IAM, so it is not reusable from
+  app code and the calls are not hand-rolled. The Go SDK's static credentials
+  provider rejects an empty key pair, which the PHP SDK accepts and signs
+  with; `s3Credentials` answers an empty pair as configured so an
+  unconfigured store still gets signed requests.
+- **Why** — the task's library candidate; the SDK covers every operation the
+  two provisioners need, parses the store's error codes the way
+  `aws/aws-sdk-php` does, and its ListObjectsV2 paginator plus batched
+  DeleteObjects reproduce the PHP SDK's `deleteMatchingObjects`.
+
+## 41. The object-store tests fake the store at the HTTP level
+
+- **PHP** — the unit tests fake the SDK itself: a `MockHandler` records the
+  command names and answers queued `Result`s, so no HTTP is involved.
+- **Go** — `s3_provisioner_test.go` and `seaweedfs_identity_test.go` point
+  the real SDK clients at an `httptest` server that speaks the minimal S3 XML
+  and IAM query-protocol XML: the fake records every request as the command
+  name (or the action plus its form arguments) the PHP handler records and
+  answers the queued responses in order. The port introduces no interface
+  seam: the provisioners hold the concrete SDK clients.
+- **Why** — the httptest fake walks the real signing, protocol serialisation
+  and error-deserialisation path while recording the same command sequences
+  the PHP assertions check. The credentials-redaction test of the PHP file is
+  already ported: `TestStorageCredentialsRedactTheSecret` (models_test.go,
+  task 101101) covers the StorageCredentials serialisation and
+  `TestSeaweedFsIdentityCredentialsDoNotShowTheSecret` covers the credentials
+  the provisioner issues.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -664,8 +702,12 @@ of the services: the two database provisioners
 selection helper and the `pgsql_admin` named connection), the in-process
 tenant command runner (`tenancy/command_runner.go`), the domain registry
 (`tenantsDomainRegistry` as `tenancy/domain_registry.go`) and the two null
-provisioners (`tenancy/nulls.go`). The rest of the PHP package is out of
-scope so far: the `S3BucketProvisioner`, the storage identity drivers, the
-console commands, the platform API (`/api/platform/*`), the jobs and commands
-behind templates, derivations, operations and upgrade steps, metrics and the
-H5P config exporter.
+provisioners (`tenancy/nulls.go`); task 101106 added the object-store side of
+the infrastructure: the S3 bucket provisioner (`S3BucketProvisioner` as
+`tenancy/s3_provisioner.go`) and the SeaweedFS embedded-IAM identity
+provisioner (`SeaweedFsIdentityProvisioner` as `tenancy/seaweedfs_identity.go`,
+with the exported constructors task 101119 wires the driver choice to). The
+rest of the PHP package is out of scope so far: the console commands, the
+platform API (`/api/platform/*`), the jobs and commands behind templates,
+derivations, operations and upgrade steps, metrics and the H5P config
+exporter.
