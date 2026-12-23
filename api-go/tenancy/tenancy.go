@@ -134,6 +134,27 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// service exist even when no package registers a command; the lti and demo
 	// packages add their implementations during their own Register.
 	laravel.Builder[TenantCommands](app)
+
+	// The two durable jobs the platform API dispatches when a tenant is
+	// created or deleted through it, and the long-job queue connection they
+	// run on: the database driver on the platform database, the PHP
+	// `database-long-job` connection (ADR 0083). The concrete connection PHP
+	// resolves at runtime from QUEUE_CONNECTION is recorded as an unknown
+	// (port/packages/tenancy/deviations.md).
+	app.Jobs(ProvisionTenantJob{}, DeleteTenantJob{})
+	if cfg.Queue.Connections == nil {
+		cfg.Queue.Connections = map[string]config.QueueConnection{}
+	}
+	cfg.Queue.Connections[LongJobConnection] = config.QueueConnection{
+		Driver: "database",
+		Table:  "jobs",
+		Queue:  LongJobQueue,
+	}
+
+	// The ten upgrade steps every installation has. Idempotent: it flushes the
+	// registry first, so every application build produces the same registry.
+	RegisterDefaultUpgradeSteps()
+
 	app.Migrations(migrations.All...)
 	app.Middleware(func(m *laravel.Middleware) {
 		m.Global.Append(Identify{pkg: p})

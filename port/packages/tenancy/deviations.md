@@ -695,6 +695,78 @@ resolver); later tenancy tasks append to this file.
   singleton: every method is a no-op without `H5P_SERVICE_CONFIG_DIR`, so
   the provisioner's optional-service call is a no-op in development.
 
+## 46. The two tenant jobs are durable
+
+- **PHP** — `Ulams\Tenancy\Jobs\ProvisionTenantJob` and
+  `Ulams\Tenancy\Jobs\DeleteTenantJob` each declare `$tries = 1` and
+  `$timeout = 1800` and route to the long-job connection/queue
+  (`queue.long_job.*`, ADR 0083).
+- **Go** — both are registered as durable queued jobs (`app.Jobs`) in
+  `tenancy/jobs.go` with `queue.Options{Tries: 1, Timeout: 1800s,
+  Queue: "long_job"}` and dispatched on the `long_job` connection.
+- **Why** — the durable-or-in-process rule (port/LARAVEL-GO-NOTES.md section
+  7) makes anything that declares `tries` always durable; `$tries = 1` is a
+  literal `tries`. One line per job:
+  - `ProvisionTenantJob` — durable — its effects (database, bucket, env
+    files, child processes) must survive a restart and a crash mid-provision
+    must not lose the operation.
+  - `DeleteTenantJob` — durable — drop database, delete bucket objects,
+    remove the env file and purge Redis must survive a restart.
+
+  Both are PLATFORM jobs that visit one tenant: they carry the operation id,
+  resolve the tenant from the operation's tenant slug on the platform
+  database and run the provisioner or the lifecycle, which binds the tenant
+  with `tenancy.Run` for the steps that touch the tenant's database
+  (deviation 31). They use no `tenancy.Bind` middleware: the dispatching
+  context is the platform, so there is no tenant id in the job's payload.
+
+## 47. The long_job queue connection is a fixed name
+
+- **PHP** — `config('queue.long_job.connection')` resolves at runtime from
+  `LONG_JOB_QUEUE_CONNECTION`, `LONG_JOB_CONNECTION` or
+  `<QUEUE_CONNECTION>-long-job` (`api/config/queue.php`).
+- **Go** — the package `Register` registers one fixed `long_job` connection
+  (the database driver on the platform database) in
+  `cfg.Queue.Connections["long_job"]`; the jobs dispatch onto it with
+  `queue.OnConnection(tenancy.LongJobConnection)`. The concrete connection
+  the PHP `QUEUE_CONNECTION` resolves at runtime is recorded as an Unknown
+  (inventory): the Go port does not read `LONG_JOB_QUEUE_CONNECTION` or
+  derive `<QUEUE_CONNECTION>-long-job`.
+- **Why** — the framework's `queue.Options` carries no connection field, so
+  the connection is chosen at dispatch time with `queue.OnConnection`; one
+  fixed name keeps the jobs and the registered connection in step. A
+  deployment that needs a different backend sets the `long_job` connection's
+  driver in its own config.
+
+## 48. The default upgrade steps are registered flush-then-register
+
+- **PHP** — `DefaultUpgradeSteps::register` runs once from the service
+  provider and appends the ten default steps to the process-wide registry.
+- **Go** — `tenancy.RegisterDefaultUpgradeSteps` flushes the registry first
+  and then registers the ten default steps in order, and the package
+  `Register` calls it on every application build.
+- **Why** — the Go API is one long-lived process whose `Register` can run
+  more than once; flush-then-register is idempotent, so the result is always
+  exactly the ten defaults in order. A once guard would also be idempotent,
+  but flushing keeps the registry resettable for tests (`tenancy.Flush`) and
+  cannot accumulate duplicates if `Register` runs twice.
+
+## 49. The registered-command check probes the command with --help
+
+- **PHP** — `UpgradeCommand` checks a step's `requiresCommand` against
+  `array_keys(Artisan::all())`: a command of a package that is not installed
+  is absent and the step is skipped.
+- **Go** — `tenancy.CommandRegistered` probes the command with `--help`
+  through `app.Call`: a registered command answers its help and no error, an
+  unregistered one answers the unknown-command error.
+- **Why** — the framework keeps the application's commands private and
+  exposes no listing API, so the `--help` probe is the only way to answer
+  "is this command registered". The upgrade command (task 101109) uses it to
+  skip the steps whose commands come from packages that are not ported yet
+  (lti, cmi5, meetings, auth); those steps are registered but skip at run
+  time and are not recorded, so they run on the first upgrade that has the
+  command.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -776,7 +848,13 @@ with the exported constructors task 101119 wires the driver choice to); task
 101107 added the H5P config exporter (`H5PServiceConfigExporter` as
 `tenancy/h5p_export.go`, registered as the application service the
 provisioner's `H5PConfigExporter` optional service resolves) and the
-`ulams:h5p:export-config` command (`tenancy/export_h5p_config_command.go`).
-The rest of the PHP package is out of scope so far: the remaining console
-commands, the platform API (`/api/platform/*`), the jobs and commands behind
-templates, derivations, operations and upgrade steps and metrics.
+`ulams:h5p:export-config` command (`tenancy/export_h5p_config_command.go`);
+task 101108 added the two queued jobs (`ProvisionTenantJob` and
+`DeleteTenantJob` as `tenancy/jobs.go`, durable, on the `long_job`
+connection) and the upgrade registry (`UpgradeSteps`, `UpgradeStep`,
+`UpgradeContext` and `DefaultUpgradeSteps` as `tenancy/upgrade.go`, with the
+`CommandRegistered` check task 101109's `ulams:upgrade` command uses). The
+rest of the PHP package is out of scope so far: the remaining console
+commands (including `ulams:upgrade`, task 101109), the platform API
+(`/api/platform/*`), the jobs and commands behind templates, derivations and
+operations, and metrics.
