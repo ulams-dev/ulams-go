@@ -1327,6 +1327,64 @@ resolver); later tenancy tasks append to this file.
   replacement for the process fan-out; the two settings only configure the
   child processes that fan-out needed.
 
+## 84. The scoped-token gate lives on the platform route group
+
+- **PHP** — the auth package's `EnforceTokenScopes` middleware (ADR 0074,
+  global) enforces the token scopes from the token-scopes map entry
+  `['api/platform*', 'platform']`: GET/HEAD need `platform:read`, every
+  other verb `platform:write`, `*` passes. Only tokens with an
+  `api_token_meta` row are affected; login, LTI and demo tokens pass.
+- **Go** — the auth package is not ported yet, so the platform route group
+  carries the `PlatformScopes` middleware (`tenancy/middleware_scopes.go`,
+  task 101120) instead: it re-verifies the request's bearer token through
+  `tenancy.PlatformScopeVerify` — the permissions package installs
+  `passport.Verify` into it, the way it installs `passport.Auth` into
+  `PlatformAuth` — and enforces the same `platform:read|write` rule. A token
+  whose scope list is empty passes: the Go port has no `api_token_meta`
+  table, so the empty scope list is the login-token signal.
+- **Why** — the same 403 body
+  (`{"success": false, "message": "This token lacks the platform:write
+  scope.", "error": "scope_missing", "required": ["platform:write"]}`) and
+  the same allow rule (`TokenScopes::allows`: `*` or `platform:write` passes
+  both levels, `platform:read` the read level only). The re-verification
+  costs one JWT parse and one token-row read per platform request, which the
+  low-traffic, throttled platform API accepts — the same reasoning as
+  EnsurePlatformApi reading the key files on every call. The full
+  EnforceTokenScopes middleware (every area, the resource limits and the
+  per-token rate limit) comes with the auth package, which will replace or
+  subsume this one.
+
+## 85. The meta endpoint has no Go counterpart yet
+
+- **PHP** — `GET /api/meta` (the auth package's `MetaController`) reports
+  `data.features.platformApi` = `config('ulams_tenancy.platform_api')` &&
+  platform host; `PlatformApiTest` reads the flag.
+- **Go** — the auth package is not ported, so `/api/meta` does not exist.
+  The ported test (`TestMetaAdvertisesTheApiOnlyWhenOnOnThePlatform`)
+  asserts the flag's two inputs over the platform routes' gate instead: the
+  routes answer on a platform host with the API on, and answer the 404 when
+  the API is off or the request arrives at a tenant host.
+- **Why** — the flag is derived from exactly those two inputs, and the gate
+  tests already prove both halves; the endpoint itself comes with the auth
+  package.
+
+## 86. The platform tests authenticate with bearer tokens, not actingAs
+
+- **PHP** — `PlatformApiTest` and `PlatformTemplateApiTest` authenticate
+  with `actingAs($user, 'api')` (the guard resolves the session user) and
+  mint scoped tokens through
+  `PersonalAccessTokenServiceContract::issue`.
+- **Go** — the tests authenticate with Passport bearer tokens: the platform
+  administrator lives in the platform database and the tokens are issued
+  through the passport package (`passport.Issue` on
+  `tenancy.PlatformContext`, signed with the platform's storage key pair,
+  the rows landing in the platform database). The "needs a login" 401 is
+  asserted with a request that carries no token.
+- **Why** — the Go platform routes authenticate with `passport.Auth`; there
+  is no session guard to act as. The assertions are the same: 401 without a
+  login, 403 without the `platform_admin` permission, and the scoped-token
+  refusals of deviation 84.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -1487,7 +1545,16 @@ and `tenancy/metrics_test.go`); task 101119 consolidated the configuration
 from the environment in `Register`, and the naming layer, the derived quota
 and the provisioner wiring read through it, replacing the direct environment
 reads of tasks 101102 and 101105, deviations 81 to 83, with the tests in
-`tenancy/config_test.go` and `tenancy/config_internal_test.go`). With task
+`tenancy/config_test.go` and `tenancy/config_internal_test.go`); task 101120
+completed the platform API's test coverage (`tenancy/platform_api_test.go`
+and `tenancy/platform_template_api_test.go`: the ports of the remaining
+`PlatformApiTest` and `PlatformTemplateApiTest` cases — the API-off 404s,
+the permission refusals, the creation's full field set, the failed-tenant
+resume, the scoped tokens and the meta advertisement, the template routes'
+gates, the tenant created from a template for a purpose and the quota,
+reference and unknown-template refusals) and added the platform
+scoped-token gate (`tenancy/middleware_scopes.go`: the `PlatformScopes`
+middleware on the platform route group, deviations 84 to 86). With task
 101118 the PHP package's HTTP surface and observability are fully ported;
 what remains unported is the Swagger operationIds below.
 
