@@ -14,6 +14,7 @@ package tenancy
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"strings"
 
 	laravel "go.laravel.com"
@@ -24,25 +25,6 @@ import (
 
 	"app/tenancy/migrations"
 )
-
-// defaultPlatformHosts mirrors the PHP config's default
-// (ulams_tenancy.platform_hosts): the hosts the platform itself answers on.
-const defaultPlatformHosts = "api.localhost,localhost,127.0.0.1,caddy,api"
-
-// Config holds the package's settings, read from the environment at startup.
-type Config struct {
-	// EnforceKnownHosts answers 404 for hosts that are neither platform hosts
-	// nor active tenants. TENANCY_ENFORCE_HOSTS, on unless set to false.
-	EnforceKnownHosts bool
-	// PlatformHosts are the hosts the platform answers on, without a tenant.
-	// TENANCY_PLATFORM_HOSTS, comma-separated.
-	PlatformHosts []string
-	// PlatformAPI turns the platform API on: the platform routes answer their
-	// JSON only while it is true and the request is on a platform host, and
-	// answer the 404 otherwise (the PHP ulams_tenancy.platform_api).
-	// TENANCY_PLATFORM_API, off unless set to true.
-	PlatformAPI bool
-}
 
 // Package installs the tenancy middleware, the tenant registry, the
 // per-tenant connection pools and the tenants table migration. Install it
@@ -63,11 +45,11 @@ func New() *Package {
 // may call it more than once; every call produces the same registrations.
 func (p *Package) Register(app *laravel.Registrar) error {
 	env := app.Env()
-	p.config = Config{
-		EnforceKnownHosts: env.Bool("TENANCY_ENFORCE_HOSTS", true),
-		PlatformHosts:     hostList(env.String("TENANCY_PLATFORM_HOSTS", defaultPlatformHosts)),
-		PlatformAPI:       env.Bool("TENANCY_PLATFORM_API", false),
-	}
+	// Every ulams_tenancy setting, read from the environment once — the Go
+	// counterpart of the PHP mergeConfigFrom — and registered as a service so
+	// ConfigFrom and the package's own code read them (config.go).
+	p.config = readConfig(env)
+	app.Services(&p.config)
 	// The ulams.core.metrics settings the /metrics gate and the tenant
 	// collector read (metrics.go): the core package owns the PHP config, but
 	// tenancy cannot import core, so they are read from the same environment
@@ -86,28 +68,35 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// runs on, the PHP database.php pgsql_admin block: its URL comes from
 	// the DB_ADMIN_* environment, falling back to the DB_* names and then
 	// to the PHP defaults (adminConnectionURL). The connection's name is
-	// ulams_tenancy.admin_connection, TENANCY_ADMIN_CONNECTION in Go.
-	adminConnection := cmp.Or(env.String("TENANCY_ADMIN_CONNECTION", ""), "pgsql_admin")
+	// ulams_tenancy.admin_connection (Config.AdminConnection).
 	cfg := app.Config()
 	if cfg.Database.Connections == nil {
 		cfg.Database.Connections = map[string]config.Connection{}
 	}
-	cfg.Database.Connections[adminConnection] = config.Connection{
+	cfg.Database.Connections[p.config.AdminConnection] = config.Connection{
 		URL:            adminConnectionURL(env),
 		MaxConnections: 5,
 	}
 
-	// The database provisioner the deployment selects, the PHP
-	// ulams_tenancy.database_provisioner: "manual" selects the manual
-	// provisioner, the default "admin" the Postgres one. Task 101119
-	// reads the setting from the config and may replace this service;
-	// SelectDatabaseProvisioner is the selection helper it calls.
+	// The provisioners the deployment selects, the PHP service provider's
+	// singletons (UlamsTenancyServiceProvider::register), wired from the
+	// package Config: the database provisioner per
+	// ulams_tenancy.database_provisioner, the bucket provisioner from the
+	// ulams_tenancy.s3 block and the storage identity provisioner per
+	// ulams_tenancy.storage_identity.driver.
 	app.Services(SelectDatabaseProvisioner(
-		env.String("TENANCY_DATABASE_PROVISIONER", "admin"),
-		adminConnection,
+		p.config.DatabaseProvisioner,
+		p.config.AdminConnection,
 		env.String("DATABASE_URL", ""),
 		[]db.Driver{postgres.Driver},
 	))
+	app.Services(NewS3BucketProvisionerFromConfig(p.config.S3))
+
+	identity, err := selectStorageIdentityProvisioner(p.config)
+	if err != nil {
+		return err
+	}
+	app.Services(identity)
 
 	// The domain registry: the platform database's tenants table stands in
 	// for the multidomain `.env.<host>` files (deviations 3 and 9).
@@ -122,7 +111,7 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	app.Services(NewH5PServiceConfigExporter(
 		cfg.App.BasePath,
 		cfg.App.StoragePath(),
-		env.String("H5P_SERVICE_CONFIG_DIR", ""),
+		p.config.H5PServiceConfigDir,
 	))
 
 	// The operator-facing tenant provisioning command.
@@ -157,27 +146,30 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// The cron-style commands for hosts that cannot keep the long-lived
 	// process: the per-minute scheduler with the replica lock and the queue
 	// drainer (task 101110). The lock setting and the tenant slug come from
-	// the environment, the PHP ulams_tenancy.scheduler_lock and
+	// the package Config, the PHP ulams_tenancy.scheduler_lock and
 	// ulams_tenancy.tenant_slug.
 	app.Commands(&ScheduleLoopCommand{
-		SchedulerLock: env.Bool("TENANCY_SCHEDULER_LOCK", true),
-		TenantSlug:    env.String("TENANT_SLUG", ""),
+		SchedulerLock: p.config.SchedulerLock,
+		TenantSlug:    p.config.TenantSlug,
 	})
 	app.Commands(&WorkOnceCommand{})
 
 	// The tenant command runner, read back with CommandRunnerFrom: it
 	// resolves the tenant by host, binds it with Run and calls the named
-	// command on the application in-process (task 101105).
+	// command on the application in-process (task 101105). The PHP
+	// ProcessTenantCommandRunner takes ulams_tenancy.php_binary and
+	// ulams_tenancy.process_timeout; the in-process runner spawns no
+	// process, so the two settings have no counterpart here
+	// (deviations.md).
 	app.Services(inProcessCommandRunner{})
 
-	// The default null provisioners, the PHP NullCommerceChannelProvisioner
-	// and NullStorageIdentityProvisioner: no commerce provider and no
-	// storage identity driver is configured. Task 101119 replaces them per
-	// config. The commerce null is a service the provisioner falls back to
-	// when no package provided the contract, so a test fake that provides
-	// the contract always wins, the way the PHP container's last binding
-	// does.
-	app.Services(NullStorageIdentityProvisioner{})
+	// The default commerce provisioner, the PHP NullCommerceChannelProvisioner:
+	// no commerce provider is configured. The commerce-sylius package's
+	// contracts.Provide replaces it, the way the PHP container's last binding
+	// does, so a test fake that provides the contract always wins. The
+	// storage identity provisioner is wired above per
+	// ulams_tenancy.storage_identity.driver; the null one is its "none"
+	// default (selectStorageIdentityProvisioner).
 	app.Services(NullCommerceChannelProvisioner{})
 	// The in-process command registry the lti_keys and demo provisioning
 	// steps look their commands up in. Allocating the builder here makes the
@@ -272,16 +264,25 @@ func (p *Package) isPlatformHost(host string) bool {
 	return false
 }
 
-// hostList splits a comma-separated environment value into lower-cased,
-// trimmed hosts, dropping empty items, the way the PHP config's $list helper
-// does.
-func hostList(value string) []string {
-	var hosts []string
-	for item := range strings.SplitSeq(value, ",") {
-		if item = strings.ToLower(strings.TrimSpace(item)); item != "" {
-			hosts = append(hosts, item)
-		}
-	}
+// selectStorageIdentityProvisioner returns the StorageIdentityProvisioner the
+// deployment selects, the PHP service provider's singleton
+// (UlamsTenancyServiceProvider::register): the driver 'none' (the default)
+// selects the null provisioner, 'seaweedfs' the SeaweedFS one built from the
+// ulams_tenancy.s3 keys plus the storage identity endpoint (an empty endpoint
+// falls back to the object store's, the PHP array_filter merge); any other
+// value answers the PHP InvalidArgumentException. The PHP throws when the
+// container resolves the contract; the Go port fails the application build,
+// so a typo in TENANCY_S3_IDENTITY_DRIVER is caught at startup
+// (deviations.md).
+func selectStorageIdentityProvisioner(cfg Config) (StorageIdentityProvisioner, error) {
+	driver := strings.ToLower(cfg.StorageIdentity.Driver)
 
-	return hosts
+	switch driver {
+	case "none", "":
+		return NullStorageIdentityProvisioner{}, nil
+	case "seaweedfs":
+		return NewSeaweedFsIdentityProvisionerFromConfig(cfg.S3, cmp.Or(cfg.StorageIdentity.Endpoint, cfg.S3.Endpoint)), nil
+	default:
+		return nil, fmt.Errorf("TENANCY_S3_IDENTITY_DRIVER must be seaweedfs or none, got '%s'.", driver)
+	}
 }

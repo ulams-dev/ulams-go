@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
 	"go.laravel.com/crypt"
 )
 
@@ -24,11 +26,11 @@ import (
 // package-level functions.
 //
 // The PHP reads its settings from the ulams_tenancy config file
-// (src/config.php); the Go port reads the environment directly, with the PHP
-// defaults, until task 101119 consolidates them into the package Config
-// (port/packages/tenancy/deviations.md). The functions take the context they
-// need for config reads so 101119 can switch the source without touching the
-// call sites; the context is not read yet.
+// (src/config.php); the Go port reads them from the package Config
+// (config.go), which Register builds from the environment with the PHP
+// defaults. The functions take the context they need for the config read
+// (namingConfig); port/packages/tenancy/deviations.md records the
+// consolidation.
 
 // SlugPattern matches a valid tenant slug: 2-30 characters, a lowercase
 // letter first, then lowercase letters and digits. The PHP
@@ -44,60 +46,48 @@ var ReservedSlugs = []string{
 	"status", "mail", "cdn", "assets",
 }
 
-// patternEnv maps the ulams_tenancy naming-pattern config keys to the
-// environment variable and the PHP default of each
-// (api/packages/tenancy/src/config.php).
-var patternEnv = map[string]struct {
-	env      string
-	fallback string
-}{
-	"api_host":     {"TENANCY_API_HOST", "{slug}.localhost"},
-	"front_host":   {"TENANCY_FRONT_HOST", "{slug}.app.localhost"},
-	"admin_host":   {"TENANCY_ADMIN_HOST", "{slug}.admin.localhost"},
-	"content_host": {"TENANCY_CONTENT_HOST", "{slug}.content.localhost"},
-	"email_domain": {"TENANCY_EMAIL_DOMAIN", "{slug}.ulams.app"},
-	"database":     {"TENANCY_DATABASE", "ulams_{slug}"},
-	"bucket":       {"TENANCY_BUCKET", "ulams-{slug}"},
-	"redis_prefix": {"TENANCY_REDIS_PREFIX", "ulams_{slug}_"},
+// namingConfig returns the package Config the naming functions read: the
+// Config the application registered when ctx carries an application, and a
+// fresh read of the process environment otherwise — the unit tests call the
+// naming functions with a bare context after setting the variables with
+// t.Setenv. Both paths go through readConfig (config.go), the single
+// key→env→default map of the package.
+func namingConfig(ctx context.Context) Config {
+	if cfg, ok := registeredConfig(ctx); ok {
+		return *cfg
+	}
+
+	return readConfig(config.ReadEnv(""))
 }
 
-// inheritedEnv lists the ulams_tenancy.inherited_env keys with the
-// environment variable each reads and the legacy fallback of
-// ANTHROPIC_API_KEY (api/packages/tenancy/src/config.php, ADR 0063). The
-// values are read from the platform environment, never from a tenant's.
-var inheritedEnv = []struct {
-	key    string
-	env    string
-	legacy string
-}{
-	{"ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY", "ANTROPHIC_API_KEY"},
-	{"ANTHROPIC_BASE_URL", "ANTHROPIC_BASE_URL", ""},
-	{"AI_DRIVER", "AI_DRIVER", ""},
-	{"AI_MODEL_DEFAULT", "AI_MODEL_DEFAULT", ""},
-	{"AI_MODEL_LIGHT", "AI_MODEL_LIGHT", ""},
-	{"AI_MODEL_PREMIUM", "AI_MODEL_PREMIUM", ""},
-	{"AI_MODEL_DEFAULT_LABEL", "AI_MODEL_DEFAULT_LABEL", ""},
-	{"AI_MODEL_LIGHT_LABEL", "AI_MODEL_LIGHT_LABEL", ""},
-	{"AI_MODEL_PREMIUM_LABEL", "AI_MODEL_PREMIUM_LABEL", ""},
-	{"COMMERCE_CURRENCY", "COMMERCE_CURRENCY", ""},
-	{"COMMERCE_LOCALE", "COMMERCE_LOCALE", ""},
+// registeredConfig returns the package Config the application registered,
+// reporting whether ctx carries an application with one. laravel.ServicesOf
+// panics without an application scope, so the panic is recovered here.
+func registeredConfig(ctx context.Context) (cfg *Config, ok bool) {
+	defer func() {
+		if recover() != nil {
+			cfg, ok = nil, false
+		}
+	}()
+
+	return laravel.ServicesOf[*Config](ctx), true
 }
 
 // Origin builds the scheme + host + optional non-default port URL of host,
-// the PHP TenantNaming::origin. TENANCY_PORT must be an integer between 1
-// and 65535 or Origin fails; a port equal to the scheme's default (443 for
-// https, 80 for http) is left out, the way the PHP does.
+// the PHP TenantNaming::origin. The ulams_tenancy.port setting must be an
+// integer between 1 and 65535 or Origin fails; a port equal to the scheme's
+// default (443 for https, 80 for http) is left out, the way the PHP does.
 func Origin(ctx context.Context, host string) (string, error) {
-	scheme := namingEnv(ctx, "TENANCY_SCHEME", "http")
+	cfg := namingConfig(ctx)
+	scheme := cfg.Scheme
 
-	raw, ok := lookupEnv("TENANCY_PORT")
-	if !ok || raw == "" {
+	if cfg.Port == "" {
 		// the PHP config reads env('TENANCY_PORT') ?: null: an unset or
 		// empty variable means no port
 		return scheme + "://" + host, nil
 	}
 
-	port, err := strconv.Atoi(raw)
+	port, err := strconv.Atoi(cfg.Port)
 	if err != nil || port < 1 || port > 65535 {
 		return "", fmt.Errorf("TENANCY_PORT must be between 1 and 65535.")
 	}
@@ -131,12 +121,7 @@ func AssertValidSlug(slug string) error {
 // ulams_tenancy.inherited_env config. Secrets never travel through any other
 // key.
 func InheritableKeys(_ context.Context) []string {
-	keys := make([]string, 0, len(inheritedEnv))
-	for _, entry := range inheritedEnv {
-		keys = append(keys, entry.key)
-	}
-
-	return keys
+	return slices.Clone(InheritedEnvKeys)
 }
 
 // InheritedValues returns the platform defaults (non-empty only) overlaid
@@ -146,16 +131,9 @@ func InheritableKeys(_ context.Context) []string {
 // non-empty value.
 func InheritedValues(ctx context.Context, tenant Tenant) map[string]string {
 	values := map[string]string{}
-	for _, entry := range inheritedEnv {
-		value, ok := lookupEnv(entry.env)
-		if !ok && entry.legacy != "" {
-			// the PHP config reads env('ANTHROPIC_API_KEY',
-			// env('ANTROPHIC_API_KEY')): the legacy variable is the
-			// fallback of an unset key, not of an empty one.
-			value, _ = lookupEnv(entry.legacy)
-		}
+	for key, value := range namingConfig(ctx).InheritedEnv {
 		if value != "" {
-			values[entry.key] = value
+			values[key] = value
 		}
 	}
 
@@ -175,12 +153,12 @@ func InheritedValues(ctx context.Context, tenant Tenant) map[string]string {
 // the PHP TenantNaming::pattern. An unknown key answers the empty string,
 // the PHP (string) null cast.
 func Pattern(ctx context.Context, key, slug string) string {
-	entry, ok := patternEnv[key]
-	if !ok {
+	pattern := namingConfig(ctx).pattern(key)
+	if pattern == "" {
 		return ""
 	}
 
-	return strings.ReplaceAll(namingEnv(ctx, entry.env, entry.fallback), "{slug}", slug)
+	return strings.ReplaceAll(pattern, "{slug}", slug)
 }
 
 // TenantAttributes is the attribute set of a tenant that has not been
@@ -251,13 +229,12 @@ func AdminEmail(ctx context.Context, tenant Tenant) string {
 // host name (R2 custom domain, ADR 0092), else the storage_public_url with
 // the bucket in the path.
 func BucketPublicURL(ctx context.Context, tenant Tenant) string {
-	if pattern := namingEnv(ctx, "TENANCY_BUCKET_PUBLIC_URL", ""); pattern != "" {
-		return strings.TrimRight(strings.ReplaceAll(pattern, "{slug}", tenant.Slug), "/")
+	cfg := namingConfig(ctx)
+	if cfg.BucketPublicURL != "" {
+		return strings.TrimRight(strings.ReplaceAll(cfg.BucketPublicURL, "{slug}", tenant.Slug), "/")
 	}
 
-	store := namingEnv(ctx, "TENANCY_STORAGE_PUBLIC_URL", "http://storage.localhost")
-
-	return strings.TrimRight(store, "/") + "/" + tenant.Bucket
+	return strings.TrimRight(cfg.StoragePublicURL, "/") + "/" + tenant.Bucket
 }
 
 // EnvValues returns the values written to `.env.<api_host>` on top of the
@@ -266,6 +243,7 @@ func BucketPublicURL(ctx context.Context, tenant Tenant) string {
 // tenant's app identity, database, storage, cache and mail settings. It is
 // the contract with the H5P service and the provisioner's env step.
 func EnvValues(ctx context.Context, tenant Tenant) (map[string]string, error) {
+	cfg := namingConfig(ctx)
 	prefix := tenant.RedisPrefix
 
 	// the tenant's own object-store key pair (ADR 0041); without one the
@@ -330,7 +308,7 @@ func EnvValues(ctx context.Context, tenant Tenant) (map[string]string, error) {
 		"MAIL_FROM_NAME":     tenant.Name,
 		"INITIAL_USER_EMAIL": AdminEmail(ctx, tenant),
 		// DEV ONLY: the password of every demo user ulams:tenant:create makes
-		"INITIAL_USER_PASSWORD": namingEnv(ctx, "TENANT_DEMO_PASSWORD", "secret"),
+		"INITIAL_USER_PASSWORD": cfg.DemoPassword,
 	}
 	if tenant.Demo {
 		values["DEMO_MODE"] = "true"
@@ -440,10 +418,11 @@ func decrypted(column *crypt.Encrypted[string]) string {
 
 // namingEnv reads name the way PHP's env() does: the variable's value when
 // it is set (an empty value counts as set, the way PHP's env() returns ""),
-// the fallback when it is not. The Go port reads the process environment
-// directly — the framework exports the .env file's variables into it at
-// startup — until task 101119 consolidates the reads into the package
-// Config. Tests set the variables with t.Setenv.
+// the fallback when it is not. It reads the process environment directly and
+// serves the environment keys that are not ulams_tenancy settings (the demo
+// seeder's INITIAL_USER_PASSWORD and INITIAL_USER_EMAIL); the ulams_tenancy
+// settings go through the package Config (namingConfig, config.go). Tests
+// set the variables with t.Setenv.
 func namingEnv(_ context.Context, name, fallback string) string {
 	if value, ok := lookupEnv(name); ok {
 		return value

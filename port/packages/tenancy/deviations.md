@@ -289,6 +289,9 @@ resolver); later tenancy tasks append to this file.
   variables into the process environment at startup). The context parameter
   lets 101119 switch the source to the package `Config` without touching the
   call sites. Tests set the variables with `t.Setenv`.
+  (Task 101119 replaced this — see deviation 81: the naming functions read
+  the package `Config` service, falling back to a fresh environment read for
+  a bare context.)
 
 ## 23. TENANCY_PORT=0 is rejected, not ignored
 
@@ -1254,6 +1257,76 @@ resolver); later tenancy tasks append to this file.
   test environment carries no Redis server (port/compose.yml runs postgres
   alone).
 
+## 81. The config consolidation: every ulams_tenancy key is read in Register
+
+- **PHP** — `UlamsTenancyServiceProvider::register` merges
+  `src/config.php` into the `ulams_tenancy` config key
+  (`mergeConfigFrom`); the config file reads the environment through `env()`
+  with the PHP defaults, and the application publishes it
+  (`php artisan vendor:publish`). Code reads `config('ulams_tenancy.*')`.
+- **Go** — the port has no config files and no publish step. Every
+  `ulams_tenancy` key is a field of the package `Config`
+  (`tenancy/config.go`), read from the environment once in `Register`
+  through `readConfig` — the single key→env→default map of the package — and
+  registered as a service; `ConfigFrom(ctx)` reads it back. The naming
+  functions (`tenancy/naming.go`), the derived quota (`tenancy/derivations.go`)
+  and the provisioner wiring (`tenancy/tenancy.go`) read through the same
+  `Config`, replacing the direct environment reads deviation 22 recorded.
+  `namingConfig` falls back to a fresh `readConfig` of the process
+  environment when the context carries no application, so the unit tests
+  keep setting the variables with `t.Setenv`.
+- **Why** — Laravel Go has no `mergeConfigFrom` counterpart; the environment
+  is the only configuration source. The consolidation keeps the PHP
+  key→env→default map in one place (config.go) instead of spread over the
+  call sites, and the service registration gives the package code one typed
+  read path. The `php_binary` default is `"php"` rather than PHP's
+  `PHP_BINARY ?: 'php'` (deviation 83).
+
+## 82. The provisioner wiring replaces the null defaults of tasks 101105/101106
+
+- **PHP** — `UlamsTenancyServiceProvider::register` binds the container
+  singletons per config: `DatabaseProvisionerContract` per
+  `ulams_tenancy.database_provisioner` ('manual' →
+  `ManualDatabaseProvisioner`, else `PostgresDatabaseProvisioner`),
+  `BucketProvisionerContract` from the `ulams_tenancy.s3` block
+  (`S3BucketProvisioner::fromConfig`), `StorageIdentityProvisionerContract`
+  per `ulams_tenancy.storage_identity.driver` ('none' → null, 'seaweedfs' →
+  `SeaweedFsIdentityProvisioner::fromConfig`, else the
+  `InvalidArgumentException`), `TenantCommandRunnerContract` →
+  `ProcessTenantCommandRunner` and the null commerce provisioner.
+- **Go** — `Register` wires the same selections from the package `Config`:
+  `SelectDatabaseProvisioner` per `database_provisioner`,
+  `NewS3BucketProvisionerFromConfig` from the `s3` block,
+  `selectStorageIdentityProvisioner` per `storage_identity.driver` and the
+  in-process command runner. The null storage identity provisioner is the
+  'none' default of the selection, no longer registered unconditionally; the
+  null commerce provisioner stays the default the commerce-sylius package's
+  `contracts.Provide` replaces. The `fromConfig` constructors
+  (`NewS3BucketProvisionerFromConfig`,
+  `NewSeaweedFsIdentityProvisionerFromConfig`) take the config blocks; the
+  `S3FromConfig`/`SeaweedFsIdentityFromConfig` context wrappers read the
+  registered `Config`.
+- **Why** — the PHP singletons are the wiring the task consolidates; the Go
+  registrations are the same selections made at `Register` time. One
+  difference: an unknown `storage_identity.driver` fails the application
+  build with the PHP message ("TENANCY_S3_IDENTITY_DRIVER must be seaweedfs
+  or none, got '…'."), where PHP throws when the container first resolves
+  the contract — the Go port fails fast on the typo instead.
+
+## 83. php_binary and process_timeout have no counterpart
+
+- **PHP** — `ulams_tenancy.php_binary` (`TENANCY_PHP_BINARY`, default
+  `PHP_BINARY ?: 'php'`) and `ulams_tenancy.process_timeout`
+  (`TENANCY_PROCESS_TIMEOUT`, default 900) configure the
+  `ProcessTenantCommandRunner`, which spawns `php artisan … --domain=<host>`
+  child processes.
+- **Go** — the in-process command runner (task 101105) spawns no process, so
+  the two settings have no counterpart: `Config` carries them (the task
+  consolidates every key) but nothing reads them.
+- **Why** — deviation 31 already establishes the in-process runner as the
+  replacement for the process fan-out; the two settings only configure the
+  child processes that fan-out needed.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -1409,9 +1482,14 @@ platform-host and scraper gate — the CIDR/token check, the
 forwarded-header refusal and the plain-text 404 — and the tenant gauges the
 tenancy collector registers through the `RegisterMetricsCollector` hook,
 deviations 76 to 80, with the feature tests in `tenancy/operations_test.go`
-and `tenancy/metrics_test.go`). With task 101118 the PHP package's HTTP
-surface and observability are fully ported; what remains unported is the
-Swagger operationIds below.
+and `tenancy/metrics_test.go`); task 101119 consolidated the configuration
+(`tenancy/config.go`: the package `Config` reads every `ulams_tenancy` key
+from the environment in `Register`, and the naming layer, the derived quota
+and the provisioner wiring read through it, replacing the direct environment
+reads of tasks 101102 and 101105, deviations 81 to 83, with the tests in
+`tenancy/config_test.go` and `tenancy/config_internal_test.go`). With task
+101118 the PHP package's HTTP surface and observability are fully ported;
+what remains unported is the Swagger operationIds below.
 
 `PlatformTenantSwagger`
 (`src/Http/Controllers/Swagger/PlatformTenantSwagger.php`),

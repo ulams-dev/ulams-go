@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -175,16 +174,11 @@ func MarkDerivationDeleted(ctx context.Context, slug string) error {
 	return err
 }
 
-// derivedMaxPerParent reads the ulams_tenancy.derived.max_per_parent quota:
-// the TENANCY_MAX_DERIVED_PER_PARENT environment variable with the PHP
-// default 5, read the way naming.go reads the environment until task 101119
-// consolidates the config. A non-numeric value casts to 0, the PHP (int)
-// cast, which refuses every registration until the variable is fixed.
+// derivedMaxPerParent reads the ulams_tenancy.derived.max_per_parent quota
+// from the package Config (config.go): the TENANCY_MAX_DERIVED_PER_PARENT
+// environment variable with the PHP default 5. A non-numeric value casts to
+// 0, the PHP (int) cast, which refuses every registration until the variable
+// is fixed.
 func derivedMaxPerParent(ctx context.Context) int {
-	max, err := strconv.Atoi(namingEnv(ctx, "TENANCY_MAX_DERIVED_PER_PARENT", "5"))
-	if err != nil {
-		return 0
-	}
-
-	return max
+	return namingConfig(ctx).MaxDerivedPerParent
 }

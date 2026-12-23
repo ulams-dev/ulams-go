@@ -42,9 +42,10 @@ var (
 // The middleware chain follows the PHP one: EnsurePlatformApi answers the 404
 // before authentication unless the platform API is on and the request is on a
 // platform host; passport.Auth authenticates the bearer token; the throttle
-// limits every authenticated user (or IP, for a guest) to 60 requests per
-// minute, the PHP RateLimiter 'ulams-platform' (Limit::perMinute(60) keyed on
-// the user id or the IP). The framework's Throttle counts by the logged-in
+// limits every authenticated user (or IP, for a guest) to
+// PlatformRateLimitPerMinute requests per minute, the PHP RateLimiter
+// 'ulams-platform' (Limit::perMinute(60) keyed on the user id or the IP),
+// its configuration consolidated in config.go. The framework's Throttle counts by the logged-in
 // user's id when a request guard authenticated one and by the IP otherwise,
 // the same keying the PHP limiter uses, placed after passport.Auth so it sees
 // the user. The bucket isolates the counter the way the PHP named limiter
@@ -68,7 +69,7 @@ func platformRoutes(route *routing.Router, pkg *Package) {
 		Middleware(
 			EnsurePlatformApi{pkg: pkg},
 			PlatformAuth,
-			middleware.ThrottlePerMinute(60).WithBucket("ulams-platform"),
+			middleware.ThrottlePerMinute(PlatformRateLimitPerMinute).WithBucket(PlatformRateLimitBucket),
 			PlatformRequire(PlatformPermission),
 		).
 		Where("slug", routing.Matches(`[a-z0-9]{2,30}`))

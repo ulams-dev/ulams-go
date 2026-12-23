@@ -120,7 +120,7 @@ func (cmd *SeedTenantDemoCommand) Run(ctx context.Context, c *console.Console) e
 	if domain == "" {
 		domain = EmailDomain(ctx, tenant)
 	}
-	password := namingEnv(ctx, "INITIAL_USER_PASSWORD", namingEnv(ctx, "TENANT_DEMO_PASSWORD", "secret"))
+	password := namingEnv(ctx, "INITIAL_USER_PASSWORD", namingConfig(ctx).DemoPassword)
 
 	// The demo users: the admin, the tutor and the students, the PHP
 	// seedUser calls. The admin e-mail is INITIAL_USER_EMAIL or admin@domain.

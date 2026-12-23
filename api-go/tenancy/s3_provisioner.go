@@ -48,38 +48,36 @@ func NewS3BucketProvisioner(client *s3.Client, publicReadPolicy bool) *S3BucketP
 	return &S3BucketProvisioner{client: client, publicReadPolicy: publicReadPolicy}
 }
 
-// S3FromConfig returns the provisioner for the ulams_tenancy.s3
-// configuration, the PHP S3BucketProvisioner::fromConfig. The Go port reads
-// the environment directly (deviation 22) until task 101119 consolidates the
-// config, with the PHP fallback chains of
-// api/packages/tenancy/src/config.php: the endpoint is TENANCY_S3_ENDPOINT
-// falling back to AWS_ENDPOINT, the region TENANCY_S3_REGION falling back to
-// AWS_DEFAULT_REGION and then us-east-1, the key pair TENANCY_S3_KEY and
-// TENANCY_S3_SECRET falling back to AWS_ACCESS_KEY_ID and
-// AWS_SECRET_ACCESS_KEY, the path style AWS_USE_PATH_STYLE_ENDPOINT (on
-// unless set false) and the public-read policy
-// TENANCY_S3_PUBLIC_READ_POLICY (on unless set false).
-func S3FromConfig(_ context.Context) *S3BucketProvisioner {
-	region, ok := s3Env("TENANCY_S3_REGION", "AWS_DEFAULT_REGION")
-	if !ok {
-		region = "us-east-1"
-	}
-
-	key, _ := s3Env("TENANCY_S3_KEY", "AWS_ACCESS_KEY_ID")
-	secret, _ := s3Env("TENANCY_S3_SECRET", "AWS_SECRET_ACCESS_KEY")
-
+// NewS3BucketProvisionerFromConfig returns the provisioner for the
+// ulams_tenancy.s3 configuration, the PHP S3BucketProvisioner::fromConfig.
+// The package Config carries the PHP fallback chains of
+// api/packages/tenancy/src/config.php (config.go readConfig): the endpoint is
+// TENANCY_S3_ENDPOINT falling back to AWS_ENDPOINT, the region
+// TENANCY_S3_REGION falling back to AWS_DEFAULT_REGION and then us-east-1,
+// the key pair TENANCY_S3_KEY and TENANCY_S3_SECRET falling back to
+// AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, the path style
+// AWS_USE_PATH_STYLE_ENDPOINT (on unless set false) and the public-read
+// policy TENANCY_S3_PUBLIC_READ_POLICY (on unless set false).
+func NewS3BucketProvisionerFromConfig(cfg S3Config) *S3BucketProvisioner {
 	options := s3.Options{
-		Region:       region,
-		Credentials:  s3Credentials(key, secret),
-		UsePathStyle: parseBoolEnv("AWS_USE_PATH_STYLE_ENDPOINT", true),
+		Region:       cfg.Region,
+		Credentials:  s3Credentials(cfg.Key, cfg.Secret),
+		UsePathStyle: cfg.UsePathStyleEndpoint,
 	}
 
 	// the PHP trims the quotes an env file may wrap the endpoint in
-	if endpoint, _ := s3Env("TENANCY_S3_ENDPOINT", "AWS_ENDPOINT"); strings.Trim(endpoint, `"`) != "" {
-		options.BaseEndpoint = aws.String(strings.Trim(endpoint, `"`))
+	if endpoint := strings.Trim(cfg.Endpoint, `"`); endpoint != "" {
+		options.BaseEndpoint = aws.String(endpoint)
 	}
 
-	return NewS3BucketProvisioner(s3.New(options), parseBoolEnv("TENANCY_S3_PUBLIC_READ_POLICY", true))
+	return NewS3BucketProvisioner(s3.New(options), cfg.PublicReadPolicy)
+}
+
+// S3FromConfig returns the provisioner for the ulams_tenancy.s3
+// configuration ctx's application carries, the PHP
+// S3BucketProvisioner::fromConfig.
+func S3FromConfig(ctx context.Context) *S3BucketProvisioner {
+	return NewS3BucketProvisionerFromConfig(namingConfig(ctx).S3)
 }
 
 // Ensure creates the bucket when the store does not have it and applies the
@@ -235,38 +233,6 @@ func isNotFound(err error) bool {
 	}
 
 	return false
-}
-
-// s3Env reads the first of the environment names that is set, the PHP
-// env('A', env('B')) chain of api/packages/tenancy/src/config.php: an empty
-// value counts as set, the way Laravel's env() returns "". The bool reports
-// whether any of the names is set, so the caller can apply its own default.
-func s3Env(names ...string) (string, bool) {
-	for _, name := range names {
-		if value, ok := lookupEnv(name); ok {
-			return value, true
-		}
-	}
-
-	return "", false
-}
-
-// parseBoolEnv reads an environment variable the way PHP's
-// filter_var(env(...), FILTER_VALIDATE_BOOLEAN) does: "1", "true", "on" and
-// "yes" in any case are true, every other value is false, and an unset
-// variable answers the fallback.
-func parseBoolEnv(name string, fallback bool) bool {
-	raw, ok := lookupEnv(name)
-	if !ok {
-		return fallback
-	}
-
-	switch strings.ToLower(raw) {
-	case "1", "true", "on", "yes":
-		return true
-	default:
-		return false
-	}
 }
 
 // s3Credentials returns the credential provider for the configured key pair,

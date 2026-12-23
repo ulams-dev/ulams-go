@@ -1,6 +1,7 @@
 package tenancy
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -64,34 +65,16 @@ func NewSeaweedFsIdentityProvisioner(iamClient *iam.Client) *SeaweedFsIdentityPr
 	return &SeaweedFsIdentityProvisioner{iam: iamClient}
 }
 
-// SeaweedFsIdentityFromConfig returns the provisioner for the
+// NewSeaweedFsIdentityProvisionerFromConfig returns the provisioner for the
 // ulams_tenancy.storage_identity configuration, the PHP
 // SeaweedFsIdentityProvisioner::fromConfig, which the service provider feeds
-// with the ulams_tenancy.s3 keys plus the storage identity endpoint. The Go
-// port reads the environment directly (deviation 22) until task 101119
-// consolidates the config: the endpoint is TENANCY_S3_IAM_ENDPOINT, falling
-// back to the object store's endpoint (TENANCY_S3_ENDPOINT, then
-// AWS_ENDPOINT), and the region, key and secret are the ulams_tenancy.s3
-// ones.
-func SeaweedFsIdentityFromConfig(_ context.Context) *SeaweedFsIdentityProvisioner {
-	endpoint, ok := s3Env("TENANCY_S3_IAM_ENDPOINT")
-	if !ok || strings.Trim(endpoint, `"`) == "" {
-		// the PHP array_filter drops an empty endpoint and the merge keeps
-		// the s3 endpoint
-		endpoint, _ = s3Env("TENANCY_S3_ENDPOINT", "AWS_ENDPOINT")
-	}
-
-	region, ok := s3Env("TENANCY_S3_REGION", "AWS_DEFAULT_REGION")
-	if !ok {
-		region = "us-east-1"
-	}
-
-	key, _ := s3Env("TENANCY_S3_KEY", "AWS_ACCESS_KEY_ID")
-	secret, _ := s3Env("TENANCY_S3_SECRET", "AWS_SECRET_ACCESS_KEY")
-
+// with the ulams_tenancy.s3 keys plus the storage identity endpoint: an empty
+// endpoint falls back to the object store's, the PHP array_filter merge. The
+// package Config carries the s3 fallback chains (config.go readConfig).
+func NewSeaweedFsIdentityProvisionerFromConfig(cfg S3Config, endpoint string) *SeaweedFsIdentityProvisioner {
 	options := iam.Options{
-		Region:      region,
-		Credentials: s3Credentials(key, secret),
+		Region:      cfg.Region,
+		Credentials: s3Credentials(cfg.Key, cfg.Secret),
 	}
 
 	// the PHP trims the quotes an env file may wrap the endpoint in
@@ -100,6 +83,15 @@ func SeaweedFsIdentityFromConfig(_ context.Context) *SeaweedFsIdentityProvisione
 	}
 
 	return NewSeaweedFsIdentityProvisioner(iam.New(options))
+}
+
+// SeaweedFsIdentityFromConfig returns the provisioner for the
+// ulams_tenancy.storage_identity configuration ctx's application carries,
+// the PHP SeaweedFsIdentityProvisioner::fromConfig.
+func SeaweedFsIdentityFromConfig(ctx context.Context) *SeaweedFsIdentityProvisioner {
+	cfg := namingConfig(ctx)
+
+	return NewSeaweedFsIdentityProvisionerFromConfig(cfg.S3, cmp.Or(cfg.StorageIdentity.Endpoint, cfg.S3.Endpoint))
 }
 
 // SeaweedFsUserName returns the IAM user name of the tenant slug, the PHP
