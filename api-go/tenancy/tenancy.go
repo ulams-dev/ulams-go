@@ -118,6 +118,15 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// The command that re-exports the platform and every provisioned tenant.
 	app.Commands(&ExportH5PConfigCommand{})
 
+	// The remaining tenant lifecycle commands (task 101112): the deletion,
+	// the listing, the per-tenant env rebuild and the searchable-events view
+	// recreation.
+	app.Commands(&DeleteTenantCommand{})
+	app.Commands(&ListTenantsCommand{})
+	app.Commands(&SyncTenantEnvCommand{})
+	app.Commands(&SetTenantEnvCommand{})
+	app.Commands(&RecreateViewsCommand{})
+
 	// The per-target upgrade runner over the upgrade registry.
 	app.Commands(&UpgradeCommand{})
 

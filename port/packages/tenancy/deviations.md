@@ -919,6 +919,79 @@ resolver); later tenancy tasks append to this file.
   reach. The recording wrapper keeps the PHP test's call assertions; the admin
   connection points at the test PostgreSQL through `adminEnv`.
 
+## 60. ulams:db:recreate-views runs on the tenant-bound context and is a no-op until the webinar packages are ported
+
+- **PHP** — `RecreateViewsCommand::handle`
+  (`src/Console/RecreateViewsCommand.php`) runs for a tenant with `--domain`,
+  guards on the `webinars` and `stationary_events` tables and their columns,
+  and recreates the `searchable_events` view with the current
+  `\App\Models\Webinar` / `\App\Models\StationaryEvent` class names. On a MySQL
+  connection it escapes the backslashes (`\\`) because the backslash is the
+  escape character inside MySQL string literals.
+- **Go** — `RecreateViewsCommand` (`tenancy/recreate_views_command.go`) runs on
+  the tenant-bound context it is given (no platform guard). The class names stay
+  PHP class-name strings — data embedded in the view SQL, not Go imports, since
+  the webinar and stationary-events packages are not ported. The MySQL escaping
+  branch is kept but keyed on `db.From(ctx).Dialect() == db.MySQL`; the Go
+  application registers only the PostgreSQL driver
+  (`bootstrap/app.go`), so the branch is dormant and the names are embedded
+  as-is. The guard on the missing tables is what makes the command a no-op
+  today: the test and platform databases have no `webinars` or
+  `stationary_events` tables until those packages are ported.
+- **Why** — one long-lived process has no `--domain` child process; the command
+  runs on whatever context it is given, the tenant's for a tenant-bound run.
+  The class names are the view's data, and the missing-tables guard is the
+  established pattern for a dependency that is not ported yet (deviation 31's
+  skipped steps). The Go test creates probe `webinars`/`stationary_events`
+  tables to prove the view is created with the current class names once the
+  tables exist.
+
+## 61. set-env prints the override key names sorted
+
+- **PHP** — `SetTenantEnvCommand::handle`
+  (`src/Console/SetTenantEnvCommand.php`) prints
+  `implode(', ', array_keys($overrides))`; `array_keys` of the stored array is
+  the insertion order (the existing overrides first, then the newly set ones).
+- **Go** — `SetTenantEnvCommand.Run`
+  (`tenancy/set_tenant_env_command.go`) collects the keys of the
+  `env_overrides` map and sorts them before printing.
+- **Why** — the Go `env_overrides` is a `map[string]string`, which has no
+  insertion order; sorting makes the output deterministic. The key names are
+  the same set the PHP prints, in a stable order; only the order can differ.
+  The values are never printed, the PHP rule.
+
+## 62. The list command carries a platform guard the PHP one lacks
+
+- **PHP** — `ListTenantsCommand::handle`
+  (`src/Console/ListTenantsCommand.php`) has no `TenantContext::isPlatform`
+  check; on a tenant process `Tenant::query()` would hit the tenant database's
+  `tenants` table, which the migration does not create there (deviation 5), so
+  the command fails on the missing table.
+- **Go** — `ListTenantsCommand.Run`
+  (`tenancy/list_tenants_command.go`) refuses a tenant context with the same
+  "Run tenant commands on the platform, without --domain." line the other
+  tenant commands use.
+- **Why** — the Go `tenants` table exists in every database (deviation 10), so
+  a tenant-bound run would silently list an empty table instead of failing. The
+  guard makes the tenant-bound run answer the same refusal as the other tenant
+  commands and keeps the platform-only intent the inventory records explicit.
+
+## 63. The sync-env test asserts the rebuilt env and keys, not a recorded migrate call
+
+- **PHP** — `CreateTenantCommandTest::testSyncEnvRebuildsEnvFileAndKeysOfProvisionedTenants`
+  asserts the migrate step ran through the command runner
+  (`$this->runner->commands() === ['migrate']`) and that the restored
+  `oauth-public.key` carries the mock domain's contents.
+- **Go** — `TestSyncEnvRebuildsEnvFileAndKeysOfProvisionedTenants`
+  (`tenancy/tenant_commands_test.go`) asserts the env file was rewritten
+  (`DB_DATABASE=ulams_acme`) and that both Passport key files were restored
+  from the tenant row (non-empty), with no recorded migrate call.
+- **Why** — the Go `migrate` step is native and drives `db.Migrator` on the
+  tenant pool (deviation 32), so it never reaches the command runner the PHP
+  test records; the rebuilt env file and the restored keys are the observable
+  effect of `sync-env --migrate` in the Go port. The key contents are the real
+  generated RSA public key PEM, not a mock string.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -962,6 +1035,10 @@ These were checked and match the PHP package:
 - The `+` operator precedence of `envValues`: the inherited values win over
   the storage keys, the storage keys over the commerce keys, and all of
   them over the fixed list.
+- The `ulams:tenant:list --hosts` output: one API host per line for the active
+  tenants only, the PHP `where('status', STATUS_ACTIVE)->each(line(api_host))`.
+  The table form carries the same columns (slug, name, theme, demo on/off,
+  status, api, front, admin, steps `done/total`) the PHP table builds.
 
 ## Not yet ported (later tasks)
 
@@ -1018,7 +1095,14 @@ queue drainer with the optional scheduler tick, deviations 54 to 56); task
 (`tenancy/create_tenant_command.go`: the platform-only operator command that
 registers the derivation, runs `Prepare`, `Provision` with the console step
 reporter, the `StorageOwnership` hand-over and the URL/demo-account table,
-deviations 57 to 59). The rest of the PHP package is out of scope so far: the
-remaining console commands (sync-env, set-env, delete and list, task 101112),
-the platform API (`/api/platform/*`), the jobs and commands behind templates,
-derivations and operations, and metrics.
+deviations 57 to 59); task 101112 added the five remaining tenant lifecycle
+commands (`DeleteTenantCommand`, `ListTenantsCommand`, `SyncTenantEnvCommand`,
+`SetTenantEnvCommand` and `RecreateViewsCommand` as
+`tenancy/delete_tenant_command.go`, `tenancy/list_tenants_command.go`,
+`tenancy/sync_tenant_env_command.go`, `tenancy/set_tenant_env_command.go` and
+`tenancy/recreate_views_command.go`: the deletion, the listing, the per-tenant
+env rebuild with the storage-key rotation and prune, the env override editor
+and the searchable-events view recreation, deviations 60 to 63). The rest of
+the PHP package is out of scope so far: the platform API (`/api/platform/*`),
+the jobs and commands behind templates, derivations and operations, and
+metrics.
