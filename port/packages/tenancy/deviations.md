@@ -1163,6 +1163,31 @@ resolver); later tenancy tasks append to this file.
   (the default connection) rather than the production routing; the queue name
   and the registered connection carry the same fact without the noise.
 
+## 74. The template response's env_override_keys are sorted
+
+- **PHP** — `TenantTemplateResource::toArray` answers
+  `array_keys((array) ($t->env_overrides ?? []))`, the insertion order of
+  the stored JSON object.
+- **Go** — `newTemplateResponse`
+  (`tenancy/handlers_templates.go`) collects the keys of the
+  `env_overrides` map and sorts them, the pattern of deviations 61 and 65.
+- **Why** — the Go `env_overrides` is a `map[string]string`, which has no
+  insertion order; sorting makes the answer deterministic. The key names are
+  the same set the PHP answers, in a stable order; only the order can differ.
+
+## 75. A non-string template setting fails the JSON bind
+
+- **PHP** — `SavePlatformTemplateRequest::rules`'s env closure refuses a
+  non-string value with `is_string($item)`, answering the 422 with the
+  "Template settings are KEY=value with one of: ..." message.
+- **Go** — the `env` field of `SavePlatformTemplate`
+  (`tenancy/handlers_templates.go`) is a `map[string]string`, so a
+  non-string value fails the JSON bind; the bind error answers the same 422
+  but with the bind's message, not the closure's.
+- **Why** — the typed field is the framework's native way to bind the
+  settings; the allow-list and the empty-value checks stay in the
+  `templateEnvRule` validation rule and in the service's `templateEnv`.
+
 ## Parity (not deviations)
 
 These were checked and match the PHP package:
@@ -1292,10 +1317,20 @@ write side (`tenancy/handlers_platform.go` and `tenancy/routes.go`: the
 Store, Env and Destroy tenant endpoints behind the same platform middleware
 chain, the raw 409 conflict bodies and the queued provisioning/deletion jobs,
 deviations 72 and 73, with the feature tests in
-`tenancy/platform_tenant_write_test.go`). The rest of the PHP package is out
-of scope so far: the platform API's template and operation endpoints (task
-101117), the jobs and commands behind operations, and metrics.
+`tenancy/platform_tenant_write_test.go`); task 101117 added the platform API's
+template endpoints (`tenancy/handlers_templates.go` and `tenancy/routes.go`:
+the Index, Show, Store and Destroy template endpoints behind the same
+platform middleware chain, the 200-vs-201 on update-vs-create, the
+`TenantTemplateResource` response shape with the sorted env_override_keys,
+the template slug route constraint, deviations 74 and 75, with the feature
+tests in `tenancy/platform_templates_test.go`). The rest of the PHP package
+is out of scope so far: the platform API's operation endpoints, the jobs and
+commands behind operations, and metrics.
 
-`PlatformTenantSwagger` (`src/Swagger/PlatformTenantSwagger.php`): the port
-has no OpenAPI layer yet, so the platform tenant endpoints' Swagger
-operationIds are not ported; they come with the OpenAPI task.
+`PlatformTenantSwagger` (`src/Swagger/PlatformTenantSwagger.php`) and
+`PlatformTemplateSwagger` (`src/Swagger/PlatformTemplateSwagger.php`): the
+port has no OpenAPI layer yet, so the platform tenant and template
+endpoints' Swagger operationIds are not ported; they come with the OpenAPI
+task. The template operationIds are `platform.templates.get`,
+`platform.templates.by-slug.get`, `platform.templates.post` and
+`platform.templates.by-slug.delete`.
