@@ -184,6 +184,86 @@ type UserSetting struct {
 // anyway.
 func (UserSetting) TableName() string { return "user_settings" }
 
+// Category is the minimal categories-table model the auth package's interests
+// relation needs: the categories package is not ported yet and owns the full
+// Category model, and a ported package may not import another ported package
+// (port/CONTRACTS.md), so the auth package carries this placeholder. It
+// names the PHP table and carries the key and the name the interests
+// relation reads; the categories task's own model carries the rest. See
+// port/packages/auth/deviations.md.
+type Category struct {
+	model.Model
+
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// TableName is the PHP table name; the convention would infer "categories"
+// anyway.
+func (Category) TableName() string { return "categories" }
+
+// CategoryUser is a row of the tenant database's category_user pivot: one
+// interest (category) of one user. The pivot is auth's — its migration
+// 2020_12_28_103405_create_category_user_table is ported in this package —
+// and carries the timestamps the PHP HasInterests trait's withTimestamps
+// writes. As on GroupUser, the ID field maps to the user_id column; the
+// composite (user_id, category_id) primary key is enforced by the migration.
+// See port/packages/auth/deviations.md.
+type CategoryUser struct {
+	model.Model
+
+	ID         int64     `json:"user_id" db:"user_id"`
+	CategoryID int64     `json:"category_id"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// TableName is the PHP table name; the convention would infer "category_users".
+func (CategoryUser) TableName() string { return "category_user" }
+
+// CategoryUserJoin is the category_user pivot row's timestamp columns: the
+// join row the interests relation's writes insert and update.
+type CategoryUserJoin struct {
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// CategoryInterest is one of a user's interests: a category with its row of
+// the category_user pivot. The PHP HasInterests trait declares the relation
+// withTimestamps; the Join field carries the pivot's timestamps, so the
+// framework's write functions (model.Sync, model.AttachMissingTo,
+// model.DetachFrom) set them the way Eloquent's withTimestamps does.
+type CategoryInterest struct {
+	Category
+
+	Join CategoryUserJoin `json:"join" model:"join"`
+}
+
+// ModelFieldValue is a row of the tenant database's model_fields_values
+// table: one additional field value of one morphable model, the Go
+// counterpart of the model-fields package's Ulams\ModelFields\Models\Field.
+// The model-fields package is not ported yet and owns this table; the auth
+// package's additional-field criteria query it directly (the PHP criteria
+// filter through the User model's fields() morphMany relation), so the
+// placeholder model carries the PHP Field model's columns. The class_type
+// column stores the morph alias (core.User for the users), the way the PHP
+// HasMorphTypeColumns concern does. See port/packages/auth/deviations.md.
+type ModelFieldValue struct {
+	model.Model
+
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	Value     string    `json:"value"`
+	ClassType string    `json:"class_type"`
+	ClassID   int64     `json:"class_id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// TableName is the PHP table name; the convention would infer
+// "model_field_values".
+func (ModelFieldValue) TableName() string { return "model_fields_values" }
+
 // The ApiTokenMeta kind and created_via values, the Go ports of the PHP
 // model's KINDS, KIND_SCIM and CREATED_VIA constants.
 const (

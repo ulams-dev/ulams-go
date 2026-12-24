@@ -44,6 +44,11 @@ type UserRef struct {
 // Users is the interface the users package provides and every other ported
 // package calls. Interfaces here are named after their providing package and
 // carry only the methods a caller really needs.
+//
+// The auth package IS the users package: the PHP Ulams\Auth package carries
+// the User model and the user service. Task 101304 (the auth user service)
+// provides this contract — Find by id answers a UserRef — so the auth
+// service task registers the implementation, not a separate users package.
 type Users interface {
 	// Find returns the user with the given id. It answers an error when no
 	// user carries the id; the providing package decides which error.
@@ -187,4 +192,81 @@ type CommerceChannelProvisioner interface {
 	// Disable takes the tenant's channel off sale when the tenant is
 	// deleted. Orders are kept (accounting retention).
 	Disable(ctx context.Context, tenantSlug string) error
+}
+
+// CategoryRef is the category data that crosses the package boundary: the
+// fields the categories package's CategoryResource renders (id, name,
+// description, slug, icon, icon_class, is_active, parent_id, order and the
+// published-course count) without importing the categories package or its
+// model. The fields mirror the categories table's columns
+// (api/packages/categories/src/Models/Category.php); the provider copies
+// them, computing name_with_breadcrumbs and the icon URL itself.
+type CategoryRef struct {
+	ID          int64
+	Name        string
+	Description string
+	Slug        string
+	Icon        string
+	IconClass   string
+	IsActive    bool
+	ParentID    *int64
+	Order       int
+	Count       int
+}
+
+// Categories is the interface the categories package provides and the auth
+// package calls: the user service validates the interests a user update
+// names against the categories table, and the user resources render the
+// users' interests as category data. The categories package is not ported
+// yet; its own task provides the implementation. Until then contracts.Use
+// answers the missing-provider error and the auth tests supply a fake
+// (port/CONTRACTS.md). The methods carry only what auth really needs.
+type Categories interface {
+	// Exists reports which of the given category ids exist in the tenant
+	// database, keyed by id: an id the map does not carry (or that maps to
+	// false) does not exist. The auth user service rejects an interest the
+	// map does not confirm.
+	Exists(ctx context.Context, ids []int64) (map[int64]bool, error)
+	// Data returns the category data for the given ids, in any order; an id
+	// with no row is simply absent from the answer. The auth user resources
+	// render the users' interests from it.
+	Data(ctx context.Context, ids []int64) ([]CategoryRef, error)
+}
+
+// FieldMeta is the metadata of one model-fields field: the type the value is
+// stored as and the metadata columns the user resources and the user-list
+// filters need (api/packages/model-fields/src/Models/Metadata.php). The
+// rules and extra columns are JSON in the database; the provider decodes
+// them into maps.
+type FieldMeta struct {
+	Name       string
+	Type       string
+	Default    string
+	Rules      map[string]any
+	Extra      map[string]any
+	Visibility int
+}
+
+// ModelFields is the interface the model-fields package provides and the
+// auth package calls for the users' additional fields: the user resources
+// render the users' additional field values, the user service writes them,
+// and the user-list filters type their criteria by the fields' metadata.
+// The model-fields package is not ported yet; its own task provides the
+// implementation. Until then contracts.Use answers the missing-provider
+// error and the auth tests supply a fake (port/CONTRACTS.md). The methods
+// carry only what auth really needs.
+type ModelFields interface {
+	// FieldTypes returns the metadata of the additional fields of the given
+	// class type (the PHP morph class name, e.g. the auth user class),
+	// keyed by field name. The auth user-list filter builds one criterion
+	// per query parameter the map names, typed by the field's type.
+	FieldTypes(ctx context.Context, classType string) (map[string]FieldMeta, error)
+	// ValuesForUser returns the user's additional field values, keyed by
+	// field name. The auth user resources render them.
+	ValuesForUser(ctx context.Context, userID int64) (map[string]string, error)
+	// SetValuesForUser writes the user's additional field values: a field
+	// the map names is created or updated, a field the user holds that the
+	// map does not name is left alone (the PHP ModelFields trait's
+	// updateOrCreate per entry).
+	SetValuesForUser(ctx context.Context, userID int64, values map[string]string) error
 }

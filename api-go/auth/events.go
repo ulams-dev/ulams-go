@@ -25,3 +25,15 @@ type AccountBlocked struct {
 	// User is the user whose account was just blocked.
 	User models.User
 }
+
+// PasswordChanged is the Go port of Ulams\Auth\Events\PasswordChanged
+// (api/packages/auth/src/Events/PasswordChanged.php): the event
+// UserRepository::updatePassword dispatches after it writes the new password
+// hash. The PHP event extends the Auth base, which carries the user; the Go
+// event carries the user record the way the other auth events do. The
+// repository (task 101302) dispatches it; the listeners land with the HTTP
+// layer's tasks. See port/packages/auth/deviations.md.
+type PasswordChanged struct {
+	// User is the user whose password just changed.
+	User models.User
+}

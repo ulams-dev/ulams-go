@@ -36,6 +36,32 @@ type User struct {
 	// Settings is the PHP User's settings relation (the UserHasSettings
 	// trait): the user's rows of the user_settings table.
 	Settings []UserSetting `json:"settings,omitzero" model:"has_many"`
+
+	// Interests is the PHP User's interests relation (the categories
+	// package's HasInterests trait): the categories the user holds through
+	// the category_user pivot, which the auth package's migration creates.
+	// The PHP relation declares withTimestamps, so the element type carries
+	// the pivot's timestamps and the framework's write functions set them.
+	// The categories package is not ported yet; Category is the minimal
+	// placeholder model of the categories table (see models.go and
+	// port/packages/auth/deviations.md).
+	Interests []CategoryInterest `json:"interests,omitzero" model:"belongs_to_many,table=category_user"`
+}
+
+// InterestsCount is the Go counterpart of the PHP HasOnboardingStatus
+// trait's getOnboardingCompletedAttribute accessor: the number of the
+// user's interests (categories). The PHP trait counts the loaded interests
+// relation; the Go port counts the pivot rows, the framework having no lazy
+// loading.
+func (u User) InterestsCount(ctx context.Context) (int64, error) {
+	count, err := model.Query[CategoryUser]().
+		WhereEq("user_id", u.ID).
+		Count(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	return int64(count), nil
 }
 
 // PasswordRules is the Go counterpart of the PHP User's PASSWORD_RULES

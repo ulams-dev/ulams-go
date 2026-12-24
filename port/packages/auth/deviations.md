@@ -168,3 +168,136 @@ relation 101302) append to this file.
   result.
 - **Why** — the task requires the data step to be ported; the guard keeps it
   idempotent against an already-migrated database.
+
+## 12. The categories and model-fields packages are not ported; contracts stand in
+
+- **PHP** — `Ulams\Auth\Repositories\UserRepository` and the user resources
+  use the categories package's `Category` model (the interests relation and
+  the interest validation) and the model-fields package's `ModelFields`
+  facade (the users' additional fields and their metadata).
+- **Go** — `api-go/contracts` carries `Categories` (`Exists`, `Data`) and
+  `ModelFields` (`FieldTypes`, `ValuesForUser`, `SetValuesForUser`) with the
+  `CategoryRef` and `FieldMeta` data structs; the auth code reads them
+  through `contracts.Use`, and until the categories and model-fields tasks
+  provide the implementations `Use` answers the missing-provider error. The
+  tests supply fakes (`fakeCategories`, `fakeModelFields`) through
+  `laraveltest.OptionFunc`, the port/CONTRACTS.md test pattern.
+- **Why** — Go forbids import cycles and neither package is ported yet; the
+  contract is the boundary the later provider tasks implement (task
+  101302, port/CONTRACTS.md).
+
+## 13. The additional-field criteria query the table directly
+
+- **PHP** — the three `AdditionalField*Criterion` classes filter through the
+  User model's `fields()` morphMany relation
+  (`whereHas('fields', name = key AND value …)`), declared by the
+  model-fields package's `ModelFields` trait on the User model.
+- **Go** — the model-fields package is not ported, so the criteria cannot
+  reach the relation; `api-go/auth/criteria.go` queries the
+  `model_fields_values` table directly through the `ModelFieldValue`
+  placeholder model (`api-go/auth/models.go`), the same rows and the same
+  conditions the relation would produce. The `class_type` value is the PHP
+  morph name of the auth User (`core.User`).
+- **Why** — a ported package may not import the model-fields package; the
+  direct query is the same SQL the `whereHas` builds, and it disappears when
+  the model-fields task ports the relation.
+
+## 14. The AssignableBy criterion filters through the pivot tables
+
+- **PHP** — `AssignableByCriterion` filters through the User model's
+  declared `roles()` → `permissions()` relation chain
+  (`whereHas('roles', whereHas('permissions', name = value))`).
+- **Go** — the ported Go models carry no declared roles-to-permissions
+  relation chain, so the criterion filters through the permissions
+  package's pivot tables: `model_has_roles` (morph type `core.User`) joined
+  to `role_has_permissions` to `permissions` by name. Same rows, same
+  result.
+- **Why** — the relation chain lives in the PHP models' method bodies; the
+  pivot-table query is the direct counterpart (task 101302).
+
+## 15. The LastLogin criterion binds its parameters
+
+- **PHP** — `LastLoginCriterion` interpolates the Carbon boundary and the
+  event name into the raw SQL string.
+- **Go** — the criterion binds the event name and the boundary as query
+  parameters; the operator comes from the constructor (never user input) and
+  is embedded. The comparison is the same.
+- **Why** — bound parameters are the framework's raw-query form and avoid
+  the SQL-injection surface the PHP interpolation carries.
+
+## 16. The PasswordChanged event is defined now
+
+- **PHP** — `UserRepository::updatePassword` dispatches
+  `Ulams\Auth\Events\PasswordChanged`; the event class belongs to the auth
+  package's events.
+- **Go** — the `PasswordChanged` event type is defined in
+  `api-go/auth/events.go` now (task 101302) so the repository compiles; the
+  user service (task 101304) dispatches through
+  `UserRepository::UpdatePassword`, which fires it after a successful write.
+  The PHP repository checks the update's truthy answer; the PHP
+  `BaseRepository::update` always answers the model (`findOrFail` throws
+  when the row is missing), so the event fires whenever the write succeeds —
+  the Go port fires it after a successful write the same way.
+- **Why** — the dispatch point is the repository method; defining the event
+  type now keeps the repository self-contained (task 101302's decision).
+
+## 17. The settings values are stored as strings
+
+- **PHP** — `UserRepository::updateSettings` writes the mixed value through
+  `updateOrCreate`; the `user_settings.value` column is text and the
+  `UserSettingValueCast` reads it back.
+- **Go** — the Go `user_settings.value` column is a string, so
+  `settingValue` (in `api-go/auth/user_repository.go`) stores the PHP
+  mixed value as its stored string: a string as it is, a boolean as
+  `"1"`/`"0"` (the forms `UserSettingValue` reads back), a number formatted
+  without a trailing zero, anything else JSON-encoded.
+- **Why** — the column type forces the storage form; the read path
+  (`casts.go`, deviation 4) answers the same values the PHP cast does.
+
+## 18. The DTOs' FromRequest functions take a context and answer an error
+
+- **PHP** — the DTOs' `instantiateFromRequest(Request $request)` are static
+  and never fail; `UserFilterCriteriaDto` reads the additional-field
+  metadata through the `ModelFields` facade, which resolves from the
+  container.
+- **Go** — the framework's request handlers take a context, so every
+  `…FromRequest` takes `context.Context` first and answers an error: the
+  filter DTO fails when the `contracts.ModelFields` provider is missing
+  (deviation 12) or the notifications schema check fails, and the
+  role criterion fails when the role does not exist. The PHP version would
+  answer a container error or an empty result in those cases; the error is
+  the port's counterpart.
+- **Why** — the context is what carries the tenant database and the
+  contracts registry; an error is how the port reports a missing provider
+  (port/CONTRACTS.md).
+
+## 19. The ExtendableDto extensions are per-instance, not static
+
+- **PHP** — `ExtendableDto` carries static `$constructorTypes`,
+  `$returnTypes`, `$keys` and `$values` maps that subclasses extend through
+  `extendConstructor`, `extendReturn`, `extendKeys` and `extendValues`;
+  `instantiateFromRequest` merges the request's keys into the static state.
+- **Go** — the extensions live on the DTO instance: `ExtendConstructor`,
+  `ExtendToArray` and the `ConstructorTypes`/`ReturnTypes`/`Keys`/`Values`
+  maps are per-instance fields of `ExtendableDto`, and
+  `UserUpdateFromRequest` registers the profile-column callables on the
+  instance it builds. The PHP static state leaks between requests in a
+  long-running process; the Go instance state does not.
+- **Why** — a Go struct has no static class state; per-instance maps are
+  the straightforward counterpart and avoid the static-state leak (task
+  101302).
+
+## 20. The repository's search takes its page from the caller
+
+- **PHP** — `UserRepository::search` reads the page from the request
+  (`request()->input('page')`) and the per-page count from
+  `config('app.paginate_count')`.
+- **Go** — `UserRepository::Search` takes a `pagination.Page` from the
+  caller; the HTTP task's handler reads it with the framework's `r.Page`.
+  The PHP `likeParam` wraps the query in `%…%` and the database's LIKE is
+  case-sensitive on PostgreSQL; the Go port uses the framework's
+  `WhereLike(…, false)`, a case-insensitive match (ILIKE on PostgreSQL),
+  the behaviour the core `UserSearchCriterion` already gives the core user
+  list.
+- **Why** — the repository should not reach into the request; the handler
+  owns the request (task 101302).
