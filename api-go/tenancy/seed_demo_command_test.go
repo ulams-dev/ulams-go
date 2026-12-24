@@ -3,10 +3,11 @@ package tenancy_test
 // The Go port of tests/Feature/SeedTenantDemoCommandTest.php. The demo seeder
 // runs inside a tenant, so the tests drive it through the in-process command
 // runner (the Go counterpart of `php artisan --domain=<host>`), the way
-// command_runner_test.go does. The settings package is not ported yet, so a
-// fake contracts.Settings provider records what the seeder writes; the PHP
-// test reads the settings back through GET /api/settings and the Setting
-// model, which have no Go counterpart until the settings package is ported.
+// command_runner_test.go does. The settings package is ported, but a fake
+// contracts.Settings provider still records what the seeder writes, isolating
+// the seeder's settings writes from the database; the PHP test reads the
+// settings back through GET /api/settings and the Setting model, the Go test
+// asserts against the fake's recorded map instead.
 
 import (
 	"context"
@@ -59,12 +60,18 @@ func (p fakeSettingsPackage) Register(app *laravel.Registrar) error {
 }
 
 // newSeedDemoClient builds the test application with the fake settings
-// provider installed ahead of the packages, so the seeder finds it.
+// provider installed after the packages, so it is the last provider of
+// contracts.Settings and wins. contracts.Provide is last-wins (a second
+// Provide replaces the first), and the settings package — ported since this
+// test was written — provides the real contracts.Settings from its own
+// Register; installing the fake ahead of the packages let the real provider
+// replace it, so the seeder wrote to the database and the fake recorded
+// nothing. Appending the fake registers it last, so the seeder finds it.
 func newSeedDemoClient(t *testing.T, settings *fakeSettings) *laraveltest.Client {
 	t.Helper()
 
 	return tests.New(t, laraveltest.OptionFunc(func(_ testing.TB, options *laravel.Options) {
-		options.Packages = append([]laravel.Package{fakeSettingsPackage{settings: settings}}, options.Packages...)
+		options.Packages = append(options.Packages, fakeSettingsPackage{settings: settings})
 	}))
 }
 

@@ -481,6 +481,63 @@ file.
   annotations. The operationIds are recorded here for a future OpenAPI task.
 - **Why** — there is no OpenAPI layer to annotate yet.
 
+## 32. The list policy's OR check becomes `permissions.RequireAny` (task 101207)
+
+- **PHP** — `SettingsPolicy::list` allows `settings_list` OR
+  `settings_list_readonly`
+  (`api/packages/settings/src/Policies/SettingsPolicy.php`); the admin index
+  and groups routes resolve `SettingsListRequest`, whose `authorize()` runs
+  that policy.
+- **Go** — `permissions.Require` takes a single permission name, so it cannot
+  express the OR on its own (deviation 6 left this open). Task 101207 adds
+  `permissions.RequireAny(names ...string)` to the shared permissions package
+  (`api-go/permissions/middleware.go`): it lets a request through when the
+  user holds at least one of the named permissions and answers the same 403
+  (`{"error": "This action is unauthorized."}`) when the user holds none.
+  `Require` now delegates to `RequireAny` with one name, so the two share one
+  implementation and the 403 body is identical. The admin index and groups
+  routes carry `RequireAny(settings_list, settings_list_readonly)`; the show
+  route carries `Require(settings_read)` (the view policy, a single name).
+- **Why** — the OR is a client-visible behaviour (a user holding only
+  `settings_list_readonly` — the tutor role — can list), so the port keeps it
+  rather than narrowing the route to one permission. A shared primitive in
+  the permissions package is cleaner than an OR middleware copied into the
+  settings package, and other packages' policies may OR checks the same way.
+
+## 33. The admin routes register individually, groups first (task 101207)
+
+- **PHP** — `api/packages/settings/src/routes.php` registers
+  `Route::get('settings/groups', ...)` before `Route::resource('settings',
+  ...)` inside the `api/admin` group, so the groups action matches before the
+  resource's `{setting}` parameter would.
+- **Go** — `api-go/settings/routes.go` registers the three admin read routes
+  individually (`/admin/settings/groups`, `/admin/settings`,
+  `/admin/settings/{setting}`), the groups route first, matching the PHP
+  order. The routes register individually rather than through
+  `routing.Resource` because the two read actions carry different permission
+  checks (the list policy on groups and index, the view policy on show), and
+  a single `Resource` call carries one middleware set. The Go router answers
+  the static segment over the parameter whichever order the routes register
+  in (docs/routing.md: "the most specific route, not the first one you
+  registered"), so the order is parity, not a requirement.
+- **Why** — per-action permissions do not fit one `Resource` registration;
+  the individual routes keep the PHP paths, verbs and order.
+
+## 34. The admin Swagger operationIds have no OpenAPI layer yet — not yet ported
+
+- **PHP** — `Admin\Swagger\SettingsControllerContract`
+  (`api/packages/settings/src/Http/Controllers/Admin/Swagger/`) carries
+  `@OA` annotations with the operationIds `admin.settings.get`
+  (`GET /api/admin/settings`), `admin.settings.by-id.get`
+  (`GET /api/admin/settings/{id}`), `admin.settings.groups.get`
+  (`GET /api/admin/settings/groups`), `admin.settings.post`,
+  `admin.settings.by-id.put` and `admin.settings.by-id.delete`.
+- **Go** — the port has no OpenAPI layer; the three admin read routes carry
+  no annotations. The read operationIds are recorded here for a future
+  OpenAPI task; the three write operationIds belong to task 101208.
+- **Why** — there is no OpenAPI layer to annotate yet.
+
 The `data` field of the settings responses is computed by the `Setting.Data`
 method, not a column or an accessor — deviation 1 above; the handlers
-(task 101206) call it to build the `data` JSON field.
+(task 101206, and the admin handlers of task 101207) call it to build the
+`data` JSON field.
