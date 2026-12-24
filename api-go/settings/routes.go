@@ -13,8 +13,11 @@ import (
 // single-setting read under /api/settings and the public config list under
 // /api/config, none of them carrying the auth:api middleware the admin group
 // carries — the SettingsAnonymousTest PHPUnit test confirms anonymous
-// access; and the admin read endpoints under /admin/settings behind
-// passport.Auth and the policy checks the PHP SettingsPolicy carries. The
+// access; the admin read endpoints under /admin/settings behind
+// passport.Auth and the policy checks the PHP SettingsPolicy carries; and
+// the admin config endpoints under /admin/config behind passport.Auth and
+// the settings_config_list / settings_config_update permissions the PHP
+// ConfigListRequest and ConfigUpdateRequest authorize (task 101209). The
 // tenant is already resolved by the time they run: the tenancy package's
 // Identify middleware is global.
 //
@@ -60,4 +63,15 @@ func routes(route *routing.Router, cfg *config.Config) {
 		permissions.Require(string(PermissionSettingsUpdate)))
 	admin.Delete("/{setting}", Destroy).Middleware(permissions.Require(
 		string(PermissionSettingsDelete)))
+
+	// The admin config endpoints behind the auth:api middleware the PHP
+	// admin route group carries (Route::get('config', ...) and
+	// Route::post('config', ...), task 101209): the config list requires
+	// settings_config_list (ConfigListRequest::authorize) and the update
+	// requires settings_config_update (ConfigUpdateRequest::authorize).
+	adminConfig := route.Prefix("/admin/config").Middleware(passport.Auth)
+	adminConfig.Get("", AdminConfigList).Middleware(permissions.Require(
+		string(PermissionSettingsConfigList)))
+	adminConfig.Post("", AdminConfigUpdate).Middleware(permissions.Require(
+		string(PermissionSettingsConfigUpdate)))
 }

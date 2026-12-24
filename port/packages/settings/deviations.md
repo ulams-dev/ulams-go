@@ -176,7 +176,11 @@ file.
   a synchronous dispatch with no listeners and no external side effect belongs
   in-process; queueing it would add durability the event does not need. The
   event type itself is carried in `api-go/settings/events.go`; the dispatch
-  lands with the admin config controller in task 101209.
+  landed with the admin config controller in task 101209
+  (`AdminConfigUpdate` in `api-go/settings/handlers_admin_config.go`). The
+  PHP test asserts the dispatch with `Event::fake()` +
+  `Event::assertDispatched`; the Go test asserts it with `eventtest.New` +
+  `AssertDispatched` (the user and the non-empty config), not a queued job.
 
 ## 11. The `AdministrableConfig` facade has no Go counterpart — not yet ported
 
@@ -602,6 +606,47 @@ file.
   no annotations. The operationIds are recorded here for a future OpenAPI
   task (deviation 34 recorded the read ones).
 - **Why** — there is no OpenAPI layer to annotate yet.
+
+## 40. The admin config Swagger operationIds have no OpenAPI layer yet — not yet ported (task 101209)
+
+- **PHP** — `Admin\Swagger\ConfigControllerContract`
+  (`api/packages/settings/src/Http/Controllers/Admin/Swagger/`) carries
+  `@OA` annotations with the operationIds `admin.config.get`
+  (`GET /api/admin/config`) and `admin.config.post`
+  (`POST /api/admin/config`).
+- **Go** — the port has no OpenAPI layer; the two admin config routes carry
+  no annotations. The operationIds are recorded here for a future OpenAPI
+  task (deviations 31, 34 and 39 recorded the other ones).
+- **Why** — there is no OpenAPI layer to annotate yet.
+
+## 41. The admin config handlers carry the Admin prefix (task 101209)
+
+- **PHP** — the controller is `Admin\ConfigController` with the actions
+  `list` and `update`.
+- **Go** — the handlers are `AdminConfigList` and `AdminConfigUpdate`
+  (`api-go/settings/handlers_admin_config.go`): the package's admin
+  handlers carry the `Admin` prefix (`AdminGroups`, `AdminIndex`,
+  `AdminShow` of task 101207) and the name `Update` is taken by the
+  settings update handler of task 101208. The names are not client-visible;
+  the routes, verbs, permissions, envelopes and status codes match the PHP.
+- **Why** — the Go package is one namespace; the prefix keeps the admin
+  config handlers apart from the settings handlers the way the PHP
+  controllers are apart.
+
+## 42. The config table is per-tenant — parity, proven by the isolation test (task 101209)
+
+- **PHP** — each tenant database carries its own `config` table with the
+  single row id 1 (`ModelsConfig::find(1)`); the admin config update writes
+  that row through `storeConfig` when `ulams_settings.use_database` is set.
+- **Go** — the same: the settings migration creates the `config` table in
+  every tenant database and `saveConfigToDatabase` writes the tenant's row
+  id 1 on the tenant's connection. The key registrations are global (the Go
+  counterpart of the PHP service providers' boot registrations), so every
+  tenant sees the same registered keys; only the values are per-tenant.
+- **Why** — this is parity, not a difference; the isolation test
+  `TestAdminConfigAreInvisibleAcrossTenants` proves it: a config value set
+  on tenant a is invisible to tenant b (the admin config answers the key
+  with no value on b, and b's database holds no config row).
 
 The `data` field of the settings responses is computed by the `Setting.Data`
 method, not a column or an accessor — deviation 1 above; the handlers
