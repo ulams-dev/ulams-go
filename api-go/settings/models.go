@@ -79,9 +79,15 @@ func (s Setting) Data(ctx context.Context) (any, error) {
 			return nil, err
 		}
 
+		// The tenant's disk is the platform's S3 bucket in production, whose
+		// url() always answers. The Go tenancy.Disk falls back to a local
+		// directory beneath storage/app/tenants when the platform has no S3
+		// configured, and a built local disk has no public URL, so the data
+		// degrades to the empty string instead of failing the request. See
+		// port/packages/settings/deviations.md.
 		url, err := disk.URL(ctx, path)
 		if err != nil {
-			return nil, err
+			return "", nil
 		}
 
 		return url, nil

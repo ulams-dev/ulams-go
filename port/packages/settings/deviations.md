@@ -648,6 +648,48 @@ file.
   on tenant a is invisible to tenant b (the admin config answers the key
   with no value on b, and b's database holds no config row).
 
+## 43. The stored logo's url degrades to the empty string on the local fallback disk (task 101210)
+
+- **PHP** — `Admin\ThemeLogoController::store` answers `$disk->url($path)`,
+  and the `Setting` model's `getDataAttribute` answers `$disk->url(...)` for
+  the `image` and `file` types. The tenant's disk is the platform's S3 bucket
+  (the tenant's `Bucket`), whose `url()` always answers a public URL.
+- **Go** — `tenancy.Disk` falls back to a local directory beneath
+  `storage/app/tenants/<slug>` when the platform has no S3 configured, and a
+  built local disk has no public URL (`disk.URL` answers an error). So both
+  the store handler (`ThemeLogoStore` in
+  `api-go/settings/handlers_theme_logo.go`) and the `Setting.Data` method
+  (`api-go/settings/models.go`) degrade the url to the empty string instead of
+  failing the request.
+- **Why** — in production the tenant's disk is S3 and `url()` always answers,
+  so the port matches the PHP there. The local fallback is the test and
+  development disk (the framework's S3 tests need an external MinIO via
+  `LARAVEL_TEST_S3_URL` and there is no in-process S3 mock), and a local disk
+  has no public URL to answer. Degrading to `""` keeps the request succeeding;
+  the ported test asserts the store's `url` and the public setting's `data`
+  stay equal (both empty), the way the PHP test asserts they are equal.
+
+## 44. The finfo content check becomes an `http.DetectContentType` sniff (task 101210)
+
+- **PHP** — `ThemeLogoRequest::withValidator`
+  (`api/packages/settings/src/Http/Requests/Admin/ThemeLogoRequest.php`)
+  reads the uploaded file's MIME type with `finfo` (libmagic) and accepts
+  `image/svg+xml`, `text/xml`, `application/xml`, `text/plain` and
+  `text/html`, refusing everything else with "The logo must be a PNG or SVG
+  file."
+- **Go** — `logoSniffTextual` (`api-go/settings/handlers_theme_logo.go`)
+  sniffs the content with the standard library's `http.DetectContentType` and
+  accepts the `text/*`, `application/xml` and `image/svg+xml` types it
+  answers; an empty file is refused (finfo's `inode/x-empty` is not in the
+  allow-list). The sanitiser (`Sanitize`) makes the final decision on what the
+  text is.
+- **Why** — Go carries no finfo/libmagic binding; `http.DetectContentType` is
+  the standard-library content sniffer. The two can disagree on an edge case
+  (finfo reads magic bytes more thoroughly), but the allow-list decision and
+  the refusal message match, and a file that passes the sniff but is not
+  really an SVG is refused by `Sanitize` anyway, so the refusal set is the
+  same.
+
 The `data` field of the settings responses is computed by the `Setting.Data`
 method, not a column or an accessor — deviation 1 above; the handlers
 (task 101206, the admin read handlers of task 101207 and the admin write

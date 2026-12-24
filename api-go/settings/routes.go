@@ -2,6 +2,7 @@ package settings
 
 import (
 	"go.laravel.com/config"
+	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
 
 	"app/passport"
@@ -74,4 +75,24 @@ func routes(route *routing.Router, cfg *config.Config) {
 		string(PermissionSettingsConfigList)))
 	adminConfig.Post("", AdminConfigUpdate).Middleware(permissions.Require(
 		string(PermissionSettingsConfigUpdate)))
+
+	// The theme logo endpoints behind the auth:api middleware the PHP admin
+	// route group carries (Route::post('theme/logo', ...) and
+	// Route::delete('theme/logo', ...), task 101210). The upload carries the
+	// throttle:20,1,theme-logo limiter the PHP route carries — 20 requests
+	// per minute per user under the "theme-logo" bucket. Both carry the
+	// update policy (ThemeLogoRequest::authorize and the controller's
+	// Gate::authorize('update', Setting::class)) as permissions middleware,
+	// the way the package's other admin write routes do: the update policy
+	// allows settings_update (SettingsPolicy::update). The throttle rides
+	// before the permission check, the way the PHP route middleware runs
+	// before the FormRequest's authorize.
+	themeLogo := route.Prefix("/admin/theme").Middleware(passport.Auth)
+	themeLogo.Post("/logo", ThemeLogoStore).Middleware(
+		middleware.ThrottlePerMinute(20).WithBucket("theme-logo"),
+		permissions.Require(string(PermissionSettingsUpdate)),
+	)
+	themeLogo.Delete("/logo", ThemeLogoDestroy).Middleware(
+		permissions.Require(string(PermissionSettingsUpdate)),
+	)
 }
