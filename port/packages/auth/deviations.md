@@ -549,3 +549,67 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — the PHP listeners are synchronous, so the synchronous dispatch
   is the parity; the Go API is one long-lived process and nothing here
   needs to survive a restart.
+
+## 40. The route → scope data is generated from the PHP resource by a Go generator
+
+- **PHP** — `resources/token-scopes.php` is a PHP array literal: ~187
+  `[pattern, area, options?]` entries, first match wins, read by
+  `TokenScopes::map()`.
+- **Go** — `api-go/auth/token_scopes_data.go` is GENERATED, never typed by
+  hand: `api-go/auth/tokenscopesgen/main.go` parses the PHP array literal
+  (single-quoted strings with PHP escape rules, `//` and `/* */` comments)
+  and emits the Go table. Regenerate with
+  `go run ./auth/tokenscopesgen` from `api-go/`; the generator reads
+  `api/packages/auth/resources/token-scopes.php` and writes
+  `api-go/auth/token_scopes_data.go`. The `ulams:tokens:export-scopes`
+  command (task 101309) regenerates the CLI's JSON from this data.
+- **Why** — the data is the PHP file's; a generator keeps the two in step
+  and makes the regeneration reviewable as a diff.
+
+## 41. TokenContext caches its resolved context as a context value
+
+- **PHP** — `TokenContext::resolve()` caches the resolved context (and the
+  "no scoped token" answer) in the request's attribute bag, so a request
+  resolves its token once.
+- **Go** — the framework has no request-attribute bag. `Resolve` reads a
+  cached answer from a context value (a private key type); the
+  EnforceTokenScopes middleware installs it with `WithTokenContext` on the
+  request context it passes downstream. A `Resolve` on a context without
+  the cached value resolves again — the same answer, one query more.
+- **Why** — the context value is the framework's per-request cache; the
+  middleware is the only caller that needs the once-per-request guarantee,
+  and a re-resolve is correct, only costlier.
+
+## 42. IssuedToken carries plain fields; the PHP readonly properties have no Go counterpart
+
+- **PHP** — `IssuedToken` is a final class with readonly properties
+  (secret, token, meta); the unit test proves an assignment to
+  `$issuedToken->secret` raises an `Error`.
+- **Go** — `IssuedToken` is a struct with exported fields and no
+  constructor; `PersonalAccessTokenService::issue` (task 101306) builds it
+  inside its transaction. Nothing in the port writes the fields after the
+  construction, and the readonly test has no Go counterpart.
+- **Why** — the Go value object is passed by value and consumed once by
+  the controller; a constructor plus unexported fields would add ceremony
+  without a guarantee the port needs.
+
+## 43. The usage summary's rate window reads the framework's token bucket; RecordUsage narrows its insert fallback
+
+- **PHP** — `TokenUsage::summary()` reads `RateLimiter::attempts($key)`
+  (the raw hit count of the current fixed window) and
+  `RateLimiter::availableIn($key)`; `TokenUsage::record()` catches any
+  `QueryException` from the create and retries the update.
+- **Go** — the framework's `rate` package is a token bucket stored in the
+  cache (`rate_limit:` + the first 16 bytes of the key's SHA-256, the
+  buckets as JSON). `rateUsage` reads that entry and derives the window:
+  the attempts used are the consumed capacity rounded up to whole limit
+  intervals (the rate package's own quota answers
+  `Remaining = (span - consumed) / interval`), capped at the limit;
+  `resets_in_seconds` is the seconds until the bucket is full again.
+  `RecordUsage` falls back to the update only on
+  `db.IsUniqueViolation`, not on every insert error.
+- **Why** — the bucket is the framework's only limiter state, and its
+  quota formula is the port's best counterpart of `attempts()`; the
+  unique-violation narrowing keeps a genuine insert failure (a broken
+  foreign key, a closed connection) visible instead of masking it behind a
+  second failing update.
