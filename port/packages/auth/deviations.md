@@ -613,3 +613,89 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   unique-violation narrowing keeps a genuine insert failure (a broken
   foreign key, a closed connection) visible instead of masking it behind a
   second failing update.
+
+## 44. The token services take the request's host as an argument
+
+- **PHP** — `TokenScopes::maxDays()` and `::isPlatformHost()` read the
+  request's host from `request()->getHost()`; the services resolve the host
+  themselves.
+- **Go** — `PersonalAccessTokenService.Issue`,
+  `DeviceAuthorizationService.Start` and `::Approve` take `host string` as
+  an argument; the handler passes `tenancy.ResolveHost(r)` (the same helper
+  the Identify middleware resolves the tenant with).
+- **Why** — the Go services receive a context, not a request, so the host
+  is part of the call; the tests exercise the platform and the tenant hosts
+  without an HTTP request.
+
+## 45. The token lifetime is set through a process-wide variable, serialised by a mutex
+
+- **PHP** — `PersonalAccessTokenService::issue` sets
+  `Passport::$personalAccessTokensExpireIn` to the requested lifetime,
+  issues inside `DB::transaction` and restores the previous value in a
+  `finally` block.
+- **Go** — the passport package exposes `PersonalAccessTokensExpireIn` as a
+  process-wide variable that `passport.Issue` reads; the port sets it,
+  issues and restores it under the package-level `issueMu` mutex, so two
+  concurrent issuances cannot interleave their lifetimes.
+- **Why** — the variable is the Go counterpart of Passport's static
+  property; the mutex is the port's serialisation of the set-read-restore
+  window that PHP's one-request-at-a-time worker lifecycle provides for
+  free.
+
+## 46. PaginateAll takes the page from the caller
+
+- **PHP** — `PersonalAccessTokenService::paginateAll` calls
+  `->paginate($perPage)`; Laravel reads the current page from the request's
+  query string.
+- **Go** — `PaginateAll` takes `perPage, page int` as arguments; the
+  handler passes the values it parsed from the request.
+- **Why** — the service has no request, and the framework's `Paginate`
+  takes an explicit page.
+
+## 47. The device authorization's collected token is stored through the model's encrypted cast
+
+- **PHP** — `DeviceAuthorizationService::approve` stores
+  `Crypt::encryptString($issued->secret)` in
+  `device_authorizations.access_token_encrypted` and reads it back with
+  `Crypt::decryptString`.
+- **Go** — the port assigns `crypt.Encrypted[string]{Value: issued.Secret}`
+  to the model's `AccessTokenEncrypted` field: the framework encrypts on
+  write and decrypts on read through the tenant pool's encrypter, and
+  `Poll` reads `row.AccessTokenEncrypted.Value` directly.
+- **Why** — the encrypted cast is the framework's counterpart of the
+  explicit Crypt calls; the column, the plaintext at rest and the clearing
+  on consume/discard are unchanged.
+
+## 48. strip_tags is approximated with a regular expression
+
+- **PHP** — `DeviceAuthorizationService::start` truncates the client and
+  agent names with `mb_substr(trim(strip_tags($name)), 100)`; `strip_tags`
+  removes only plausible HTML/PHP tags.
+- **Go** — the port removes every `<…>` run with the regular expression
+  `<[^>]*>`, then trims and truncates with `str.Take`.
+- **Why** — the framework has no strip_tags; the regular expression covers
+  the names the CLI sends, and a stray `<` without a closing `>` survives
+  in both implementations alike.
+
+## 49. The device code hashes are keyed with the application's config key
+
+- **PHP** — `DeviceAuthorizationService::hash` HMACs the codes with
+  `config('app.key')`, which on a PHP tenant is that tenant's own APP_KEY.
+- **Go** — the port HMACs with `config.From(ctx).App.Key`, the
+  application-level key every tenant shares; the tenant's own `app_key`
+  column plays no part.
+- **Why** — the tenant databases are separate, so a code made on one
+  tenant is unknown on every other either way; the config key is the
+  framework's counterpart of `config('app.key')` and is available inside
+  the tenant context.
+
+## 50. The device poll answers a result struct; the handler renders the RFC 8628 response
+
+- **PHP** — `DeviceAuthorizationService::poll` returns an array; the
+  controller renders an RFC 8628 error as a 400 `{"error": …}` and a
+  collected token as a 200 JSON token response.
+- **Go** — `Poll` answers `DevicePollResult` (the error code, or the secret
+  with its metadata); the handler renders the error as a 400
+  `{"error": …}` and the token as a 200, the same shapes.
+- **Why** — the service has no response object; the result struct carries
+  both answers and the handler picks the rendering.
