@@ -85,7 +85,15 @@ func addUlamsUserColumns(ctx context.Context) error {
 	email, emailExists := have["email"]
 	emailNeedsChange := emailExists && (!email.Nullable || !strings.Contains(email.Type, "(120)"))
 
-	if len(missing) == 0 && !emailNeedsChange {
+	// The password column: align its nullability and length with the PHP
+	// schema when it differs. The PHP 2019 create migration declares
+	// string('password', 60)->nullable() — a social-only account carries no
+	// password — while the scaffold created it non-null. A PHP-migrated
+	// database already carries varchar(60) nullable and is left alone.
+	password, passwordExists := have["password"]
+	passwordNeedsChange := passwordExists && (!password.Nullable || !strings.Contains(password.Type, "(60)"))
+
+	if len(missing) == 0 && !emailNeedsChange && !passwordNeedsChange {
 		return nil
 	}
 
@@ -99,6 +107,13 @@ func addUlamsUserColumns(ctx context.Context) error {
 			// nullable with a 120-character limit. The unique index is a
 			// separate schema object and survives the change.
 			table.String("email").Length(120).Nullable().Change()
+		}
+		if passwordNeedsChange {
+			// The PHP schema declares the password nullable with a
+			// 60-character limit (a bcrypt hash); the scaffold created it
+			// non-null. Change replaces the column's definition, so every
+			// modifier the column should keep is listed.
+			table.String("password").Length(60).Nullable().Change()
 		}
 	})
 }

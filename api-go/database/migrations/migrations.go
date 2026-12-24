@@ -11,4 +11,5 @@ var All = []db.Migration{
 	{Name: "0001_01_01_000005_create_oauth_clients_table", Run: createOauthClientsTable},
 	{Name: "0001_01_01_000006_add_name_columns_to_users_table", Run: addNameColumnsToUsersTable},
 	{Name: "0001_01_01_000007_add_ulams_user_columns", Run: addUlamsUserColumns},
+	{Name: "0001_01_01_000008_create_oauth_refresh_tokens_table", Run: createOauthRefreshTokensTable},
 }

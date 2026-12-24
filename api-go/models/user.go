@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/mail"
 
 	"app/tenancy"
 )
@@ -141,6 +142,20 @@ func (u User) AvatarURL(ctx context.Context) (*string, error) {
 // package stores the same value in model_has_roles.model_type.
 func (u User) MorphName() string {
 	return "user"
+}
+
+// MailAddress makes User a mail.Recipient, the Go counterpart of the PHP
+// User being a notifiable the notification mail channel can address: the
+// channel routes to the user's email and display name. The auth package's
+// mail notifications (ResetPassword, VerifyEmail) send to the user, so the
+// user carries the address the mail channel reads.
+func (u User) MailAddress() mail.Address {
+	email := ""
+	if u.Email != nil {
+		email = *u.Email
+	}
+
+	return mail.Address{Name: u.Name, Email: email}
 }
 
 func CurrentUser(ctx context.Context) *User {

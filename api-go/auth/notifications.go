@@ -61,3 +61,31 @@ func (n ResetPasswordNotification) Messages(user *User) (notification.Messages, 
 		},
 	}, nil
 }
+
+// VerifyEmailNotification is the Go port of the mail Laravel's
+// Illuminate\Auth\Notifications\VerifyEmail sends: the SendEmailVerificationNotification
+// listener (listeners.go) queues it when an account registers unverified.
+// The PHP notification renders Laravel's default markdown mail with a
+// temporarily signed verification URL; the Go port carries the verification
+// URL as plain text, built with VerifyEmailURL before the send (the
+// framework calls Messages without a context), and the mail text mirrors
+// Laravel's VerifyEmail mail (see port/packages/auth/deviations.md).
+type VerifyEmailNotification struct {
+	// VerifyURL is the URL the mail's verification link points at, built
+	// with VerifyEmailURL before the send.
+	VerifyURL string
+}
+
+// Messages builds the notification's mail message for the user: the
+// "Please verify your email address" mail whose body carries the
+// verification URL.
+func (n VerifyEmailNotification) Messages(user *User) (notification.Messages, error) {
+	return notification.Messages{
+		Mail: mail.Message{
+			Subject: "Please verify your email address",
+			Text: "Thanks for signing up! Before getting started, could you verify your email address by clicking on the link below?\n\n" +
+				n.VerifyURL + "\n\n" +
+				"If you did not create an account, no further action is required.",
+		},
+	}, nil
+}

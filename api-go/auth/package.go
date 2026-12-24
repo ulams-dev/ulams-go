@@ -28,10 +28,10 @@ import (
 // AccountRegistered to SendEmailVerificationNotification, ForgotPassword to
 // CreatePasswordResetToken, AccountBlocked to RevokeUserTokens and
 // AccountDeleted to RevokeUserTokens, EmailAnonymisation,
-// RemoveUserSocialAccounts and MaskUserData. The listener implementations
-// land in task 101308, which fills this list with laravel.Listen and
-// laravel.ListenQueued entries; the durable/in-process classification of
-// each is recorded in port/packages/auth/deviations.md.
+// RemoveUserSocialAccounts and MaskUserData. listeners.go fills this list
+// with laravel.Listen and laravel.ListenQueued entries; the
+// durable/in-process classification of each is recorded in
+// port/packages/auth/deviations.md.
 var authListeners []laravel.Listener
 
 // AuthPermissions lists the AuthPermissionsEnum permission names, the Go
@@ -102,9 +102,19 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// settings package's contracts.AdministrableConfig implementation.
 	registerSettings(app)
 
-	// The package's event listeners; the implementations land in task
-	// 101308.
+	// The package's event listeners (listeners.go): the model-event
+	// bridges, the two durable mail listeners and the four in-process
+	// account listeners.
 	app.Listeners(authListeners...)
+
+	// The package's console commands (commands.go): the admin creator, the
+	// legacy social password disarmer, the token scope exporter and the
+	// three retention pruners the PHP schedule runs.
+	app.Commands(Commands...)
+
+	// The package's seeders (seeders.go): the permission seeder and the
+	// development user-and-groups seeder.
+	app.Seeders(seeders...)
 
 	// The auth package IS the users package: the PHP Ulams\Auth package
 	// carries the User model and the user service, so it provides the

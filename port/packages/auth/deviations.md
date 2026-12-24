@@ -1069,3 +1069,100 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   until a decision says otherwise.
 - **Why** — parity with the PHP wiring; the middleware is ready to attach
   when the product decides to enforce onboarding.
+
+## 75. The users export is written with excelize (task 101311)
+
+- **PHP** — `Ulams\Auth\Exports\UsersExport` implements Maatwebsite's
+  `FromCollection` and `WithHeadings`; `Excel::download` renders it through
+  `maatwebsite/excel` (which wraps `phpoffice/phpspreadsheet`), serving CSV
+  and XLSX through the writer type.
+- **Go** — `UsersExport.Xlsx` (`api-go/auth/users_export.go`) answers the
+  same headings and rows and writes the workbook with
+  `github.com/xuri/excelize/v2`, the Go counterpart recorded in
+  `port/DEPENDENCIES.md`. The PHP export serves the courses package's CSV
+  export area (route `api/admin/csv/*` maps to the `users` scope); the CSV
+  counterpart and that route land with the csv-users package's port.
+- **Why** — the framework carries no spreadsheet writer; excelize is MIT and
+  the standard Go xlsx library. The headings and rows are the PHP export's;
+  only the writer differs.
+
+## 76. The MaskUserData faker generators are hand-rolled (task 101311)
+
+- **PHP** — `MaskUserData` fills the deleted user's columns through
+  `fakerphp/faker` (`faker->unique()->word`, `->safeEmail`,
+  `->numberBetween`, …).
+- **Go** — the per-column generators are hand-rolled with the standard
+  library (`math/rand/v2` over word lists) in `api-go/auth/listeners.go`;
+  the candidate module `github.com/bxcodec/faker/v3` (MIT, deprecated
+  upstream) was fetched and then dropped by `go mod tidy`. The choice is
+  recorded in `port/DEPENDENCIES.md`.
+- **Why** — faker is deprecated upstream and the generators are a handful of
+  random values; hand-rolling keeps the dependency count at zero. The values
+  are random and carry a random suffix standing in for the PHP
+  `faker->unique()` uniqueness.
+
+## 77. MaskUserData assigns type-appropriate values to boolean columns (task 101311)
+
+- **PHP** — `MaskUserData` assigns a Faker word to every column it masks,
+  the boolean columns (`is_active`, `onboarding_completed`) included;
+  PostgreSQL only accepts the result when the word happens to be a boolean
+  literal, a latent bug the PHP carries.
+- **Go** — `maskBool` assigns a type-appropriate random boolean to the
+  boolean columns; a false value stays false, the PHP `empty()` guard.
+- **Why** — the Go port reproduces the PHP intent (mask the personal
+  columns) with values the column type accepts, rather than the PHP words
+  that only work on boolean columns by coincidence.
+
+## 78. The Disarm command processes every account in one query (task 101311)
+
+- **PHP** — `DisarmLegacySocialPasswordsCommand` chunks the users through
+  `chunkById(100, …)`, checking and disarming each batch.
+- **Go** — `DisarmLegacySocialPasswordsCommand.Run` plucks the
+  `social_accounts.user_id` values and runs one `WhereIn` +
+  `WhereNotNull("password")` query over the users, checking and disarming
+  each. The same rows are processed.
+- **Why** — the chunking bounds the PHP batch's memory; the Go query builder
+  loads the matching users at once, and the social-login account count is
+  small. The checked/disarmed counts and the output are identical.
+
+## 79. The token-scopes.json preset keys are sorted (task 101311)
+
+- **PHP** — `ExportTokenScopes` writes `json_encode($document,
+  JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)`; the presets array keeps its
+  PHP insertion order.
+- **Go** — `marshalTokenScopes` writes `json.MarshalIndent` with four-space
+  indentation and a trailing newline; the presets are a Go map, so their
+  keys marshal in sorted order. The document is deterministic across runs,
+  but the preset key order differs from the PHP insertion order.
+- **Why** — Go marshals map keys sorted; the `--check` comparison is
+  Go-against-Go, so it is self-consistent. The contract, areas, scopes and
+  routes are identical to the PHP document.
+
+## 80. The ulams:admin password prompt requires an answer (task 101311)
+
+- **PHP** — `CreateAdminCommand` asks for the password with a random default
+  (`Str::random`), validating it against `User::PASSWORD_RULES` and re-asking
+  until it complies.
+- **Go** — `askAdminPassword` asks with `console.Required()` (no default) and
+  re-asks until the password complies with the same rules (required, string,
+  min 6). The email prompt keeps the PHP `admin@ulams.app` default.
+- **Why** — a non-interactive run answers the prompt from stdin; a required
+  prompt with no default makes the operator choose the password rather than
+  accept a random one they cannot read. The validation rules are the PHP's.
+
+## 81. The mail listeners send the notification inside the queued job (task 101311)
+
+- **PHP** — `SendEmailVerificationNotification` and `CreatePasswordResetToken`
+  run in the request and call `$user->notify(…)` synchronously; the
+  notification renders Laravel's default markdown mail.
+- **Go** — the two listeners are durable (`laravel.ListenQueued`, deviation
+  21): the job's `Handle` calls `notification.Send` when the job runs, and
+  the notifications (`VerifyEmailNotification`, `ResetPasswordNotification`)
+  carry the verification or reset URL as plain text built before the send
+  (the framework calls `Messages` without a context). The
+  `email-verified` confirmation view the PHP verify endpoint renders lands
+  with the HTTP layer task, not here.
+- **Why** — the durable classification queues the mail so a provider outage
+  retries instead of losing it; the send inside the job is the counterpart of
+  the PHP synchronous notify, and the plain-text mail carries the same link
+  the markdown mail does (the same decision as deviation 31).
