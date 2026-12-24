@@ -301,3 +301,147 @@ relation 101302) append to this file.
   list.
 - **Why** — the repository should not reach into the request; the handler
   owns the request (task 101302).
+
+## 21. The auth event listeners are classified durable or in-process
+
+The PHP `EventServiceProvider` maps the auth events to listeners; task 101308
+registers them. Each PHP job or queued listener is classified durable or
+in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
+101308 only registers the listeners.
+
+- `SendEmailVerificationNotification` — **durable** (queued mail: the
+  verification mail must survive a worker restart).
+- `CreatePasswordResetToken` — **durable** (queued mail: the reset mail must
+  survive a worker restart).
+- `RevokeUserTokens` — **in-process** (fast DB writes, recomputable).
+- `EmailAnonymisation` — **in-process** (fast DB writes, recomputable).
+- `RemoveUserSocialAccounts` — **in-process** (fast DB writes, recomputable).
+- `MaskUserData` — **in-process** (fast DB writes, recomputable).
+- `RecordAgentAudit::terminate` — **in-process** (append-only log, cheap to
+  lose).
+
+## 22. The events are dispatched with event.Dispatch (task 101308)
+
+- **PHP** — the services and the model hooks dispatch the events
+  synchronously with `event(new …)`; the listeners run in the same request.
+- **Go** — the services dispatch with `event.Dispatch(ctx, …)` and the
+  listeners are registered with `laravel.Listen`/`laravel.ListenQueued` in
+  task 101308; the PHP synchronous `event(new …)` has no Go equivalent.
+- **Why** — the framework's event dispatcher is the counterpart; the
+  durable/in-process classification (deviation 21) decides which listeners
+  queue.
+
+## 23. The avatar upload and delete storage calls are stubbed (task 101317)
+
+- **PHP** — `UserService::uploadAvatar` calls `FileHelper::getFilePath`
+  (stores the file publicly under `avatars/<user id>`) and `deleteAvatar`
+  calls `Storage::delete`.
+- **Go** — `UserService::UploadAvatar` computes the same path and writes
+  `path_avatar`, and `DeleteAvatar` clears `path_avatar`, but the disk write
+  and the avatar file processing are stubbed until task 101317.
+- **Why** — the storage calls need the tenant's disk, which the avatar task
+  wires; the column writes are the service's part and land now.
+
+## 24. The contracts.Users provider comes from the auth package
+
+- **PHP** — the users package provides the user lookup; the auth package IS
+  the users package (it carries the User model and the user service).
+- **Go** — the auth package's Register provides `contracts.Users`
+  (`usersService.Find`, a not-deleted lookup by id), the counterpart of the
+  PHP users package's find (port/CONTRACTS.md).
+- **Why** — the auth package is the users package; there is no separate users
+  package to provide the contract.
+
+## 25. The admin update DTOs land with the user service
+
+- **PHP** — `Ulams\Auth\Dtos\Admin\UserUpdateDto` and
+  `Admin\UserUpdateKeysDto` extend the base DTOs with the admin columns
+  (email, password, is_active, roles, email_verified).
+- **Go** — task 101302 ported the base DTO family; the admin variants
+  (`AdminUserUpdateDto`, `AdminUserUpdateKeysDto` and their FromRequest
+  constructors) are defined in `api-go/auth/user_service.go` because the user
+  service's `PutUsingDto` and `PatchUsingDto` need them.
+- **Why** — the admin DTOs are the user service's input; they land with the
+  service that consumes them.
+
+## 26. The deletion token encrypts an RFC 3339 timestamp
+
+- **PHP** — `UserService::initProfileDeletion` stores
+  `Crypt::encrypt(Carbon::now()->addHour())`, a serialized Carbon.
+- **Go** — `UserService::InitProfileDeletion` encrypts the current time plus
+  one hour as an RFC 3339 timestamp (`crypt.EncryptString`);
+  `ConfirmDeletionProfile` decrypts it and parses the timestamp.
+- **Why** — the token stays opaque to the client either way; the Go port has
+  no Carbon serialization, and the RFC 3339 timestamp carries the same expiry
+  the PHP Carbon does.
+
+## 27. RefreshToken takes the current token as an argument
+
+- **PHP** — `AuthService::refreshToken` reads the request's current access
+  token with `$user->token()` and infers the remember-me flag from its
+  lifetime.
+- **Go** — `AuthService::RefreshToken` takes the current
+  `*passport.AccessToken` as an argument; the handler resolves the request's
+  bearer token to its `oauth_access_tokens` row and passes it.
+- **Why** — the service should not reach into the request; the handler owns
+  the request (the same decision as deviation 20).
+
+## 28. The services answer *ServiceError values, not exceptions
+
+- **PHP** — the services throw plain `Exception`s and
+  `AuthorizationException`; the HTTP handlers map them to 422 and 401.
+- **Go** — the services answer `*auth.ServiceError` values carrying the
+  message and the HTTP status the PHP handler answers (`LoginApiController`
+  answers every Exception with 422, `AuthApiController` maps
+  `AuthorizationException` to 401, `DeletionTokenExpiredException` renders
+  401). The handlers render the status with `web.Fail`.
+- **Why** — Go has no exceptions; the error carries the status so the handler
+  renders the same body the PHP controller does.
+
+## 29. The superadmin config is read from the environment at registration
+
+- **PHP** — `UserService::checkIfSuperadmin` reads
+  `config('ulams_auth.superadmins')`, which the config reads from the env
+  `AUTH_SUPERADMIN_EMAIL`.
+- **Go** — the auth package's Register reads `AUTH_SUPERADMIN_EMAIL` into the
+  package-level `superadminEmails`, the way the compat package reads its
+  language settings; `checkIfSuperadmin` matches the email against it.
+- **Why** — the config is the env; reading it at registration is the port's
+  counterpart of the PHP config read.
+
+## 30. The token expiration reads the settings package through an interface
+
+- **PHP** — `AuthService::createTokenForUser` reads
+  `Config('ulams_auth.token_expiration_minutes')`, the admin-configurable
+  personal access token lifetime.
+- **Go** — `tokenExpirationMinutes` reads the settings package's
+  `AdministrableConfigService` through the context by an interface
+  (`laravel.ServicesOf` type-asserts); when the settings package is not
+  installed or the key carries no value, it answers the `TokenExpirationEnum`
+  default, five minutes.
+- **Why** — the auth package may not import the settings package (the import
+  rule); the interface is the boundary (port/CONTRACTS.md).
+
+## 31. The ResetPassword notification builds the front's reset page
+
+- **PHP** — `Ulams\Auth\Notifications\ResetPassword` extends Illuminate's
+  ResetPassword and overrides the reset URL with `url(route('password.reset',
+  …))`, the API route's URL; it renders Laravel's default markdown mail.
+- **Go** — `ResetPasswordURL` builds the front's `/reset-password` page (the
+  page the front actually renders) or the event's return URL, and
+  `ResetPasswordNotification.Messages` carries the reset URL as plain text.
+- **Why** — the port has no markdown views; the plain-text mail carries the
+  same link.
+
+## 32. The user create's remember token is dead code and the update answers the refreshed row
+
+- **PHP** — `UserService::create` sets `$attributes['remember_token'] =
+  Str::random(10)` but passes `getUserAttributes()` — not `$attributes` — to
+  the repository's create, so the remember token is never stored;
+  `UserService::update` returns the original (stale) model.
+- **Go** — `UserService::Create` reproduces the behaviour, not the dead
+  assignment (the remember token is not written), and `UserService::Update`
+  answers the refreshed row the repository's update answers.
+- **Why** — the PHP remember-token assignment is dead code and the stale
+  model is an Eloquent artefact the handler does not rely on; the Go port
+  reproduces the behaviour, not the artefacts.

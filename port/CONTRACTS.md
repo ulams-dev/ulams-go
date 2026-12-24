@@ -179,7 +179,7 @@ the application's `*contracts.Registry` service.
 | Contract | Provided by | Status |
 | --- | --- | --- |
 | `UserRef` | — | data struct |
-| `Users` (`Find`) | the users package | interface only; no provider yet |
+| `Users` (`Find`) | the auth package (the users package IS auth) | interface and provider (`api-go/auth`, task 101303) |
 | `Courses` (`PublishedIDs`) | the courses package | interface only; the courses task provides the implementation |
 | `Tags` (`UniqueTagsFromActiveCourses`) | the tags package | interface and provider (`api-go/tags`) |
 | `PageRef`, `PageUpdate` | — | data structs |

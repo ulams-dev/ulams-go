@@ -40,6 +40,12 @@ type User struct {
 	PasswordResetToken *string    `json:"-"`
 	EmailVerifiedAt    *time.Time `json:"email_verified_at"`
 	PathAvatar         *string    `json:"path_avatar"`
+	// DeleteUserToken carries the delete_user_token column the auth
+	// package's migration 2023_07_05_113318 adds: the encrypted deletion
+	// token UserService::initProfileDeletion stores and
+	// confirmDeletionProfile verifies. The auth user service reads and
+	// writes it, so the model maps it (task 101303).
+	DeleteUserToken *string `json:"-"`
 	Gender             *int64     `json:"gender"`
 	Age                *int64     `json:"age"`
 	Country            *string    `json:"country"`
