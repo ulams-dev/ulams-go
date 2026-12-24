@@ -959,3 +959,113 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   only the `*DeviceAuthorization`.
 - **Why** — Go has no reason to carry a parameter a function never reads;
   the handlers call them the same way.
+
+## 68. The middleware wiring and the guard-first order live in the provider (task 101310)
+
+- **PHP** — `UlamsAuthServiceProvider` prepends `StripTokenPrefix` to the
+  global middleware and listens to `RouteMatched` to append
+  `RecordAgentAudit` and `EnforceTokenScopes` to every matched route; the
+  `auth:api` guard runs before them (it is the route's own middleware, and
+  the appended ones come after).
+- **Go** — the five middleware are `web.Middleware` types in
+  `api-go/auth/middleware*.go`. The global prepend and the per-route
+  attachment happen in the provider wiring (task 101312), not here. The
+  order the provider must use is the PHP one: the auth guard
+  (`passport.Auth`) outermost, then `RecordAgentAudit`, then
+  `EnforceTokenScopes`. The guard must run first because
+  `TokenContext::resolve` reads the guard's user through `passport.User`,
+  and the framework's `auth.User` panics on a context no guard has touched;
+  the guard also short-circuits an invalid or missing token with a 401, so
+  the two middleware only ever see authenticated requests.
+- **Why** — parity with the PHP chain; the guard-first order is forced by
+  the framework's panicking `auth.User`, and it matches PHP where `auth:api`
+  precedes the RouteMatched-appended middleware.
+
+## 69. RecordAgentAudit is in-process and uses the middleware-after pattern (task 101310)
+
+- **PHP** — `RecordAgentAudit` is a handle/terminate pair: `handle()` stamps
+  the start time, `terminate()` runs after the response is sent and writes
+  the audit row, the usage counters and the last-used touch. A failure to
+  log never fails the request (`report($e)`).
+- **Go** — one middleware whose work runs after `next()` returns (the
+  framework's middleware-after pattern, notes §7 "Durable or in-process":
+  in-process). The code after `next` runs once the response is ready with
+  the request context still alive, so the database writes succeed; every
+  error is logged with `slog` and swallowed, the PHP `report($e)`.
+- **Why** — `r.AfterResponse` was rejected: it runs after the request
+  context is canceled, so the audit's database writes would fail. The
+  middleware-after pattern keeps the context alive. The cost: the audit
+  write delays the response by its duration instead of running after the
+  flush; the work is fast and in-process, so this is acceptable.
+
+## 70. The PHP request attributes become context values (task 101310)
+
+- **PHP** — the middleware communicate through the request-attribute bag:
+  `ulams.scope_area` and `ulams.rate_limited` (set by `EnforceTokenScopes`,
+  read by `RecordAgentAudit::terminate`), `ulams.token_resource_ids` (read
+  by the OData endpoints), `ulams.audit_started` (set by
+  `RecordAgentAudit::handle`), `ulams.request_id` (set by the core
+  `RequestId` middleware).
+- **Go** — the framework has no attribute bag. `ulams.scope_area` and
+  `ulams.rate_limited` travel in a shared `auditState` value that
+  `RecordAgentAudit` creates, passes downstream and reads after the
+  response. `ulams.token_resource_ids` is the cached `TokenContext`'s
+  `Meta.ResourceIDs`, readable through `Resolve`. `ulams.audit_started` is
+  the start time the middleware captures before `next`. `ulams.request_id`
+  is `core.RequestID`, falling back to the `X-Request-Id` header.
+- **Why** — the framework's context values and the cached `TokenContext`
+  carry the same information the attribute bag does, with the same
+  per-request lifetime.
+
+## 71. route_params stores an empty map where PHP stores an empty array (task 101310)
+
+- **PHP** — `RecordAgentAudit::params` stores the route's parameters; a
+  route with no parameters yields an empty array, which the JSON column
+  stores as `[]`.
+- **Go** — `routeParams` reads the parameter names from the route URI and
+  each value with `r.PathValue`; a route with no parameters yields an empty
+  map, stored as `{}`.
+- **Why** — the framework exposes route parameters one by one, not as a
+  resolved map, so the Go port reconstructs them from the URI. The empty
+  case differs (`{}` vs `[]`); a non-empty case is identical.
+
+## 72. The per-token rate limit uses rate.Attempt in one step (task 101310)
+
+- **PHP** — `EnforceTokenScopes` calls `RateLimiter::tooManyAttempts($key,
+  $limit)` to check and `RateLimiter::hit($key, 60)` to record, with
+  `RateLimiter::availableIn($key)` for the `Retry-After` header.
+- **Go** — `rate.Attempt(r, EnforceKeyFor(tokenID), rate.PerMinute(limit))`
+  records the attempt and checks the limit in one step; a
+  `*rate.TooManyAttemptsError` carries the `RetryAfter` the header reports.
+- **Why** — the framework's `rate.Attempt` is the single-call counterpart
+  of the PHP check-then-hit pair, on the same `ulams-token:<id>` key the
+  usage summary reads.
+
+## 73. RegistrationEnabled's effective default is enabled (task 101310)
+
+- **PHP** — the middleware reads
+  `Config::get('ulams_auth.registration', SettingStatusEnum::DISABLED)` and
+  aborts 403 on `DISABLED`; the literal fallback is `DISABLED`, but the
+  package's `config.php` defines the key with the `ENABLED` default, so the
+  effective default is enabled.
+- **Go** — the middleware refuses only when `Registration(r)` answers
+  anything but `SettingEnabled`; the `Registration()` reader answers the
+  `ENABLED` default when the settings package carries no value, reproducing
+  the effective PHP default.
+- **Why** — parity with the merged PHP config, where the key always exists
+  and defaults to enabled.
+
+## 74. OnboardingCompleted stays unwired; its exception renders as a 401 (task 101310)
+
+- **PHP** — `OnboardingCompleted` is commented out of the app kernel
+  (`api/app/Http/Kernel.php:47`) and referenced by no route; its exception
+  `OnboardingNotCompleted` is rendered by the exception handler as
+  `{"error": "Onboarding not completed"}` with a 401.
+- **Go** — the middleware is ported (`api-go/auth/middleware.go`) and left
+  unwired, the way the PHP kernel carries it; the provider wiring (task
+  101312) keeps it unwired. It answers the same `{"error": ...}` body with a
+  401. The product decision — whether any Go route should enforce it — is
+  open: the PHP application ships it disabled, so no Go route enforces it
+  until a decision says otherwise.
+- **Why** — parity with the PHP wiring; the middleware is ready to attach
+  when the product decides to enforce onboarding.
