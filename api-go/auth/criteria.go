@@ -12,10 +12,11 @@ import (
 
 // This file ports the auth package's query criteria
 // (api/packages/auth/src/Repositories/Criteria): the six criteria the user
-// list filters with. Each applies its condition to the query builder the
-// repository passes it, the Go port of the PHP Criterion::apply; the core
-// package carries the criterion primitives they build on
-// (api-go/core/criteria.go). See port/packages/auth/deviations.md.
+// list filters with and the two the group list filters with. Each applies
+// its condition to the query builder the repository passes it, the Go port
+// of the PHP Criterion::apply; the core package carries the criterion
+// primitives they build on (api-go/core/criteria.go). See
+// port/packages/auth/deviations.md.
 
 // loginEventName is the PHP Login event's class name
 // (Ulams\Auth\Events\Login): the value the notifications table stores in
@@ -204,4 +205,68 @@ func (c LastLoginCriterion) Apply(q *model.Builder[User]) *model.Builder[User] {
 		"(SELECT MAX(notifications."+c.key+") FROM notifications WHERE notifiable_id = users.id AND event = ? GROUP BY notifiable_id) "+c.operator+" ?",
 		loginEventName, c.value,
 	)
+}
+
+// groupHierarchySearch is the recursive CTE the group search matches the
+// breadcrumb full names with, the Go port of the SQL
+// UserGroupSearchCriterion::searchNameWithBreadcrumbs runs: the groups
+// hierarchy built from the roots down, each row carrying the ancestors'
+// names concatenated with ". " as full_name. Both CTE terms cast full_name
+// to varchar(1000), the cast the PHP MySQL branch carries and the type
+// match PostgreSQL's recursive CTE requires; the PHP pgsql branch casts to
+// an unbounded varchar instead (see port/packages/auth/deviations.md). The
+// match is UPPER(...) LIKE UPPER(...), the case-insensitive comparison the
+// PHP ILIKE-on-pgsql / LIKE-elsewhere pair gives on both drivers. The
+// search value binds as the single parameter.
+const groupHierarchySearch = `id in (
+	with recursive group_hierarchy as (
+		select id, name, parent_id, cast(name as varchar(1000)) as full_name
+		from groups
+		where parent_id is null
+		union all
+		select g.id, g.name, g.parent_id, cast(concat(gh.full_name, '. ', g.name) as varchar(1000))
+		from groups g
+		inner join group_hierarchy gh on g.parent_id = gh.id
+	)
+	select id from group_hierarchy where upper(full_name) like upper(?)
+)`
+
+// UserGroupSearchCriterion keeps the groups whose name or breadcrumb path
+// contains a text, the Go port of UserGroupSearchCriterion: PHP's grouped
+// where(name ILIKE %value%) or whereIn(id, the CTE's full-name matches). The
+// framework's WhereLike answers ILIKE on PostgreSQL and a case-insensitive
+// LIKE elsewhere, so the name branch needs no driver check; the breadcrumb
+// branch runs the recursive CTE as a raw subquery (see
+// groupHierarchySearch).
+type UserGroupSearchCriterion struct {
+	value string
+}
+
+// NewUserGroupSearchCriterion builds the criterion: the text to search for.
+func NewUserGroupSearchCriterion(value string) *UserGroupSearchCriterion {
+	return &UserGroupSearchCriterion{value: value}
+}
+
+// Apply adds the grouped condition.
+func (c UserGroupSearchCriterion) Apply(q *model.Builder[Group]) *model.Builder[Group] {
+	pattern := "%" + c.value + "%"
+
+	return q.WhereGroup(func(g *model.Builder[Group]) *model.Builder[Group] {
+		return g.WhereLike("name", pattern, false).
+			OrWhereRaw(groupHierarchySearch, pattern)
+	})
+}
+
+// UserGroupRootCriterion keeps the groups that have no parent, the Go port
+// of UserGroupRootCriterion: PHP's whereNull('parent_id').
+type UserGroupRootCriterion struct{}
+
+// NewUserGroupRootCriterion builds the criterion.
+func NewUserGroupRootCriterion() *UserGroupRootCriterion {
+	return &UserGroupRootCriterion{}
+}
+
+// Apply adds the condition.
+func (c UserGroupRootCriterion) Apply(q *model.Builder[Group]) *model.Builder[Group] {
+	return q.WhereNull("parent_id")
 }

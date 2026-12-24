@@ -445,3 +445,107 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — the PHP remember-token assignment is dead code and the stale
   model is an Eloquent artefact the handler does not rely on; the Go port
   reproduces the behaviour, not the artefacts.
+## 33. The group repository scopes its queries and soft-deletes
+
+- **PHP** — `Ulams\Auth\Models\Group` uses the SoftDeletes trait, so every
+  Eloquent query the `UserGroupRepository` runs excludes the soft-deleted
+  rows automatically, and `BaseRepository::delete` stamps `deleted_at`
+  instead of removing the row.
+- **Go** — `UserGroupRepository` shadows the base type's `Find`, `Update`,
+  `Delete` and `QueryWithAppliedCriteria` with the `compat.NotDeleted`
+  scope, and its `Delete` stamps `deleted_at` through `compat.SoftDelete`
+  instead of the base method's hard delete. The group service's member
+  reads (`members`) carry the scope on the users relation too, the way the
+  PHP relation query excludes the soft-deleted users.
+- **Why** — the framework applies no soft-delete scope automatically; the
+  compat scope is the explicit counterpart, and without it a soft-deleted
+  group would leak into the listings the PHP never shows.
+
+## 34. The group search criterion's CTE casts both terms and matches with UPPER/LIKE
+
+- **PHP** — `UserGroupSearchCriterion::searchNameWithBreadcrumbs` runs the
+  recursive CTE with the driver's cast (`name::varchar` on pgsql,
+  `CAST(name as VARCHAR(1000))` elsewhere) and matches `full_name` with
+  ILIKE on pgsql and LIKE elsewhere; on MySQL older than 5.7.44 it filters
+  the breadcrumb accessor in PHP instead of running the CTE.
+- **Go** — the CTE casts both terms to `varchar(1000)` — PostgreSQL's
+  recursive CTE requires the recursive term's type to match the anchor's,
+  and the PHP MySQL branch carries the same cast — and matches with
+  `UPPER(full_name) LIKE UPPER(?)`, the case-insensitive comparison on both
+  drivers. The old-MySQL PHP-side branch is not ported: the Go stack runs
+  PostgreSQL (port/compose.yml), and modern MySQL runs the CTE.
+- **Why** — one dialect-portable SQL statement instead of a driver check the
+  criterion cannot make (its `Apply` carries no context); the 1000-character
+  cap truncates breadcrumb paths longer than the PHP pgsql branch's
+  unbounded varchar, a depth the PHP tree does not reach in practice.
+
+## 35. The group filter DTO's user criteria filter the related user's id
+
+- **PHP** — `UserGroupFilterCriteriaDto::instantiateFromRequest` builds the
+  HasCriterion closures with `where('user_id', …)`, the pivot column, and
+  calls `$request->user()->can(…)` — a guest would fatal on the null user.
+- **Go** — the closures filter the related user's `id` — the framework
+  validates a HasWhere closure's columns against the related model, which
+  carries no `user_id`, and the has subquery joins the pivot on
+  `users.id = group_user.user_id`, so the two match the same rows — and the
+  permission branch runs only when `fauth.ID` reports an authenticated
+  user (`models.CurrentUser` panics on a context without an authentication
+  guard). The `id` parameter reads both the `?id=` and the `?id[]=` query
+  forms, the two Laravel's parser folds into one array.
+- **Why** — the framework's column validation and the panic-on-no-guard
+  behaviour; the rows the criteria match are the PHP's.
+
+## 36. The group search takes its page and per-page from the caller
+
+- **PHP** — `UserGroupService::searchAndPaginate` takes nullable `perPage`
+  and `page`; a null falls back to Laravel's default per-page count, and a
+  `-1` paginates with the query's own count.
+- **Go** — the service takes `perPage` and `page` as ints; the `-1` branch
+  counts and paginates with that count (the framework treats a size below 1
+  as 1, and an empty collection answers no rows either way). The handler —
+  a later task — reads the parameters with the compat helpers and passes
+  concrete values, the way the PHP controller passes the request's.
+- **Why** — the Go paginator resolves the page from the `pagination.Page`
+  the caller builds; there is no request inside the service to default
+  from.
+
+## 37. The multiple-groups methods take a mixed []any list
+
+- **PHP** — `addMemberToMultipleGroups`/`registerMemberToMultipleGroups`
+  take an array whose entries are group ids or Group instances;
+  `is_numeric` decides, and an entry that is neither is skipped.
+- **Go** — the methods take `[]any` and resolve each entry the same way: a
+  Group is used as it is, an integer kind, a float (the JSON decode form),
+  a `json.Number` or a numeric string resolves through the repository (a
+  missing group is skipped), and anything else is skipped.
+- **Why** — the PHP list crosses the package boundary from the request
+  input; the Go port keeps the same flexibility with a type switch instead
+  of `is_numeric`.
+
+## 38. The GroupTree helper serves the course-variants package through a future contract
+
+- **PHP** — `Ulams\Auth\Support\GroupTree` is a static class the
+  course-variants package calls directly (its family access rules).
+- **Go** — `GroupTreeDescendants`/`GroupTreeDescendantsOfMany` are
+  package-level functions in the auth package; the course-variants package
+  may not import auth directly, so its planner adds a contract interface
+  (port/CONTRACTS.md) the auth package registers the helper behind. The
+  helper itself is the PHP walk: breadth-first with a visited set, the
+  `GroupTreeMaxDepth` (10) level cap, one query per level, and — like the
+  PHP `DB::table('groups')` read — no soft-delete scope.
+- **Why** — the import rule; the note records that the contract lands with
+  the course-variants task, not this one.
+
+## 39. The group events dispatch synchronously; their listeners land with templates-email
+
+- **PHP** — `UserGroupService` fires `UserAddedToGroup`/
+  `UserRemovedFromGroup` with `event()`; the templates-email package
+  registers synchronous variable listeners for them
+  (`UserAddedToGroupVariables`, `UserRemovedFromGroupVariables`).
+- **Go** — the service dispatches both events with `event.Dispatch` —
+  in-process, no queue. The templates-email listeners land with that
+  package's task; no job in this task needs a durable-or-in-process
+  classification beyond this.
+- **Why** — the PHP listeners are synchronous, so the synchronous dispatch
+  is the parity; the Go API is one long-lived process and nothing here
+  needs to survive a restart.

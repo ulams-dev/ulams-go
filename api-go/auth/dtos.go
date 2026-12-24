@@ -5,22 +5,26 @@ import (
 	"strconv"
 	"time"
 
+	fauth "go.laravel.com/auth"
 	"go.laravel.com/hash"
+	"go.laravel.com/model"
 	"go.laravel.com/schema"
 	"go.laravel.com/web"
 
 	"app/contracts"
 	"app/core"
+	"app/models"
+	"app/permissions"
 )
 
 // This file ports the auth package's DTOs
-// (api/packages/auth/src/Dtos): the request-built payloads the user
-// service and the user list filter work with. Each DTO is a Go struct
-// implementing the core DtoContract (ToArray) with a package-level
-// constructor reading the request, the Go counterpart of the PHP
-// InstantiateFromRequest contract (the core dtos.go pattern: a Go interface
-// cannot carry a constructor, so the port keeps constructors as functions).
-// See port/packages/auth/deviations.md.
+// (api/packages/auth/src/Dtos): the request-built payloads the user and
+// group services and the user and group list filters work with. Each DTO is
+// a Go struct implementing the core DtoContract (ToArray) with a
+// package-level constructor reading the request, the Go counterpart of the
+// PHP InstantiateFromRequest contract (the core dtos.go pattern: a Go
+// interface cannot carry a constructor, so the port keeps constructors as
+// functions). See port/packages/auth/deviations.md.
 
 // UserClassType is the PHP class name of the auth User model
 // (Ulams\Auth\Models\User): the identifier the model-fields package stores
@@ -668,4 +672,163 @@ func phpTruthyInt(s string) (int, bool) {
 	}
 
 	return days, true
+}
+
+// UserGroupDto is the Go port of Ulams\Auth\Dtos\UserGroupDto: the payload
+// the group create and update carry — the group's name, the registerable
+// flag and the parent id. The PHP class keeps its fields private behind
+// getters; the Go port exports them.
+type UserGroupDto struct {
+	Name         string
+	Registerable bool
+	ParentID     *int64
+}
+
+var _ core.DtoContract = UserGroupDto{}
+
+// NewUserGroupDto builds the DTO, the Go port of the UserGroupDto
+// constructor: the name, the registerable flag (the PHP constructor defaults
+// it to false) and the parent id (nil for a root group).
+func NewUserGroupDto(name string, registerable bool, parentID *int64) UserGroupDto {
+	return UserGroupDto{Name: name, Registerable: registerable, ParentID: parentID}
+}
+
+// attributes is the typed column map the group repository's create and
+// update write; ToArray answers the same map behind the contract's any.
+func (d UserGroupDto) attributes() map[string]any {
+	return map[string]any{
+		"name":         d.Name,
+		"registerable": d.Registerable,
+		"parent_id":    d.ParentID,
+	}
+}
+
+// ToArray is the Go port of UserGroupDto::toArray: the name, the
+// registerable flag and the parent id under the PHP keys.
+func (d UserGroupDto) ToArray() any {
+	return d.attributes()
+}
+
+// userGroupInput is the request body UserGroupFromRequest binds: the PHP
+// instantiateFromRequest reads the same keys with $request->input. A pointer
+// field tells an absent key from a present one, the way the PHP input()
+// default does.
+type userGroupInput struct {
+	Name         string `json:"name"`
+	Registerable *bool  `json:"registerable"`
+	ParentID     *int64 `json:"parent_id"`
+}
+
+// UserGroupFromRequest builds the DTO from the request, the Go port of
+// UserGroupDto::instantiateFromRequest: the name, the registerable flag
+// (default false) and the parent id (nil when the request carries none).
+func UserGroupFromRequest(r *web.Request) (UserGroupDto, error) {
+	input, err := r.Bind[userGroupInput]()
+	if err != nil {
+		return UserGroupDto{}, err
+	}
+
+	dto := UserGroupDto{Name: input.Name, ParentID: input.ParentID}
+	if input.Registerable != nil {
+		dto.Registerable = *input.Registerable
+	}
+
+	return dto, nil
+}
+
+// UserGroupFilterCriteriaDto is the Go port of
+// Ulams\Auth\Dtos\UserGroupFilterCriteriaDto: the criteria the admin group
+// list runs with, built from the request's query parameters. It embeds the
+// core CriteriaDto, the way the PHP class extends the core CriteriaDto.
+type UserGroupFilterCriteriaDto struct {
+	core.CriteriaDto[Group]
+}
+
+var _ core.DtoContract = UserGroupFilterCriteriaDto{}
+
+// UserGroupFilterCriteriaFromRequest builds the DTO from the request, the Go
+// port of UserGroupFilterCriteriaDto::instantiateFromRequest: a user holding
+// the user-group_list_self permission but not the user-group_list one sees
+// only the groups they belong to (the HasCriterion on the users relation);
+// the search, parent_id, user_id and id parameters add their criteria when
+// the request carries them; and an empty criteria list with tree set adds
+// the root criterion, the PHP $tree branch. The PHP closures filter the
+// pivot's user_id column; the Go port filters the related user's id — the
+// framework validates a HasWhere closure's columns against the related
+// model, which carries no user_id, and the has subquery joins the pivot on
+// users.id = group_user.user_id, so the two match the same rows (see
+// port/packages/auth/deviations.md). The PHP version calls
+// $request->user()->can and would fail for a guest; the Go port skips the
+// permission branch when the context carries no user.
+func UserGroupFilterCriteriaFromRequest(ctx context.Context, r *web.Request, tree bool) (UserGroupFilterCriteriaDto, error) {
+	criteria := []core.Criterion[Group]{}
+
+	// The PHP version calls $request->user()->can(...) — the route is
+	// authenticated, so a user is always there. The Go port asks the context
+	// for the user: fauth.ID answers "" for a guest and for a context
+	// without an authentication guard, and models.CurrentUser panics on the
+	// latter, so the permission branch runs only when a user is actually
+	// authenticated (see port/packages/auth/deviations.md).
+	if fauth.ID(ctx) != "" {
+		if user := models.CurrentUser(ctx); user != nil {
+			listSelf, err := permissions.Can(ctx, user, string(PermissionUserGroupListSelf))
+			if err != nil {
+				return UserGroupFilterCriteriaDto{}, err
+			}
+
+			list, err := permissions.Can(ctx, user, string(PermissionUserGroupList))
+			if err != nil {
+				return UserGroupFilterCriteriaDto{}, err
+			}
+
+			if listSelf && !list {
+				userID := user.ID
+				criteria = append(criteria, core.NewHasCriterion[Group, User]("users", func(q *model.Builder[User]) *model.Builder[User] {
+					return q.WhereEq("id", userID)
+				}))
+			}
+		}
+	}
+
+	q := r.URL.Query()
+
+	if search := q.Get("search"); search != "" {
+		criteria = append(criteria, NewUserGroupSearchCriterion(search))
+	}
+
+	if parentID := q.Get("parent_id"); parentID != "" {
+		if id, err := strconv.ParseInt(parentID, 10, 64); err == nil {
+			criteria = append(criteria, core.NewEqualCriterion[Group]("parent_id", id))
+		}
+	}
+
+	if userID := q.Get("user_id"); userID != "" {
+		if id, err := strconv.ParseInt(userID, 10, 64); err == nil {
+			criteria = append(criteria, core.NewHasCriterion[Group, User]("users", func(q *model.Builder[User]) *model.Builder[User] {
+				return q.WhereEq("id", id)
+			}))
+		}
+	}
+
+	// The id parameter arrives as ?id=1&id=2 or as ?id[]=1&id[]=2; Laravel's
+	// query parser folds both into the id array, so the port reads both keys.
+	ids := append(append([]string{}, q["id"]...), q["id[]"]...)
+	if len(ids) > 0 {
+		groupIDs := make([]int64, 0, len(ids))
+		for _, raw := range ids {
+			if id, err := strconv.ParseInt(raw, 10, 64); err == nil {
+				groupIDs = append(groupIDs, id)
+			}
+		}
+
+		if len(groupIDs) > 0 {
+			criteria = append(criteria, core.NewInCriterion[Group]("id", groupIDs))
+		}
+	}
+
+	if len(criteria) == 0 && tree {
+		criteria = append(criteria, NewUserGroupRootCriterion())
+	}
+
+	return UserGroupFilterCriteriaDto{CriteriaDto: core.NewCriteriaDto[Group](criteria)}, nil
 }
