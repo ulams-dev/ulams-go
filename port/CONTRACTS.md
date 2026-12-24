@@ -186,6 +186,7 @@ the application's `*contracts.Registry` service.
 | `Pages` (`InsertPage`, `UpdatePage`, `DeletePage`, `GetBySlug`) | the pages package | interface and provider (`api-go/pages`) |
 | `CommerceChannelProvisioner` (`Enabled`, `Ensure`, `Disable`) | the commerce-sylius package | interface; the tenancy package registers the null implementation (task 101105), commerce-sylius replaces it |
 | `Settings` (`Has`, `Put`) | the settings package | interface; the tenancy `ulams:tenant:seed-demo` command consumes it (task 101114), the settings task provides the implementation |
+| `AdministrableConfig` (`RegisterConfig`, `GetConfig`) | the settings package | interface and provider (`api-go/settings`, task 101309); the auth package's settings provider registers its config keys through `contracts.Provider` at registration and the auth config reads the values through `contracts.Use` |
 | `CategoryRef` | — | data struct |
 | `Categories` (`Exists`, `Data`) | the categories package | interface; the auth user service and user resources consume it (task 101302), the categories task provides the implementation |
 | `FieldMeta` | — | data struct |

@@ -6,11 +6,9 @@ import (
 	"log/slog"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	laravel "go.laravel.com"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
@@ -207,7 +205,7 @@ func (s *SocialAccountService) HandleCallback(ctx context.Context, provider stri
 			return withQuery(returnTo, url.Values{"error": []string{"account_unavailable"}}), nil
 		}
 
-		loginCode, err := s.handoff.IssueCode(ctx, handoffState, LoginHandoffKindLogin, &user.ID, nil, socialiteRememberMe(ctx))
+		loginCode, err := s.handoff.IssueCode(ctx, handoffState, LoginHandoffKindLogin, &user.ID, nil, SocialiteRememberMe(ctx))
 		if err != nil {
 			return "", err
 		}
@@ -483,49 +481,11 @@ func trustedDomains(base, envValue string) []string {
 	return domains
 }
 
-// socialiteRememberMe answers ulams_auth.socialite_remember_me, the PHP
-// Config::get(UlamsAuthServiceProvider::CONFIG_KEY .
-// '.socialite_remember_me', false): whether a social login's token is a
-// remember-me token. The Go port reads the settings package's
-// AdministrableConfigService through the context the way
-// tokenExpirationMinutes does; when the service is not installed, the key is
-// not registered or it carries no value, the PHP config default false
-// answers.
-func socialiteRememberMe(ctx context.Context) bool {
-	var service administrableConfig
-	func() {
-		// ServicesOf panics when no service of the type is registered; the
-		// auth services run without the settings package too.
-		defer func() { _ = recover() }()
-
-		service = laravel.ServicesOf[administrableConfig](ctx)
-	}()
-
-	if service == nil {
-		return false
-	}
-
-	entry, err := service.GetConfig(ctx, "ulams_auth.socialite_remember_me")
-	if err != nil {
-		return false
-	}
-
-	value, ok := entry["value"]
-	if !ok || value == nil {
-		return false
-	}
-
-	switch typed := value.(type) {
-	case bool:
-		return typed
-	case string:
-		parsed, err := strconv.ParseBool(typed)
-
-		return err == nil && parsed
-	}
-
-	return false
-}
+// The ulams_auth.socialite_remember_me config the service reads lives in
+// config.go, the port of api/packages/auth/src/config.php: SocialiteRememberMe
+// reads the admin-editable key through the contracts.AdministrableConfig
+// interface (task 101309), the PHP Config::get(UlamsAuthServiceProvider::
+// CONFIG_KEY . '.socialite_remember_me', false).
 
 // splitSocialName is the Go port of SocialAccountService::splitSocialName:
 // the first word of the provider's display name is the first name,

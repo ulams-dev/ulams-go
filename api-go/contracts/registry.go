@@ -71,6 +71,28 @@ func Use[T any](ctx context.Context) (T, error) {
 	return impl.(T), nil
 }
 
+// Provider returns the implementation the application registered for
+// interface T during package registration — the Register-time counterpart
+// of Use, for code that runs while the application builds and no context
+// exists yet (a package's Register method). It answers a *MissingError
+// when no package that registered before it provided the interface, so a
+// consumer that tolerates a missing provider — the PHP class_exists guard
+// the auth settings provider ports — can check the error and skip.
+//
+// The implementation must have been provided by a package that registered
+// earlier: laravel runs the packages' Register methods in the
+// Options.Packages order, so list the providing package first.
+func Provider[T any](app *laravel.Registrar) (T, error) {
+	var zero T
+
+	impl, ok := registry(app).lookup(reflect.TypeFor[T]())
+	if !ok {
+		return zero, &MissingError{Interface: reflect.TypeFor[T]().String()}
+	}
+
+	return impl.(T), nil
+}
+
 // MissingError reports that no installed package provided an interface.
 type MissingError struct {
 	// Interface names the interface that has no provider, for example

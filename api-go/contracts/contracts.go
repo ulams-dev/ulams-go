@@ -167,6 +167,37 @@ type Settings interface {
 	Put(ctx context.Context, group, key, value string) error
 }
 
+// AdministrableConfig is the interface the settings package provides and
+// the other ported packages call: the Go counterpart of the PHP
+// Ulams\Settings\Facades\AdministrableConfig facade over the
+// AdministrableConfigService. The PHP packages register their
+// admin-editable config keys at boot and read and write their values
+// through the facade; the Go port carries the same two operations across
+// the package boundary. The settings package provides the implementation
+// over its AdministrableConfigService (task 101203); the auth package's
+// settings provider (task 101309) registers its keys through it, and the
+// auth config reads the admin-editable values through it. The interface
+// carries only the operations a cross-package caller needs; the service's
+// write path (SetConfig) stays inside the settings package, whose admin
+// handlers call the concrete service.
+type AdministrableConfig interface {
+	// RegisterConfig registers one administrable config key: the key
+	// (dot-separated, e.g. "ulams_auth.registration"), its validation
+	// rules (Laravel rule strings, e.g. "required", "in:enabled,disabled"),
+	// and the public and readonly flags. The defaults match the PHP
+	// registerConfig signature (public true, readonly false).
+	// Registrations are global — every tenant shares them — and
+	// re-registering a key replaces its registration, so callers may run
+	// this at every application build.
+	RegisterConfig(key string, rules []string, public, readonly bool)
+	// GetConfig answers the registered config entry for the key: the
+	// registration merged with the tenant's current value under "value",
+	// or an empty map when the key is not registered. The value comes
+	// from the tenant's cache or config table, loaded lazily on first
+	// use; the context carries the tenant.
+	GetConfig(ctx context.Context, key string) (map[string]any, error)
+}
+
 // CommerceChannelProvisioner is the interface the commerce-sylius package
 // provides and the tenancy package calls: it gives one tenant its sales
 // channel at the commerce provider (ADR 0131: one channel per tenant). The

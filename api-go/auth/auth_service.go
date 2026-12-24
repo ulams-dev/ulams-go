@@ -5,10 +5,8 @@ import (
 	"errors"
 	"math/rand"
 	"net/http"
-	"strconv"
 	"time"
 
-	laravel "go.laravel.com"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
@@ -112,7 +110,7 @@ func (s *AuthService) CreateTokenForUser(ctx context.Context, user *User, rememb
 		now := date.Now(ctx)
 		passport.PersonalAccessTokensExpireIn = now.AddDate(0, 1, 0).Sub(now)
 	} else {
-		passport.PersonalAccessTokensExpireIn = time.Duration(tokenExpirationMinutes(ctx)) * time.Minute
+		passport.PersonalAccessTokensExpireIn = time.Duration(TokenExpirationMinutes(ctx)) * time.Minute
 	}
 
 	return passport.Issue(ctx, &user.User, TokenName, []string{"*"})
@@ -129,74 +127,14 @@ func (s *AuthService) RefreshToken(ctx context.Context, user *User, current *pas
 	rememberMe := false
 	if current != nil && current.ExpiresAt != nil {
 		lifetime := current.ExpiresAt.Sub(current.CreatedAt)
-		rememberMe = int(lifetime.Minutes()) > tokenExpirationMinutes(ctx)
+		rememberMe = int(lifetime.Minutes()) > TokenExpirationMinutes(ctx)
 	}
 
 	return s.CreateTokenForUser(ctx, user, rememberMe)
 }
 
-// administrableConfig is the slice of the settings package's
-// AdministrableConfigService the auth services read: the Go counterpart of
-// Laravel's Config::get. The auth package may not import the settings
-// package (the import rule), so it resolves the service through the context
-// by the interface — laravel.ServicesOf type-asserts, so the settings
-// service satisfies it when the settings package is installed. See
-// port/packages/auth/deviations.md.
-type administrableConfig interface {
-	// GetConfig answers the registered config entry for the key: the
-	// registration merged with its current value under "value", or an empty
-	// map when the key is not registered.
-	GetConfig(ctx context.Context, key string) (map[string]any, error)
-}
-
-// tokenExpirationMinutes answers ulams_auth.token_expiration_minutes, the
-// PHP Config::get(UlamsAuthServiceProvider::CONFIG_KEY .
-// '.token_expiration_minutes'): the admin-configurable personal access
-// token lifetime. The Go port reads the settings package's
-// AdministrableConfigService through the context; when the service is not
-// installed, the key is not registered or it carries no value, it answers
-// the TokenExpirationEnum default, five minutes (the PHP config.php
-// default).
-func tokenExpirationMinutes(ctx context.Context) int {
-	minutes := int(TokenExpirationShortTime)
-
-	var service administrableConfig
-	func() {
-		// ServicesOf panics when no service of the type is registered; the
-		// auth services run without the settings package too.
-		defer func() { _ = recover() }()
-
-		service = laravel.ServicesOf[administrableConfig](ctx)
-	}()
-
-	if service == nil {
-		return minutes
-	}
-
-	entry, err := service.GetConfig(ctx, "ulams_auth.token_expiration_minutes")
-	if err != nil {
-		return minutes
-	}
-
-	value, ok := entry["value"]
-	if !ok || value == nil {
-		return minutes
-	}
-
-	switch typed := value.(type) {
-	case int:
-		if typed > 0 {
-			minutes = typed
-		}
-	case float64:
-		if typed > 0 {
-			minutes = int(typed)
-		}
-	case string:
-		if parsed, err := strconv.Atoi(typed); err == nil && parsed > 0 {
-			minutes = parsed
-		}
-	}
-
-	return minutes
-}
+// The ulams_auth config readers the service calls live in config.go, the
+// port of api/packages/auth/src/config.php: tokenExpirationMinutes reads
+// the admin-editable key through the contracts.AdministrableConfig
+// interface (task 101309), the PHP Config::get(UlamsAuthServiceProvider::
+// CONFIG_KEY . '.token_expiration_minutes').

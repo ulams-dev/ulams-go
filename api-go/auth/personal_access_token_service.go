@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
-	laravel "go.laravel.com"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -113,7 +111,7 @@ func (s *PersonalAccessTokenService) Issue(
 		return IssuedToken{}, invalidArgument("A token cannot grant scopes its own token lacks.")
 	}
 
-	limit := maxTokensPerUser(ctx)
+	limit := MaxTokensPerUser()
 	active, err := model.Query[ApiTokenMeta]().
 		HasWhere("token", func(q *model.Builder[passport.AccessToken]) *model.Builder[passport.AccessToken] {
 			return q.WhereEq("user_id", user.ID).
@@ -284,56 +282,11 @@ func invalidArgument(message string) error {
 	return &ServiceError{Message: message, Status: http.StatusUnprocessableEntity}
 }
 
-// maxTokensPerUser answers ulams_auth.max_tokens_per_user, the PHP
-// Config::get(UlamsAuthServiceProvider::CONFIG_KEY . '.max_tokens_per_user',
-// 50): the most active scoped tokens one user may hold. The Go port reads the
-// settings package's AdministrableConfigService through the context the way
-// tokenExpirationMinutes reads the token lifetime; when the service is not
-// installed, the key is not registered or it carries no value, it answers the
-// DefaultMaxTokensPerUser. See port/packages/auth/deviations.md.
-func maxTokensPerUser(ctx context.Context) int {
-	limit := DefaultMaxTokensPerUser
-
-	var service administrableConfig
-	func() {
-		// ServicesOf panics when no service of the type is registered; the
-		// auth services run without the settings package too.
-		defer func() { _ = recover() }()
-
-		service = laravel.ServicesOf[administrableConfig](ctx)
-	}()
-
-	if service == nil {
-		return limit
-	}
-
-	entry, err := service.GetConfig(ctx, "ulams_auth.max_tokens_per_user")
-	if err != nil {
-		return limit
-	}
-
-	value, ok := entry["value"]
-	if !ok || value == nil {
-		return limit
-	}
-
-	switch typed := value.(type) {
-	case int:
-		if typed > 0 {
-			limit = typed
-		}
-	case float64:
-		if typed > 0 {
-			limit = int(typed)
-		}
-	case string:
-		if parsed, err := strconv.Atoi(typed); err == nil && parsed > 0 {
-			limit = parsed
-		}
-	}
-
-	return limit
-}
+// The ulams_auth.max_tokens_per_user config the service reads lives in
+// config.go, the port of api/packages/auth/src/config.php: the PHP config
+// reads it from the environment (AUTH_MAX_TOKENS_PER_USER, DefaultMaxTokensPerUser
+// when unset), so MaxTokensPerUser reads it from the environment too
+// (task 101309).
 
 // uniqueStrings is the Go counterpart of PHP array_values(array_unique()):
 // the distinct values in their first-occurrence order.

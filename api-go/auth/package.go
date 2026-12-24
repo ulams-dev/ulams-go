@@ -18,25 +18,9 @@ import (
 	"app/permissions"
 )
 
-// superadminEmails carries the ulams_auth.superadmins config — the env
-// AUTH_SUPERADMIN_EMAIL the PHP config (api/packages/auth/src/config.php)
-// reads — read at registration the way the compat package reads its
-// language settings. UserService::login auto-verifies one of these emails
-// (checkIfSuperadmin). See port/packages/auth/deviations.md.
-var superadminEmails []string
-
-// socialTrustedDomains carries the ulams_auth.social_login.trusted_domains
-// config — the PHP config (api/packages/auth/src/config.php) reads: google
-// trusts gmail.com plus the env AUTH_SOCIAL_GOOGLE_TRUSTED_DOMAINS (comma
-// separated), facebook trusts none. SocialAccountService links an existing
-// local account to a social identity by e-mail only when the provider
-// vouches for the address and its domain is listed here for that provider.
-// The defaults are the PHP config's values with an empty env; Register
-// re-reads the env. See port/packages/auth/deviations.md.
-var socialTrustedDomains = map[string][]string{
-	"google":   {"gmail.com"},
-	"facebook": {},
-}
+// The package's static config (ulams_auth.superadmins,
+// ulams_auth.social_login.trusted_domains and the other env-driven
+// values) lives in config.go, the port of api/packages/auth/src/config.php.
 
 // authListeners lists the auth package's event listeners, registered with
 // app.Listeners. The PHP EventServiceProvider
@@ -109,21 +93,14 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// the tenant databases the way the PHP AuthPermissionSeeder does.
 	permissions.Define(AuthPermissions...)
 
-	// The ulams_auth.superadmins config: the env AUTH_SUPERADMIN_EMAIL the
-	// PHP config reads, empty when the variable is unset (the PHP
-	// array_filter drops the empty entry).
-	superadminEmails = nil
-	if email := app.Env().String("AUTH_SUPERADMIN_EMAIL"); email != "" {
-		superadminEmails = []string{email}
-	}
+	// The package's static config (config.go, the port of config.php):
+	// the env-driven values the PHP config.php reads at boot.
+	loadStaticConfig(app.Env())
 
-	// The ulams_auth.social_login.trusted_domains config: google trusts
-	// gmail.com plus the env AUTH_SOCIAL_GOOGLE_TRUSTED_DOMAINS (comma
-	// separated); facebook trusts none — the PHP config.php.
-	socialTrustedDomains = map[string][]string{
-		"google":   trustedDomains("gmail.com", app.Env().String("AUTH_SOCIAL_GOOGLE_TRUSTED_DOMAINS")),
-		"facebook": {},
-	}
+	// The package's admin-editable config keys (settings_provider.go, the
+	// port of the PHP SettingsServiceProvider): registered through the
+	// settings package's contracts.AdministrableConfig implementation.
+	registerSettings(app)
 
 	// The package's event listeners; the implementations land in task
 	// 101308.

@@ -67,7 +67,17 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// to extend, so the rewriter is a package helper the service calls, not a
 	// config-repository extension. See
 	// port/packages/settings/deviations.md.
-	app.Services(NewAdministrableConfigService(app.Env()))
+	configService := NewAdministrableConfigService(app.Env())
+	app.Services(configService)
+
+	// The contracts.AdministrableConfig interface: the Go counterpart of
+	// the PHP AdministrableConfig facade the other ported packages call.
+	// The auth package's settings provider (task 101309) registers its
+	// admin-editable config keys through it while the application builds
+	// (contracts.Provider), and the auth config reads the values back
+	// (contracts.Use). The adapter carries only the two operations the
+	// contract names.
+	contracts.Provide[contracts.AdministrableConfig](app, administrableConfigProvider{configService})
 
 	return nil
 }

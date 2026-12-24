@@ -854,3 +854,108 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — the service does fast database work and fires events; the only
   external effect (the verification mail) belongs to the listener, not the
   service.
+
+## 62. The policies are Go functions, not a policy abstraction (task 101309)
+
+- **PHP** — `UserPolicy`, `GroupPolicy`, `ApiTokenPolicy` and
+  `DeviceAuthorizationPolicy` are Laravel policy classes; the gate
+  resolves them per method and the routes enforce them through
+  `can:`/`@can` middleware.
+- **Go** — `api-go/auth/policies.go` carries the four policies as plain
+  functions (`UserCanView`, `GroupCanView`, `ApiTokenCanDelete`,
+  `DeviceAuthorizationCanApprove`, ...). The framework has no policy
+  abstraction: the handlers and the route middleware call these functions,
+  or use `permissions.Require`/`permissions.RequireAny` where the check is
+  a plain permission (the group create/update/delete/addMember/removeMember
+  checks, the user create/impersonate checks and the token manage check are
+  single permissions and need no function at the route). The permission
+  checks run through `permissions.Can`, the Go shape of `$user->can`.
+- **Why** — notes §6: the framework provides gates and abilities but the
+  port's policies combine a permission check with an ownership or
+  membership check, which a single `permissions.Require` middleware cannot
+  carry; the functions keep the PHP logic in one place the handlers call.
+- Every PHP policy method is ported, including the ones the task inventory
+  does not name (`UserPolicy::create/restore/forceDelete`,
+  `GroupPolicy::restore/forceDelete`). The inventory names a
+  `UserPolicy::updateSelf` and an `ApiTokenPolicy::view` that the PHP files
+  do not carry: the self branch lives inside `UserPolicy::update` (and the
+  other update methods), and `ApiTokenPolicy` has no `view` method.
+
+## 63. UserPolicy::isOwned stays a false stub (task 101309)
+
+- **PHP** — `UserPolicy::isOwned` carries a TODO comment and answers
+  false: the tutor-access check is not implemented.
+- **Go** — `userIsOwned` (policies.go) keeps the TODO and answers false.
+- **Why** — parity: the port reproduces the PHP behaviour, TODO included.
+
+## 64. The admin-editable settings go through contracts.AdministrableConfig (task 101309)
+
+- **PHP** — the `AdministrableConfig` facade over the
+  `AdministrableConfigService`; the package's `SettingsServiceProvider`
+  registers the six `ulams_auth` keys and the six socialite client keys at
+  registration, and the services read the values with `Config::get`.
+- **Go** — `api-go/auth/settings_provider.go` ports the provider: it
+  resolves the settings package's implementation through
+  `contracts.Provider[contracts.AdministrableConfig]` at registration and
+  registers the same twelve keys with the same rules and flags. When no
+  package provided the interface — the settings package is not installed —
+  the registration is skipped, the PHP provider's
+  `class_exists(UlamsSettingsServiceProvider)` guard. The settings package
+  provides the implementation (`contracts.Provide` over an adapter of its
+  `AdministrableConfigService`, task 101309); the auth config readers
+  (`api-go/auth/config.go`) read the values through
+  `contracts.Use[contracts.AdministrableConfig]` and answer the PHP
+  config.php defaults when the key carries no value. The write path
+  (`SetConfig`) stays inside the settings package, whose admin handlers
+  call the concrete service.
+- **Why** — the import rule: the auth package may not import the settings
+  package, so the facade's job goes to a contracts interface
+  (port/CONTRACTS.md). `contracts.Provider` is the new Register-time
+  counterpart of `contracts.Use` the provider needs, because no context
+  exists while the application builds.
+
+## 65. The static config is read from the environment at registration (task 101309)
+
+- **PHP** — `config.php` reads `env()` at boot; `Config::get` answers the
+  merged values.
+- **Go** — `api-go/auth/config.go` reads the static values
+  (`superadmins`, `version`, `max_tokens_per_user`,
+  `device_approve_per_minute`, `agent_audit_days`,
+  `social_login.trusted_domains`) from `config.Env` at registration into
+  package variables, the way the package already reads
+  `ulams_auth.superadmins` and the tenancy package reads its config; the
+  readers (`Version()`, `MaxTokensPerUser()`, ...) answer them. The Go
+  framework has no config files and no generic `config('key')` getter.
+- **Why** — notes §8: there are no config files; the environment is read
+  at registration. One trap the tests record: the registration re-reads
+  the environment on every call, and `tenancytest`'s migration collection
+  re-runs every package's `Register` against the process environment —
+  so a test that seeds the static config through `laraveltest.Env` must
+  read it before it provisions tenants.
+
+## 66. max_tokens_per_user reads the environment, not the admin config (task 101309)
+
+- **PHP** — `ulams_auth.max_tokens_per_user` is a static config value
+  (the env `AUTH_MAX_TOKENS_PER_USER`, default 50); the PHP
+  `SettingsServiceProvider` does not register it, so `Config::get` can
+  never carry an admin-written value for it.
+- **Go** — an earlier task read the key through the settings service's
+  `GetConfig`, which always answered the default because nothing registers
+  the key. Task 101309 moves the read to the environment
+  (`MaxTokensPerUser()`), the PHP source of truth; the service-local
+  `maxTokensPerUser` helper is gone and the token service calls the reader.
+- **Why** — parity with the PHP config: the value is env-driven, not
+  admin-editable. The same task moved the `tokenExpirationMinutes` and
+  `socialiteRememberMe` helpers onto the config.go readers; their behaviour
+  is unchanged (they were already admin-editable reads).
+
+## 67. The policy functions drop the parameters PHP carries but never reads (task 101309)
+
+- **PHP** — `ApiTokenPolicy::viewAny/create` take `$user` and answer true;
+  `DeviceAuthorizationPolicy::view/approve/deny` take `$user` and check
+  only the authorization's state.
+- **Go** — `ApiTokenCanViewAny()`/`ApiTokenCanCreate()` take no parameters
+  and answer true; `DeviceAuthorizationCanView/CanApprove/CanDeny` take
+  only the `*DeviceAuthorization`.
+- **Why** — Go has no reason to carry a parameter a function never reads;
+  the handlers call them the same way.
