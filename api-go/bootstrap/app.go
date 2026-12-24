@@ -7,15 +7,16 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
 
+	ulamsauth "app/auth"
 	"app/bookmarksnotes"
 	"app/commands"
 	"app/compat"
 	"app/contracts"
 	"app/core"
 	"app/database/migrations"
-	"app/example"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/example"
 	"app/jobs"
 	"app/listeners"
 	"app/models"
@@ -44,7 +45,7 @@ func Options() laravel.Options {
 			m.Proxies = []string{"*"}
 		},
 
-		Packages: []laravel.Package{core.New(), tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New(), tags.New(), pages.New(), bookmarksnotes.New(), settings.New()},
+		Packages: []laravel.Package{core.New(), tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New(), tags.New(), pages.New(), bookmarksnotes.New(), settings.New(), ulamsauth.New()},
 
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,

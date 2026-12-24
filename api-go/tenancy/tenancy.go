@@ -19,6 +19,7 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/crypt"
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/routing"
@@ -70,6 +71,18 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// to the PHP defaults (adminConnectionURL). The connection's name is
 	// ulams_tenancy.admin_connection (Config.AdminConnection).
 	cfg := app.Config()
+
+	// The tenant pools carry the application's encrypter, so the
+	// crypt.Encrypted columns of the tenant models (the auth package's
+	// device authorizations and login handoff codes, among others) encrypt
+	// and decrypt on the tenant connections the way they do on the
+	// application's own connections. A missing or invalid APP_KEY leaves
+	// the pools without an encrypter, the framework's deferred-error
+	// behaviour: encrypted columns then fail on first use.
+	if encrypter, err := crypt.New(cfg.App.Key, cfg.App.Cipher, cfg.App.PreviousKeys...); err == nil {
+		p.pools.WithEncrypter(encrypter)
+	}
+
 	if cfg.Database.Connections == nil {
 		cfg.Database.Connections = map[string]config.Connection{}
 	}

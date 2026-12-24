@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"go.laravel.com/crypt"
 	"go.laravel.com/db"
 )
 
@@ -38,17 +39,18 @@ type poolEntry struct {
 // Pools idle for more than tenantPoolIdle are closed by a background reaper,
 // and Close closes every pool for shutdown.
 type Pools struct {
-	mu       sync.Mutex
-	pools    map[int64]*poolEntry
-	platform *url.URL
-	invalid  error
-	idle     time.Duration
-	interval time.Duration
-	now      func() time.Time
-	done     chan struct{}
-	reaping  bool
-	closed   bool
-	drivers  []db.Driver
+	mu        sync.Mutex
+	pools     map[int64]*poolEntry
+	platform  *url.URL
+	invalid   error
+	idle      time.Duration
+	interval  time.Duration
+	now       func() time.Time
+	done      chan struct{}
+	reaping   bool
+	closed    bool
+	drivers   []db.Driver
+	encrypter *crypt.Encrypter
 }
 
 // NewPools returns a Pools that builds each tenant's database URL from the
@@ -100,6 +102,21 @@ func (p *Pools) Connection(ctx context.Context, tenant Tenant) (context.Context,
 	return conn.Context(ctx), nil
 }
 
+// WithEncrypter sets the encrypter every tenant pool carries, so the
+// crypt.Encrypted columns of the tenant models encrypt and decrypt on the
+// tenant connections the way they do on the application's own connections
+// (APP_KEY). It must be called before the first pool is opened; a nil
+// encrypter leaves the pools without one, and encrypted columns then fail on
+// first use with the framework's missing-encrypter error.
+func (p *Pools) WithEncrypter(encrypter *crypt.Encrypter) *Pools {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.encrypter = encrypter
+
+	return p
+}
+
 // get returns tenant's open pool, opening it on first use. The caller must
 // not hold p.mu.
 func (p *Pools) get(tenant Tenant) (*db.DB, error) {
@@ -128,6 +145,13 @@ func (p *Pools) get(tenant Tenant) (*db.DB, error) {
 	}, p.drivers...)
 	if err != nil {
 		return nil, fmt.Errorf("tenancy: opening the %s tenant database: %w", tenant.Slug, err)
+	}
+
+	// The tenant connection carries the application's encrypter, so the
+	// crypt.Encrypted columns of the tenant models work on it the way they
+	// work on the application's own connections.
+	if p.encrypter != nil {
+		conn = conn.WithEncrypter(p.encrypter)
 	}
 
 	p.pools[tenant.ID] = &poolEntry{conn: conn, lastUsed: p.now()}
