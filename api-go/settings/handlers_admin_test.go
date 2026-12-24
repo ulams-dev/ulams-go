@@ -233,10 +233,13 @@ func firstSettingID(t *testing.T, client *laraveltest.Client, tenant tenancy.Ten
 
 // TestAdminSettingsRequireAuthentication ports
 // SettingsAnonymousAdminTest::test_admin_anonymous_fetch,
-// test_admin_anonymous_fetch_paginate, test_admin_anonymous_show and
-// test_admin_anonymous_groups: an anonymous request to each admin read
-// endpoint answers the 401 the passport guard answers. The write endpoints'
-// anonymous tests (update, create, delete) belong to task 101208.
+// test_admin_anonymous_fetch_paginate, test_admin_anonymous_show,
+// test_admin_anonymous_groups, test_admin_anonymous_update and
+// test_admin_anonymous_delete: an anonymous request to each admin settings
+// endpoint answers the 401 the passport guard answers. The seventh method,
+// test_admin_anonymous_create, is covered by
+// TestThemeSettingsStudentsAndAnonymousCannotWrite (the anonymous POST to
+// the same endpoint).
 func TestAdminSettingsRequireAuthentication(t *testing.T) {
 	client := newAdminClient(t)
 	a, _ := tenancytest.TwoTenants(t, client)
@@ -255,6 +258,19 @@ func TestAdminSettingsRequireAuthentication(t *testing.T) {
 
 	groups := client.Do(apiRequest(http.MethodGet, "/api/admin/settings/groups", tenancytest.HostA, "", nil))
 	groups.AssertUnauthorized()
+
+	update := client.Do(apiRequest(http.MethodPut, "/api/admin/settings/"+id, tenancytest.HostA, "", map[string]any{
+		"group":      "config",
+		"key":        "app.env",
+		"value":      "app.env",
+		"public":     true,
+		"enumerable": true,
+		"type":       "config",
+	}))
+	update.AssertUnauthorized()
+
+	destroy := client.Do(apiRequest(http.MethodDelete, "/api/admin/settings/"+id, tenancytest.HostA, "", nil))
+	destroy.AssertUnauthorized()
 }
 
 // TestTutorCanListSettings ports SettingsTutorTest::test_settings_index: a

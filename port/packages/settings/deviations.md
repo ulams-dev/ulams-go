@@ -690,6 +690,25 @@ file.
   really an SVG is refused by `Sanitize` anyway, so the refusal set is the
   same.
 
+## 45. The `throttle:20,1,theme-logo` limiter becomes route middleware (task 101210)
+
+- **PHP** — the POST `api/admin/theme/logo` route carries the
+  `throttle:20,1,theme-logo` middleware: the named limiter `theme-logo` is
+  defined at the application level (the kernel, not this package) as 20
+  requests per minute per user.
+- **Go** — `api-go/settings/routes.go` attaches
+  `middleware.ThrottlePerMinute(20).WithBucket("theme-logo")` to the route:
+  the framework's throttle counts per logged-in user (by user id) or per IP
+  for a guest, answers 429 when the limit is exceeded, and the bucket name
+  keeps the count separate from every other throttled route — the same
+  semantics the named PHP limiter carries. The throttle rides before the
+  permission check, the way the PHP route middleware runs before the
+  FormRequest's `authorize`.
+- **Why** — the Go framework has no named-limiter registry; the middleware
+  carries the limit and the bucket inline on the route. The limit (20), the
+  window (one minute) and the per-user counting match the PHP limiter; only
+  the definition site differs.
+
 The `data` field of the settings responses is computed by the `Setting.Data`
 method, not a column or an accessor — deviation 1 above; the handlers
 (task 101206, the admin read handlers of task 101207 and the admin write
