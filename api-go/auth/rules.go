@@ -56,6 +56,26 @@ func currentUser(ctx context.Context) (user *models.User, ok bool) {
 	return user, user != nil
 }
 
+// AllowedReturnUrl is the Go port of Ulams\Auth\Rules\AllowedReturnUrl: the
+// rule that accepts a return URL the tenant's ReturnUrlPolicy allows. The
+// PHP version is used by every request that makes the API put a
+// caller-supplied link into an e-mail (password reset, verification, account
+// deletion, imported users), so a stranger cannot point the link, and the
+// token in it, at another site. A value that is not a string fails the rule,
+// the PHP is_string check.
+type AllowedReturnUrl struct{}
+
+// Validate answers the rule's outcome: the field's value must be a URL the
+// tenant's ReturnUrlPolicy allows.
+func (AllowedReturnUrl) Validate(ctx context.Context, field validation.Field) error {
+	value := field.String()
+	if !NewReturnUrlPolicy(ctx).IsAllowed(value) {
+		return field.Fail("The return URL is not allowed for this site.")
+	}
+
+	return nil
+}
+
 // NoHtmlTags is the Go port of Ulams\Auth\Rules\NoHtmlTags: the rule that
 // rejects a value carrying HTML tags. The PHP version compares the value
 // with strip_tags($value); the Go port compares it with stripTags below.

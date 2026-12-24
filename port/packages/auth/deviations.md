@@ -699,3 +699,64 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   `{"error": …}` and the token as a 200, the same shapes.
 - **Why** — the service has no response object; the result struct carries
   both answers and the handler picks the rendering.
+
+## 51. The auth exceptions become Go error types; the handlers render them
+
+- **PHP** — `Ulams\Auth\Exceptions\*` are exception classes; some carry a
+  `render()` method (DeletionTokenExpiredException answers a 401
+  `{"message": …}`), some extend the framework's HTTP exceptions
+  (UserNotFoundException is a 422), and the rest surface through the
+  framework's exception-to-response mapping.
+- **Go** — `auth/errors.go` carries one error type per exception, each
+  embedding `AuthError{Message, Status}` with the message and the status the
+  PHP code renders; the handlers map them onto the compat error envelopes
+  (`compat.Error(status, message, …)`).
+- **Why** — Go has no exception rendering; the error type carries the data
+  and the handler picks the envelope. OnboardingNotCompleted has no
+  rendering of its own in PHP (the middleware throws it and Laravel answers
+  its default 500), so the port carries 500.
+
+## 52. The hand-off HMAC key and the encrypted payload use the framework crypt
+
+- **PHP** — `LoginHandoffService::key` HMACs `"ulams.login-handoff.v1"`
+  with `config('app.key')` (base64-decoded when it carries the `base64:`
+  prefix); the state's `data` and the code's `payload` columns go through
+  the models' `encrypted:array` / `encrypted` casts.
+- **Go** — the port derives the key from `config.From(ctx).App.Key` with the
+  same prefix handling (the device authorization service derives its key the
+  same way, deviation 49), and the `crypt.Encrypted[map[string]any]` /
+  `crypt.Encrypted[string]` model fields encrypt on write and decrypt on
+  read through the tenant pool's encrypter.
+- **Why** — the framework crypt package is the counterpart of PHP's
+  encrypter, and the config key is the counterpart of `config('app.key')`
+  inside the tenant context.
+
+## 53. ReturnUrlPolicy builds the core origin check through a new exported constructor
+
+- **PHP** — `ReturnUrlPolicy` receives the `EnforceTrustedOrigin` middleware
+  through the container and calls its `isTrusted`.
+- **Go** — the core middleware's `isTrusted` is unexported, so
+  `core/middleware.go` gained `NewEnforceTrustedOrigin(cfg, env)` and an
+  exported `IsTrusted`; `auth.NewReturnUrlPolicy(ctx)` builds the check from
+  the registered core config and the application environment.
+- **Why** — the auth package may import core; the exported constructor keeps
+  the allow-list logic in one place instead of duplicating it.
+
+## 54. The repository contracts are the concrete types
+
+- **PHP** — `PreUserRepositoryContract` and `SocialAccountRepositoryContract`
+  extend `BaseRepositoryContract`; the repositories implement them.
+- **Go** — `PreUserRepository` and `SocialAccountRepository` are concrete
+  types embedding `core.BaseRepository`; there is no interface.
+- **Why** — Go callers reference the concrete type; an interface would add
+  nothing the type does not already answer.
+
+## 55. The login hand-off service has no queued work
+
+- **PHP** — `LoginHandoffService`, the repositories, `ReturnUrlPolicy` and
+  the exceptions dispatch no jobs, queued listeners or `afterResponse`
+  work; the prune is driven by the scheduler.
+- **Go** — the port keeps everything in-process; `Prune` is a plain method
+  the scheduler command calls.
+- **Why** — there is nothing to classify as durable; the notes §7 rule
+  leaves the whole task in-process.

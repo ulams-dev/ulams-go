@@ -144,6 +144,21 @@ type EnforceTrustedOrigin struct {
 	env config.Environment
 }
 
+// NewEnforceTrustedOrigin builds the origin check from the registered
+// ulams.core config and the application environment, the way the core
+// package registers it. The auth package's ReturnUrlPolicy reuses the check
+// for the redirect-based logins (port/packages/auth/deviations.md).
+func NewEnforceTrustedOrigin(cfg *Config, env config.Environment) EnforceTrustedOrigin {
+	return EnforceTrustedOrigin{cfg: cfg, env: env}
+}
+
+// IsTrusted reports whether origin is one of the tenant's own apps or an
+// explicitly trusted origin, the exported counterpart of isTrusted for the
+// auth package's ReturnUrlPolicy.
+func (m EnforceTrustedOrigin) IsTrusted(origin string) bool {
+	return m.isTrusted(origin)
+}
+
 func (m EnforceTrustedOrigin) Handle(r *web.Request, next web.Next) *web.Response {
 	sec := m.cfg.Security
 	if !sec.OriginCheck {
