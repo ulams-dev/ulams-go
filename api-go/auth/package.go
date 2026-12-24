@@ -25,6 +25,19 @@ import (
 // (checkIfSuperadmin). See port/packages/auth/deviations.md.
 var superadminEmails []string
 
+// socialTrustedDomains carries the ulams_auth.social_login.trusted_domains
+// config — the PHP config (api/packages/auth/src/config.php) reads: google
+// trusts gmail.com plus the env AUTH_SOCIAL_GOOGLE_TRUSTED_DOMAINS (comma
+// separated), facebook trusts none. SocialAccountService links an existing
+// local account to a social identity by e-mail only when the provider
+// vouches for the address and its domain is listed here for that provider.
+// The defaults are the PHP config's values with an empty env; Register
+// re-reads the env. See port/packages/auth/deviations.md.
+var socialTrustedDomains = map[string][]string{
+	"google":   {"gmail.com"},
+	"facebook": {},
+}
+
 // authListeners lists the auth package's event listeners, registered with
 // app.Listeners. The PHP EventServiceProvider
 // (api/packages/auth/src/Providers/EventServiceProvider.php) maps
@@ -102,6 +115,14 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	superadminEmails = nil
 	if email := app.Env().String("AUTH_SUPERADMIN_EMAIL"); email != "" {
 		superadminEmails = []string{email}
+	}
+
+	// The ulams_auth.social_login.trusted_domains config: google trusts
+	// gmail.com plus the env AUTH_SOCIAL_GOOGLE_TRUSTED_DOMAINS (comma
+	// separated); facebook trusts none — the PHP config.php.
+	socialTrustedDomains = map[string][]string{
+		"google":   trustedDomains("gmail.com", app.Env().String("AUTH_SOCIAL_GOOGLE_TRUSTED_DOMAINS")),
+		"facebook": {},
 	}
 
 	// The package's event listeners; the implementations land in task

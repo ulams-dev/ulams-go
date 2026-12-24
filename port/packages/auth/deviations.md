@@ -760,3 +760,97 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   the scheduler command calls.
 - **Why** — there is nothing to classify as durable; the notes §7 rule
   leaves the whole task in-process.
+
+## 56. The Socialite outbound HTTP sits behind an interface
+
+- **PHP** — `SocialAccountService::handleCallback` calls
+  `Socialite::driver($provider)->stateless()->user()`, and
+  `AuthApiController::socialRedirect` calls
+  `Socialite::driver($provider)->stateless()->with(['state' => $state])->redirect()`;
+  laravel/socialite is the package's only outbound HTTP client.
+- **Go** — `auth/socialite.go` defines the `SocialiteClient` interface (the
+  authorization URL for a provider, the provider user fetched from the
+  callback after the code exchange) and the `ProviderUser` struct (id, email,
+  name, verified). `SocialAccountService` takes the client by argument; the
+  real Google/Facebook client is task 101313 (infrastructure) and this task's
+  tests fake the interface.
+- **Why** — the outbound HTTP is a separate concern with its own task; the
+  service depends on the interface so it ports and tests independently. The
+  PHP raw-flag mapping (`email_verified`, then `verified_email`, with
+  `filter_var FILTER_VALIDATE_BOOLEAN`) is the real client's job when it fills
+  `ProviderUser.Verified`.
+
+## 57. The social exchange mints the token through the auth service; the 10-minute constant bounds the pre-user
+
+- **PHP** — `SocialAccountService::exchange` redeems the one-time code and,
+  when complete, calls `$this->authService->createTokenForUser($user,
+  $row->remember_me)` — a remember-me token lives one calendar month,
+  otherwise `ulams_auth.token_expiration_minutes` (default 5). The class
+  constant `TOKEN_EXPIRATION_TIME = 10` bounds the **pre-user** token:
+  `completeData` throws `TokenExpiredException` when the pre-user is older
+  than ten minutes.
+- **Go** — `Exchange` redeems the code through `LoginHandoffService.RedeemCode`
+  and mints the token through `AuthService.CreateTokenForUser` (the same
+  lifetimes); `TokenExpirationTime = 10` bounds the pre-user in `CompleteData`
+  (`*TokenExpiredError`). The exchange result is `SocialExchangeResult`
+  (`{Complete, PreUserToken, Token}`), the Go shape of the PHP array.
+- **Why** — the ten-minute constant is the pre-user lifetime, not the Passport
+  token's; the port keeps the PHP's two distinct token lifetimes.
+
+## 58. handleCallback takes the provider code as an argument
+
+- **PHP** — `Socialite::driver($provider)->stateless()->user()` reads the
+  callback's `code` from the current request; `handleCallback`'s signature is
+  `(provider, state, host, providerError)`.
+- **Go** — `HandleCallback(ctx, provider, state, code, host, providerError)`
+  takes the code; the `SocialiteClient.UserFromCallback` exchanges it. The
+  handler (task 101309) reads the code from the request and passes it.
+- **Why** — the Go service has no request; the code is an explicit argument
+  instead of read from a global request.
+
+## 59. claimExistingUser stores an unusable random hash, not NULL
+
+- **PHP** — `claimExistingUser` drops the pre-hijacked password with
+  `forceFill(['password' => null])->save()`; the PHP schema declares
+  `users.password` as `string('password', 60)->nullable()`.
+- **Go** — the port stores an unusable random hash
+  (`hash.Make(randomAlphanumeric(64))`) instead of NULL: the Go scaffold's
+  `users.password` (`0001_01_01_000000_create_users_table`) is NOT NULL and
+  the shared `models.User.Password` is a plain `string`. The effect is the
+  same — the old password no longer works and the real owner sets a new one
+  with "forgot password" — and it matches the house pattern the
+  `DisarmLegacySocialPasswordsCommand` uses for social accounts.
+- **Why** — making the column nullable would ripple `*string` through the
+  shared model and its ~10 read and literal sites for no behavioural gain;
+  the random hash disarms the password identically.
+
+## 60. The trusted-domains and remember-me configs follow the package's config patterns
+
+- **PHP** — `mayLinkByEmail` reads
+  `Config::get('ulams_auth.social_login.trusted_domains.<provider>')` (the
+  config merges `gmail.com` with the env `AUTH_SOCIAL_GOOGLE_TRUSTED_DOMAINS`);
+  `handleCallback` reads
+  `Config::get('ulams_auth.socialite_remember_me', false)`.
+- **Go** — `socialTrustedDomains` is read at registration (`package.go`, the
+  `superadminEmails` pattern) from `AUTH_SOCIAL_GOOGLE_TRUSTED_DOMAINS`;
+  `socialiteRememberMe` reads `ulams_auth.socialite_remember_me` through the
+  settings package's `AdministrableConfigService` (the
+  `tokenExpirationMinutes` pattern), defaulting to false.
+- **Why** — the auth package may not import the settings package, so it reads
+  the admin-configurable key through the context-resolved interface and the
+  env-driven key at registration, the way the package already reads
+  `ulams_auth.superadmins`.
+
+## 61. The social account service has no queued work of its own
+
+- **PHP** — `SocialAccountService` dispatches `AccountRegistered` and
+  `AccountConfirmed` events; it queues no jobs itself. The
+  `SendEmailVerificationNotification` listener on `AccountRegistered` is
+  queued mail.
+- **Go** — the service dispatches the events in-process
+  (`event.Dispatch`); the durable/in-process classification of the listeners
+  (the queued verification mail) is recorded with the listeners in task
+  101308. The service itself is in-process: notes §7.
+- **Why** — the service does fast database work and fires events; the only
+  external effect (the verification mail) belongs to the listener, not the
+  service.
