@@ -537,7 +537,73 @@ file.
   OpenAPI task; the three write operationIds belong to task 101208.
 - **Why** — there is no OpenAPI layer to annotate yet.
 
+## 35. The admin store endpoint answers 201, the PHP sendResponse answers 200 (task 101208)
+
+- **PHP** — `Admin\SettingsController::store` answers
+  `sendResponse(new SettingResource($setting), 'Setting saved successfully')`;
+  `UlamsBaseController::sendResponse` defaults to HTTP 200, so the PHP store
+  answers 200 even though it creates a row.
+- **Go** — the task's JSON shape mandates 201 for the create, so `Store`
+  answers `compat.OK(...).WithStatus(compat.StatusCreated)`. The update and
+  destroy endpoints answer 200, matching the PHP.
+- **Why** — the task specifies the 201 create status (the house example's
+  create answers 201); the PHP's 200-on-create is an inconsistency the port
+  corrects. The update and destroy statuses match the PHP.
+
+## 36. The ThemeSettings and DefaultLanguage hooks fold into the input structs' Rules (task 101208)
+
+- **PHP** — `SettingsCreateRequest` and `SettingsUpdateRequest` attach the
+  theme and language rules after the fact, from `withValidator`: the
+  `ThemeSettings` and `DefaultLanguage` support classes add rules to the
+  `value` field when the group/key is a theme setting or `global.language`.
+- **Go** — the framework builds the rules from the bound form, so the hooks
+  become helpers (`themeSettingsRules`, `defaultLanguageRules` in
+  `api-go/settings/theme.go`) that return the rules they add to the value
+  field; the `SettingsCreate` and `SettingsUpdate` `Rules` methods fold them
+  in. The update input reads the stored row's group and key when the request
+  omits them, the way `SettingsUpdateRequest::withValidator` does.
+- **Why** — the framework has no `withValidator` hook; folding the rules into
+  the input structs' `Rules` keeps the validation in one place and the hooks'
+  behaviour identical.
+
+## 37. The theme preset manifest is embedded; the cross-repo CI check is not ported (task 101208)
+
+- **PHP** — `resources/themes.json` is a generated theme preset manifest (from
+  `front/ui/src/theme/presets.ts` via `yarn workspace @ulams/ui theme-manifest`);
+  CI fails when it is stale, and `ThemePresetsTest::testTheApiCopyIsTheCatalogueManifest`
+  compares it against `front/ui/catalogue/themes.json` across repositories.
+- **Go** — `api-go/settings/themes.json` is copied from the PHP manifest and
+  embedded with `//go:embed`; `ThemePresets` reads the embedded manifest. The
+  cross-repo CI check (comparing against front/ui) is not ported — the Go app
+  is a separate build and the manifest is committed. The structural checks
+  (preset tokens, lookups) are ported.
+- **Why** — the manifest is generated and committed, so embedding it is the
+  straightforward counterpart; the cross-repo staleness check belongs to the
+  front/ui build, not the Go API.
+
+## 38. ThemePresets for course-builder and policy-lifecycle — not yet ported (task 101208)
+
+- **PHP** — `Ulams\Settings\Support\ThemePresets` is also used by the
+  course-builder and policy-lifecycle packages.
+- **Go** — those packages are not yet ported. When they are, they will need a
+  contracts interface in `api-go/contracts` to read the preset list, since a
+  ported package may import only the shared packages. Recorded as "not yet
+  ported".
+- **Why** — the consuming packages do not exist in the Go port yet.
+
+## 39. The admin write Swagger operationIds have no OpenAPI layer yet — not yet ported (task 101208)
+
+- **PHP** — `Admin\Swagger\SettingsControllerContract` carries `@OA`
+  annotations with the operationIds `admin.settings.post`
+  (`POST /api/admin/settings`), `admin.settings.by-id.put`
+  (`PUT/PATCH /api/admin/settings/{setting}`) and
+  `admin.settings.by-id.delete` (`DELETE /api/admin/settings/{setting}`).
+- **Go** — the port has no OpenAPI layer; the three admin write routes carry
+  no annotations. The operationIds are recorded here for a future OpenAPI
+  task (deviation 34 recorded the read ones).
+- **Why** — there is no OpenAPI layer to annotate yet.
+
 The `data` field of the settings responses is computed by the `Setting.Data`
 method, not a column or an accessor — deviation 1 above; the handlers
-(task 101206, and the admin handlers of task 101207) call it to build the
-`data` JSON field.
+(task 101206, the admin read handlers of task 101207 and the admin write
+handlers of task 101208) call it to build the `data` JSON field.

@@ -46,4 +46,18 @@ func routes(route *routing.Router, cfg *config.Config) {
 		string(PermissionSettingsList), string(PermissionSettingsListReadonly)))
 	admin.Get("/{setting}", AdminShow).Middleware(permissions.Require(
 		string(PermissionSettingsRead)))
+
+	// The admin write endpoints behind the auth:api middleware the PHP admin
+	// route group carries (Route::resource registers store, update and
+	// destroy). The policy checks ride on the routes as permissions
+	// middleware: the create policy allows settings_create, the update policy
+	// settings_update and the delete policy settings_delete
+	// (SettingsPolicy::create/update/delete). The update route carries both
+	// PUT and PATCH, the way the PHP resource route does.
+	admin.Post("", Store).Middleware(permissions.Require(
+		string(PermissionSettingsCreate)))
+	admin.Match([]string{"PUT", "PATCH"}, "/{setting}", Update).Middleware(
+		permissions.Require(string(PermissionSettingsUpdate)))
+	admin.Delete("/{setting}", Destroy).Middleware(permissions.Require(
+		string(PermissionSettingsDelete)))
 }

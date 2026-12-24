@@ -1,11 +1,15 @@
 package settings
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 
+	"go.laravel.com/db"
 	"go.laravel.com/pagination"
 	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/compat"
@@ -29,7 +33,9 @@ import (
 // answer compat.OK; a missing setting answers the sendError envelope the PHP
 // controller builds for its 404.
 //
-// The write endpoints (store, update, destroy) belong to task 101208.
+// The write endpoints — store, update and destroy — are ported below (task
+// 101208); they carry the policy create/update/delete checks as permissions
+// middleware on the routes (see routes.go).
 
 // SettingsList is the Go counterpart of SettingsListRequest
 // (api/packages/settings/src/Http/Requests/Admin/SettingsListRequest.php):
@@ -181,4 +187,328 @@ func AdminGroups(r *web.Request) *web.Response {
 	}
 
 	return compat.OK(groups, "Settings groups retrieved successfully")
+}
+
+// SettingsCreate is the Go counterpart of SettingsCreateRequest
+// (api/packages/settings/src/Http/Requests/Admin/SettingsCreateRequest.php):
+// the input the admin store endpoint validates. key, group, type and value are
+// required; public, enumerable and sort are optional. The type must be one of
+// the nine SettingTypes. The ThemeSettings and DefaultLanguage hooks (theme.go)
+// fold into Rules: they add rules to value when the group/key is a theme or
+// the default language setting.
+type SettingsCreate struct {
+	Key        string                     `json:"key"`
+	Group      string                     `json:"group"`
+	Value      any                        `json:"value"`
+	Type       SettingType                `json:"type"`
+	Public     validation.Sometimes[bool] `json:"public"`
+	Enumerable validation.Sometimes[bool] `json:"enumerable"`
+	Sort       validation.Sometimes[int]  `json:"sort"`
+}
+
+// Rules validates the input the way SettingsCreateRequest::rules and
+// withValidator do: key, group and type are required, type is one of the nine
+// SettingTypes, and value is required and typed by type — numeric for number,
+// boolean for boolean, an array for array, a string otherwise. The theme and
+// language hooks add their rules to value for the theme group and
+// global.language.
+func (f *SettingsCreate) Rules() validation.Rules {
+	rules := []validation.FieldRules{
+		rule.Field(&f.Key, rule.Required, rule.String),
+		rule.Field(&f.Group, rule.Required, rule.String),
+		rule.Field(&f.Type, rule.Required, rule.In(SettingTypes...)),
+		rule.Field(&f.Public, rule.Boolean),
+		rule.Field(&f.Enumerable, rule.Boolean),
+		rule.Field(&f.Sort, rule.Integer),
+	}
+
+	valueRules := []validation.Rule{rule.Required}
+	valueRules = append(valueRules, valueRulesFor(f.Type)...)
+	valueRules = append(valueRules, themeSettingsRules(f.Group, f.Key)...)
+	valueRules = append(valueRules, defaultLanguageRules(f.Group, f.Key)...)
+	rules = append(rules, rule.Field(&f.Value, valueRules...))
+
+	return validation.For(f, rules...)
+}
+
+// SettingsUpdate is the Go counterpart of SettingsUpdateRequest
+// (api/packages/settings/src/Http/Requests/Admin/SettingsUpdateRequest.php):
+// the input the admin update endpoint validates. Every field is optional
+// (the PHP rules are all "sometimes"); the fields the request sends are the
+// ones written. The ThemeSettings and DefaultLanguage hooks fold into Rules
+// and read the stored row's group and key when the request omits them.
+type SettingsUpdate struct {
+	Key        validation.Sometimes[string]      `json:"key"`
+	Group      validation.Sometimes[string]      `json:"group"`
+	Value      validation.Sometimes[any]         `json:"value"`
+	Type       validation.Sometimes[SettingType] `json:"type"`
+	Public     validation.Sometimes[bool]        `json:"public"`
+	Enumerable validation.Sometimes[bool]        `json:"enumerable"`
+	Sort       validation.Sometimes[int]         `json:"sort"`
+}
+
+// Rules validates the input the way SettingsUpdateRequest::rules and
+// withValidator do. The value rules depend on the type the request sends (the
+// stored row's type is not consulted — the PHP reads $input->type), and the
+// theme and language hooks read the group and key of the request, else those
+// of the stored row (SettingsUpdateRequest::withValidator).
+func (f *SettingsUpdate) Rules(r *web.Request) (validation.Rules, error) {
+	// The effective group and key: the request's, else the stored row's.
+	group, key := f.Group.Value, f.Key.Value
+	if !f.Group.Present || !f.Key.Present {
+		if stored := storedSettingForUpdate(r); stored != nil {
+			if !f.Group.Present {
+				group = stored.Group
+			}
+			if !f.Key.Present {
+				key = stored.Key
+			}
+		}
+	}
+
+	rules := []validation.FieldRules{
+		rule.Field(&f.Key, rule.String),
+		rule.Field(&f.Group, rule.String),
+		rule.Field(&f.Type, rule.In(SettingTypes...)),
+		rule.Field(&f.Public, rule.Boolean),
+		rule.Field(&f.Enumerable, rule.Boolean),
+		rule.Field(&f.Sort, rule.Integer),
+	}
+
+	valueRules := valueRulesFor(f.Type.Value)
+	valueRules = append(valueRules, themeSettingsRules(group, key)...)
+	valueRules = append(valueRules, defaultLanguageRules(group, key)...)
+	rules = append(rules, rule.Field(&f.Value, valueRules...))
+
+	return validation.For(f, rules...), nil
+}
+
+// SettingsDelete is the Go counterpart of SettingsDeleteRequest
+// (api/packages/settings/src/Http/Requests/Admin/SettingsDeleteRequest.php):
+// the input the admin destroy endpoint resolves. The PHP FormRequest carries no
+// rules (rules() returns an empty array) and its authorize() runs the delete
+// policy, which rides on the route as permissions middleware; the struct
+// carries no fields.
+type SettingsDelete struct{}
+
+// Rules validates the input the way SettingsDeleteRequest::rules does: no
+// rules.
+func (f *SettingsDelete) Rules() validation.Rules {
+	return validation.For(f)
+}
+
+// storedSettingForUpdate answers the setting the update route names, or nil
+// when the parameter is unparseable or no row matches. The PHP
+// SettingsUpdateRequest::withValidator reads the stored row the same way
+// (Setting::query()->find($this->route('setting'))), answering null for a
+// missing row.
+func storedSettingForUpdate(r *web.Request) *Setting {
+	id, err := r.PathInt("setting")
+	if err != nil {
+		return nil
+	}
+
+	stored, err := NewSettingsRepository().Find(r, id)
+	if err != nil {
+		return nil
+	}
+
+	return stored
+}
+
+// valueRulesFor is the Go counterpart of the SettingsCreateRequest/
+// SettingsUpdateRequest withValidator type-dependent value rules: numeric for
+// the number type, boolean for boolean, an array for array, and a string for
+// every other type (the PHP !in_array check answers the string rule for an
+// absent type too, the "" case).
+func valueRulesFor(typ SettingType) []validation.Rule {
+	switch typ {
+	case SettingTypeNumber:
+		return []validation.Rule{rule.Numeric}
+	case SettingTypeBoolean:
+		return []validation.Rule{rule.Boolean}
+	case SettingTypeArray:
+		return []validation.Rule{arrayRule{}}
+	default:
+		return []validation.Rule{rule.String}
+	}
+}
+
+// settingValueString is the Go counterpart of the PHP model's (string) cast on
+// the value column, applied after the array type's json_encode
+// (SettingsCreateRequest::passedValidation). The value column is text, so the
+// incoming value — a string, number, boolean or array — is stored as its text
+// form: strings verbatim, booleans as "1"/"0" (the way PDO binds them), numbers
+// by their shortest representation, and arrays and maps as JSON (the array
+// type's json_encode).
+func settingValueString(value any) (string, error) {
+	switch v := value.(type) {
+	case nil:
+		return "", nil
+	case string:
+		return v, nil
+	case bool:
+		if v {
+			return "1", nil
+		}
+
+		return "0", nil
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64), nil
+	case float32:
+		return strconv.FormatFloat(float64(v), 'f', -1, 32), nil
+	case int:
+		return strconv.FormatInt(int64(v), 10), nil
+	case int64:
+		return strconv.FormatInt(v, 10), nil
+	case json.Number:
+		return v.String(), nil
+	default:
+		encoded, err := json.Marshal(v)
+		if err != nil {
+			return "", err
+		}
+
+		return string(encoded), nil
+	}
+}
+
+// Store is the Go port of Admin\SettingsController::store: it find-or-creates
+// the setting the input names (SettingsRepository::findOrCreate) and answers
+// the SettingResource of the created setting. The PHP sendResponse answers 200
+// with "Setting saved successfully"; the port answers 201 per the task's JSON
+// shape, matching the house example's create (see deviations.md).
+func Store(r *web.Request) *web.Response {
+	form, err := r.Validate[SettingsCreate]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	value, err := settingValueString(form.Value)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	input := db.Values{
+		"key":   form.Key,
+		"group": form.Group,
+		"type":  form.Type,
+		"value": value,
+	}
+	if form.Public.Present {
+		input["public"] = form.Public.Value
+	}
+	if form.Enumerable.Present {
+		input["enumerable"] = form.Enumerable.Value
+	}
+	if form.Sort.Present {
+		input["sort"] = form.Sort.Value
+	}
+
+	setting, err := NewSettingsRepository().FindOrCreate(r, input)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	response, err := newSettingResponse(r, setting)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(response, "Setting saved successfully").WithStatus(compat.StatusCreated)
+}
+
+// Update is the Go port of Admin\SettingsController::update: it finds the
+// setting, answers the sendError 404 when none matches, writes the input's
+// present fields (SettingsRepository::update) and answers the SettingResource
+// of the updated setting ("Setting updated successfully").
+func Update(r *web.Request) *web.Response {
+	form, err := r.Validate[SettingsUpdate]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	id, err := r.PathInt("setting")
+	if err != nil {
+		return compat.Error(http.StatusNotFound, "Setting not found", nil)
+	}
+
+	repo := NewSettingsRepository()
+	stored, err := repo.Find(r, id)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if stored == nil {
+		return compat.Error(http.StatusNotFound, "Setting not found", nil)
+	}
+
+	input := db.Values{}
+	if form.Key.Present {
+		input["key"] = form.Key.Value
+	}
+	if form.Group.Present {
+		input["group"] = form.Group.Value
+	}
+	if form.Type.Present {
+		input["type"] = form.Type.Value
+	}
+	if form.Public.Present {
+		input["public"] = form.Public.Value
+	}
+	if form.Enumerable.Present {
+		input["enumerable"] = form.Enumerable.Value
+	}
+	if form.Sort.Present {
+		input["sort"] = form.Sort.Value
+	}
+	if form.Value.Present {
+		value, err := settingValueString(form.Value.Value)
+		if err != nil {
+			return web.Fail(err)
+		}
+
+		input["value"] = value
+	}
+
+	setting, err := repo.Update(r, input, id)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	response, err := newSettingResponse(r, setting)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(response, "Setting updated successfully")
+}
+
+// Destroy is the Go port of Admin\SettingsController::destroy: it finds the
+// setting, answers the sendError 404 when none matches, deletes it
+// (SettingsRepository::delete) and answers the sendSuccess body without a data
+// key ("Setting deleted successfully").
+func Destroy(r *web.Request) *web.Response {
+	if _, err := r.Validate[SettingsDelete](); err != nil {
+		return web.Fail(err)
+	}
+
+	id, err := r.PathInt("setting")
+	if err != nil {
+		return compat.Error(http.StatusNotFound, "Setting not found", nil)
+	}
+
+	repo := NewSettingsRepository()
+	stored, err := repo.Find(r, id)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if stored == nil {
+		return compat.Error(http.StatusNotFound, "Setting not found", nil)
+	}
+
+	if _, err := repo.Delete(r, id); err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(nil, "Setting deleted successfully")
 }
