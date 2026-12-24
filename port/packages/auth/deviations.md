@@ -1166,3 +1166,93 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   retries instead of losing it; the send inside the job is the counterpart of
   the PHP synchronous notify, and the plain-text mail carries the same link
   the markdown mail does (the same decision as deviation 31).
+
+## 82. The container bindings become Go package functions and contracts (task 101312)
+
+- **PHP** — `UlamsAuthServiceProvider::$bindings` binds six service contracts
+  (`AuthServiceContract`, `UserGroupServiceContract`, `UserServiceContract`,
+  `SocialAccountServiceContract`, `PersonalAccessTokenServiceContract`,
+  `DeviceAuthorizationServiceContract`) and four repository contracts
+  (`UserGroupRepositoryContract`, `UserRepositoryContract`,
+  `PreUserRepositoryContract`, `SocialAccountRepositoryContract`) to their
+  implementations; other packages resolve them through the container.
+- **Go** — the services and repositories are plain package functions and
+  types in `app/auth` (`auth_service.go`, `user_service.go`,
+  `group_service.go`, `social_account_service.go`,
+  `personal_access_token_service.go`, `device_authorization_service.go`,
+  `user_repository.go`, `group_repository.go`, `pre_user_repository.go`,
+  `social_account_repository.go`); callers inside the package use them
+  directly. The one cross-package contract is `contracts.Users`, which the
+  auth package provides through `contracts.Provide` (the auth package IS the
+  users package: it carries the `User` model and the user service), so the
+  demo, courses and course-variants packages reach the user lookup through
+  `contracts.Use[contracts.Users](ctx)` instead of the container.
+- **Why** — Go has no service container to bind into; the package function is
+  the native counterpart, and the `contracts` registry is the port's agreed
+  seam for cross-package calls (port/CONTRACTS.md). The six-plus-four
+  bindings collapse into the package's own API plus the one interface the
+  other packages consume.
+
+## 83. The global middleware attach order (task 101312)
+
+- **PHP** — `UlamsAuthServiceProvider::boot` prepends `StripTokenPrefix` to
+  the HTTP kernel (`$kernel->prependMiddleware`) so it runs on every request
+  ahead of the framework defaults, and attaches `RecordAgentAudit` and
+  `EnforceTokenScopes` on every matched route through a `RouteMatched`
+  listener (`$e->route->middleware([...])`), because the package routes are
+  not in the `api` group.
+- **Go** — `Package.Register` prepends `StripTokenPrefix` to the global
+  middleware stack (`m.Global.Prepend`) and appends the optional passport
+  guard, `RecordAgentAudit` and `EnforceTokenScopes` to the API stack
+  (`m.API.Append`), the Go counterpart of the `RouteMatched` listener. The
+  optional guard runs before the two so the request context always carries an
+  authentication (`auth.User` panics on a context no guard has touched, and
+  `RecordAgentAudit`'s token resolution reads the guard's user through
+  `passport.User`); it lets guests through, so the public routes stay public,
+  and the authenticated routes add the required `passport.Auth` themselves
+  (`AuthedRoute`), which answers the 401 the optional guard lets through.
+- **Why** — the Go framework has no per-route `RouteMatched` hook; the global
+  and API stacks are the native equivalent, and the order (strip, then guard,
+  then audit, then scopes) reproduces the PHP order the `RouteMatched`
+  listener produces — the audit wraps the scope check.
+
+## 84. The schedule frequencies (task 101312)
+
+- **PHP** — `UlamsAuthServiceProvider::boot` schedules the three retention
+  pruners: `ulams:auth:prune-agent-audit` daily,
+  `ulams:auth:prune-device-authorizations` hourly and
+  `ulams:auth:prune-login-handoff` daily.
+- **Go** — `Package.Register` registers the same three through
+  `app.Schedule`: `s.Command("ulams:auth:prune-agent-audit").Daily()`,
+  `s.Command("ulams:auth:prune-device-authorizations").Hourly()` and
+  `s.Command("ulams:auth:prune-login-handoff").Daily()`. The framework's
+  `Daily` is the five-field UTC cron `0 0 * * *` (midnight) and `Hourly` is
+  `0 * * * *` (the top of the hour), the same instants the PHP
+  `->daily()` and `->hourly()` schedule.
+- **Why** — the frequencies are the PHP's; the cron expressions are the
+  framework's encoding of `daily()` and `hourly()`. `wiring_test.go` proves
+  `schedule:list` shows each pruner exactly once at its expression.
+
+## 85. The named rate limiters are tenant-aware (task 101312)
+
+- **PHP** — the five named limiters (`RateLimiter::for` in
+  `UlamsAuthServiceProvider::boot`) count in the cache store, whose keys
+  carry every tenant's redis prefix (`ulams_{slug}_`,
+  `tenancy.config.redis_prefix`), so two tenants never share a counter even
+  from the same IP address or with the same user id.
+- **Go** — the framework's `middleware.Throttle` counts in the application's
+  shared cache under a static bucket-plus-user-or-IP key, which would let two
+  tenants share a counter. The auth package's `TenantThrottle` (routes.go)
+  follows the framework's `Throttle` — a token bucket answering 429 with a
+  `Retry-After` header and the `X-RateLimit-*` headers — but adds the tenant
+  id to the key (`tenancy.From`), the Go counterpart of the PHP per-tenant
+  cache prefix. The five limiters (`DeviceCodeThrottle` 10/min,
+  `DeviceTokenThrottle` 60/min, `SocialLoginThrottle` 30/min,
+  `SocialExchangeThrottle` 30/min, `DeviceApproveThrottle`
+  `device_approve_per_minute` default 5/min per signed-in user) keep the PHP
+  limits, buckets and keying.
+- **Why** — the prompt's two-tenant check requires the rate-limit counters of
+  one tenant to be invisible to another; the tenant-prefixed key reproduces
+  the PHP isolation the redis prefix provides, and the `rate.Attempt` call is
+  the framework's own counting primitive (the prompt allows the `rate` /
+  `middleware.Throttle*` pattern).

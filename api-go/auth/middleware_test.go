@@ -36,11 +36,13 @@ import (
 // withMiddlewareTestRoutes registers the routes the middleware tests need:
 // a route in the token-scopes map (the users area), a resource-named route
 // (the reports area), a route the scope map does not name, the OData feed
-// and the register route. Every scoped-token route carries the middleware
-// the PHP provider attaches to every matched route, in the PHP order: the
-// auth guard (auth:api) first, then RecordAgentAudit, then
-// EnforceTokenScopes. StripTokenPrefix is the global prepend; the tests
-// attach it to the route so the prefixed tokens resolve.
+// and the register route. The provider (package.go) attaches StripTokenPrefix
+// to the global stack and the optional passport guard, RecordAgentAudit and
+// EnforceTokenScopes to the API stack, so every route below already runs
+// behind them, in the PHP order: the guard first, then RecordAgentAudit, then
+// EnforceTokenScopes. The routes add only their own guard — the required
+// passport.Auth the authed routes carry, the way the PHP auth:api guard does
+// — and the register route its RegistrationEnabled.
 func withMiddlewareTestRoutes() laraveltest.Option {
 	return laraveltest.OptionFunc(func(t testing.TB, options *laravel.Options) {
 		api := options.Routes.API
@@ -56,33 +58,27 @@ func withMiddlewareTestRoutes() laraveltest.Option {
 			}
 
 			// A route in the scope map: api/admin/users* needs the users
-			// area. Behind the full middleware stack.
+			// area.
 			route.Get("/admin/users", scoped).
 				Name("admin.users.index").
-				Middleware(auth.StripTokenPrefix{}, passport.Auth, auth.RecordAgentAudit{}, auth.EnforceTokenScopes{})
-
-			// The same route without StripTokenPrefix: the control that
-			// proves the prefix strip is what lets a prefixed token through.
-			route.Get("/admin/users-raw", scoped).
-				Name("admin.users.raw").
-				Middleware(passport.Auth, auth.RecordAgentAudit{}, auth.EnforceTokenScopes{})
+				Middleware(passport.Auth)
 
 			// A resource-named route: api/admin/reporting/saved/* needs the
 			// reports area and names the "id" resource.
 			route.Get("/admin/reporting/saved/{id}", scoped).
 				Name("admin.reporting.saved.show").
-				Middleware(auth.StripTokenPrefix{}, passport.Auth, auth.RecordAgentAudit{}, auth.EnforceTokenScopes{})
+				Middleware(passport.Auth)
 
 			// A route the scope map does not name: a scoped token is denied
 			// it (fail closed).
 			route.Get("/unmapped", scoped).
 				Name("unmapped").
-				Middleware(passport.Auth, auth.RecordAgentAudit{}, auth.EnforceTokenScopes{})
+				Middleware(passport.Auth)
 
 			// The OData feed: the Basic-to-bearer conversion applies here.
 			route.Get("/reporting/odata", scoped).
 				Name("reporting.odata").
-				Middleware(auth.StripTokenPrefix{}, passport.Auth, auth.RecordAgentAudit{}, auth.EnforceTokenScopes{})
+				Middleware(passport.Auth)
 
 			// The register route behind RegistrationEnabled.
 			route.Post("/auth/register", ok).
@@ -166,16 +162,18 @@ func apiRequest(method, path, host, authorization string, body any) *http.Reques
 
 // TestStripTokenPrefixStripsThePrefix proves the global middleware: a scoped
 // token handed out as ulams_pat_<jwt> reaches the handler once the prefix is
-// stripped, a bare JWT reaches it unchanged, and the control route without
-// the middleware refuses the prefixed token (the prefix breaks the JWT
-// parse).
+// stripped, a bare JWT reaches it unchanged, and the middleware-level control
+// shows the ulams_pat_ prefix is what the strip removes — without it the
+// guard would receive "ulams_pat_<jwt>" and fail the JWT parse.
 func TestStripTokenPrefixStripsThePrefix(t *testing.T) {
 	client := tests.New(t, withMiddlewareTestRoutes())
 	a, _ := tenancytest.TwoTenants(t, client)
 	user := setupScopedTenant(t, client, &a, "Alice")
 	token := issueScopedToken(t, client, a, &user, []string{"users:read"}, auth.ApiTokenKindAgent, nil, nil, nil)
 
-	// The prefixed token is stripped and authenticates.
+	// The prefixed token is stripped and authenticates: the route carries no
+	// StripTokenPrefix of its own, so the global prepend is what let it
+	// through.
 	stripped := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+auth.Prefix+token, nil))
 	stripped.AssertOK()
 
@@ -183,10 +181,20 @@ func TestStripTokenPrefixStripsThePrefix(t *testing.T) {
 	bare := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+token, nil))
 	bare.AssertOK()
 
-	// The control: without StripTokenPrefix the prefixed token fails the
-	// JWT parse and the guard answers 401.
-	raw := client.Do(apiRequest(http.MethodGet, "/api/admin/users-raw", tenancytest.HostA, "Bearer "+auth.Prefix+token, nil))
-	raw.AssertStatus(http.StatusUnauthorized)
+	// The control: run a request carrying the prefixed token through
+	// StripTokenPrefix and read the header the downstream sees. The
+	// ulams_pat_ prefix is gone, which is what lets the guard parse the
+	// token; without the strip the guard answers 401.
+	var downstream string
+	auth.StripTokenPrefix{}.Handle(web.NewRequest(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+auth.Prefix+token, nil)),
+		func(next *web.Request) *web.Response {
+			downstream = next.Header.Get("Authorization")
+
+			return web.JSON(map[string]any{"ok": true})
+		})
+	if want := "Bearer " + token; downstream != want {
+		t.Errorf("StripTokenPrefix left the Authorization header %q, want the stripped %q", downstream, want)
+	}
 }
 
 // TestStripTokenPrefixConvertsBasicOnOdata proves the OData conversion: on

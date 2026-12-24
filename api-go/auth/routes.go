@@ -1,0 +1,213 @@
+package auth
+
+import (
+	"strconv"
+	"strings"
+
+	fauth "go.laravel.com/auth"
+	"go.laravel.com/config"
+	"go.laravel.com/rate"
+	"go.laravel.com/routing"
+	"go.laravel.com/web"
+
+	"app/passport"
+	"app/tenancy"
+)
+
+// This file is the auth package's route registration skeleton (task
+// 101312): the API group the handler tasks (101313 onward) register the
+// package's routes on, the route-group helpers they reuse, and the named
+// rate limiters the PHP UlamsAuthServiceProvider::boot defines with
+// RateLimiter::for (lines 118-127).
+//
+// The global middleware is not here: the provider (package.go) prepends
+// StripTokenPrefix to the global stack and attaches the optional passport
+// guard, RecordAgentAudit and EnforceTokenScopes to the API stack, the
+// Go counterpart of the PHP RouteMatched listener that appends the two to
+// every matched route. A route registered here therefore already runs
+// behind them; it only adds what the package inventory's route table names
+// for it — the auth guard (the AuthedRoute group), the permission check
+// (permissions.Require / permissions.RequireAny) and the throttle.
+
+// The named rate limiters. The framework has no named-limiter registry: a
+// limiter is a middleware value whose bucket isolates its counter, attached
+// to the routes the PHP throttle middleware names. The framework's
+// middleware.Throttle counts in the application's shared cache under a
+// bucket plus a signed-in-user-or-IP key — the same keying the PHP limiters
+// use (->by('device-code:' . $r->ip()) for the public endpoints,
+// ->by('device-approve:' . ($r->user('api')?->getAuthIdentifier() ??
+// $r->ip())) for the signed-in ones) — but its key is static, so two
+// tenants that share an address, or carry the same user id in their own
+// databases, would share one counter. The PHP limiters keep their counters
+// apart because every tenant's cache keys carry the tenant's redis prefix
+// (ulams_{slug}_). TenantThrottle below adds the tenant to the key, the Go
+// counterpart of that prefix, so the counters stay per tenant the way the
+// PHP named limiters' do. The bucket names match the PHP limiter names. See
+// port/packages/auth/deviations.md.
+
+// TenantThrottle is the Go counterpart of the PHP named rate limiters
+// (RateLimiter::for in UlamsAuthServiceProvider::boot). It counts requests
+// under a named bucket, per tenant, per signed-in user or per IP address,
+// following the framework's middleware.Throttle: a token bucket that
+// answers 429 with a Retry-After header over the limit and
+// X-RateLimit-Limit and X-RateLimit-Remaining headers on every response.
+//
+// The tenant joins the key because the framework counts in the
+// application's shared cache: two tenants that share an address, or carry
+// the same user id, would otherwise share one counter. The PHP limiters
+// keep their counters apart the same way — every tenant's cache keys carry
+// the tenant's redis prefix.
+type TenantThrottle struct {
+	// Bucket names the counter: the PHP limiter's name, so the counters
+	// stay apart the way the PHP named limiters do.
+	Bucket string
+	// Limit is the rate limit, the PHP Limit::perMinute(N).
+	Limit rate.Limit
+}
+
+// Handle counts the request against the bucket and answers the framework's
+// 429 when the bucket is exhausted.
+func (m TenantThrottle) Handle(r *web.Request, next web.Next) *web.Response {
+	quota, err := rate.Attempt(r, m.key(r), m.Limit)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	res := next(r)
+
+	// An inner throttle, or the handler's own rate limit, may have left
+	// fewer requests than this one, and the client should see the fewest.
+	if reported, err := strconv.Atoi(res.Header.Get("X-RateLimit-Remaining")); err == nil && reported <= quota.Remaining {
+		return res
+	}
+	res.Header.Set("X-RateLimit-Limit", strconv.Itoa(quota.Limit))
+	res.Header.Set("X-RateLimit-Remaining", strconv.Itoa(quota.Remaining))
+
+	return res
+}
+
+// key names whose requests count together: the bucket, the tenant, and the
+// signed-in user or the IP address — the framework Throttle's key with the
+// tenant added, the Go counterpart of the PHP per-tenant cache prefix.
+func (m TenantThrottle) key(r *web.Request) string {
+	var key strings.Builder
+	key.WriteString("throttle|bucket:")
+	key.WriteString(strconv.Quote(m.Bucket))
+	if tenant, ok := tenancy.From(r.Context()); ok {
+		key.WriteString("|tenant:")
+		key.WriteString(strconv.FormatInt(tenant.ID, 10))
+	}
+	if user := fauth.ID(r); user != "" {
+		key.WriteString("|user:")
+		key.WriteString(user)
+	} else {
+		key.WriteString("|ip:")
+		key.WriteString(r.IP())
+	}
+
+	return key.String()
+}
+
+// DeviceCodeThrottle is the Go counterpart of the PHP named rate limiter
+// 'ulams-device-code' (RateLimiter::for in UlamsAuthServiceProvider::boot):
+// 10 requests per minute, counted per IP address. The PHP comment explains
+// the bucket: unnamed throttle:N,M limiters on the same host and IP share
+// one counter, so the CLI's 5 s polling would eat the code budget of every
+// other login from the same address.
+func DeviceCodeThrottle() TenantThrottle {
+	return TenantThrottle{Bucket: "ulams-device-code", Limit: rate.PerMinute(10)}
+}
+
+// DeviceTokenThrottle is the Go counterpart of the PHP named rate limiter
+// 'ulams-device-token': 60 requests per minute, counted per IP address.
+func DeviceTokenThrottle() TenantThrottle {
+	return TenantThrottle{Bucket: "ulams-device-token", Limit: rate.PerMinute(60)}
+}
+
+// SocialLoginThrottle is the Go counterpart of the PHP named rate limiter
+// 'ulams-social-login' (ADR 0121): 30 requests per minute, counted per IP
+// address. The redirect and the callback share the bucket, the PHP comment
+// says.
+func SocialLoginThrottle() TenantThrottle {
+	return TenantThrottle{Bucket: "ulams-social-login", Limit: rate.PerMinute(30)}
+}
+
+// SocialExchangeThrottle is the Go counterpart of the PHP named rate
+// limiter 'ulams-social-exchange': 30 requests per minute, counted per IP
+// address. The code exchange has its own bucket, apart from the login one.
+func SocialExchangeThrottle() TenantThrottle {
+	return TenantThrottle{Bucket: "ulams-social-exchange", Limit: rate.PerMinute(30)}
+}
+
+// DeviceApproveThrottle is the Go counterpart of the PHP named rate
+// limiter 'ulams-device-approve': the ulams_auth.device_approve_per_minute
+// config (the env AUTH_DEVICE_APPROVE_PER_MINUTE, 5 by default) requests
+// per minute, counted per signed-in user — the lookups and the answers
+// share the bucket. The limit is read at registration, after the provider
+// has read the static config (loadStaticConfig), the way the PHP limiter
+// reads config() at boot.
+func DeviceApproveThrottle() TenantThrottle {
+	return TenantThrottle{Bucket: "ulams-device-approve", Limit: rate.PerMinute(DeviceApprovePerMinute())}
+}
+
+// PublicRoute returns the router for the package's public routes: the
+// routes the PHP routes.php registers without the auth:api guard — meta,
+// the device code and token endpoints, register, login, registerable-groups,
+// the password and social routes, the email verification route and the
+// profile deletion confirmation. They still run behind the global
+// middleware (StripTokenPrefix, the optional passport guard,
+// RecordAgentAudit, EnforceTokenScopes, attached by the provider) and add
+// only the throttle the inventory's route table names for them.
+func PublicRoute(route *routing.Router) *routing.Router {
+	return route
+}
+
+// AuthedRoute returns the router for the package's authenticated routes:
+// the routes the PHP routes.php registers behind the auth:api guard. The
+// guard authenticates the bearer token and answers the 401
+// {"message":"Unauthenticated."} without one; the permission check
+// (permissions.Require / permissions.RequireAny) and the throttle follow
+// it, the PHP order — the guard first, then the RouteMatched-appended
+// middleware, then the route's own checks.
+//
+// The guard is the required passport.Auth, not the optional one the API
+// stack carries: the API stack's optional guard lets guests through so
+// RecordAgentAudit and EnforceTokenScopes never panic on a context no
+// guard has touched, and this group is what answers the 401 for them.
+func AuthedRoute(route *routing.Router) *routing.Router {
+	return route.Middleware(passport.Auth)
+}
+
+// routes registers the auth package's routes on the API group. The PHP
+// routes.php wraps every route in Route::group(['prefix' => 'api']); the
+// Go API group carries the /api prefix already, so the package's routes
+// register here directly.
+//
+// The handler tasks (101313 onward) add the routes the inventory's route
+// table names, on the groups above and behind the middleware helpers in
+// this file:
+//
+//   - the public routes (meta, the device code and token, register, login,
+//     registerable-groups, the password, social and email-verification
+//     routes, the profile deletion confirmation) on PublicRoute, each
+//     behind its throttle (DeviceCodeThrottle, DeviceTokenThrottle,
+//     SocialLoginThrottle, SocialExchangeThrottle) and, for register, the
+//     RegistrationEnabled middleware;
+//   - the authenticated routes (the token and admin-token endpoints, the
+//     device approval, the profile, the admin users and user groups,
+//     logout, refresh, email resend, impersonate) on AuthedRoute, behind
+//     DeviceApproveThrottle where the PHP throttle names it and the
+//     permission checks the policies carry
+//     (permissions.Require / permissions.RequireAny).
+//
+// The standard unnamed throttle:60,1 the PHP routes carry is a
+// TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)}: every
+// route carrying it shares one counter per tenant, per user or IP — the
+// same sharing the PHP unnamed limiters have, and per tenant the way the
+// PHP per-tenant cache prefix keeps them.
+func routes(route *routing.Router, cfg *config.Config) {
+	// The skeleton: the groups and the limiters above are the reusable
+	// parts; the handler tasks register the routes on them.
+	_ = PublicRoute(route)
+	_ = AuthedRoute(route)
+}

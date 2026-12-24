@@ -11,10 +11,12 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/model"
+	"go.laravel.com/schedule"
 
 	"app/auth/migrations"
 	"app/compat"
 	"app/contracts"
+	"app/passport"
 	"app/permissions"
 )
 
@@ -121,6 +123,41 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// contracts.Users interface the other ported packages call (the
 	// contracts package documents the arrangement).
 	contracts.Provide[contracts.Users](app, usersService{})
+
+	// The HTTP layer: the package's routes (routes.go, the skeleton the
+	// handler tasks 101313 onward fill) and the global middleware the PHP
+	// UlamsAuthServiceProvider::boot attaches (boot lines 100-127).
+	app.API(routes)
+
+	app.Middleware(func(m *laravel.Middleware) {
+		// StripTokenPrefix is prepended to the kernel, the PHP
+		// $kernel->prependMiddleware(StripTokenPrefix::class): it runs on
+		// every request, ahead of the framework defaults, so a scoped
+		// token handed out as ulams_pat_<jwt> reaches the guards stripped.
+		m.Global.Prepend(StripTokenPrefix{})
+
+		// RecordAgentAudit and EnforceTokenScopes run on every matched
+		// route, the Go counterpart of the PHP RouteMatched listener that
+		// appends the two to every matched route. The optional passport
+		// guard runs before them so the request context always carries an
+		// authentication: the framework's auth.User panics on a context no
+		// guard has touched, and RecordAgentAudit's token resolution reads
+		// the guard's user through passport.User. The optional guard lets
+		// guests through, so the public routes stay public; the
+		// authenticated routes add the required passport.Auth themselves
+		// (AuthedRoute), which answers the 401 the optional guard lets
+		// through. See port/packages/auth/deviations.md.
+		m.API.Append(passport.Auth.Optional(), RecordAgentAudit{}, EnforceTokenScopes{})
+	})
+
+	// The schedule: the three retention pruners the PHP boot schedules
+	// (UlamsAuthServiceProvider::boot): the agent audit daily, the device
+	// authorizations hourly and the login handoff daily.
+	app.Schedule(func(ctx context.Context, s *schedule.Schedule) {
+		s.Command("ulams:auth:prune-agent-audit").Daily()
+		s.Command("ulams:auth:prune-device-authorizations").Hourly()
+		s.Command("ulams:auth:prune-login-handoff").Daily()
+	})
 
 	return nil
 }
