@@ -1694,3 +1694,66 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — the framework's `Validate` has no `authorize()` hook; the
   in-handler check reproduces the FormRequest's policy gate and the 403, the
   same decision as deviation 89.
+
+## 111. The interests' exists rule and the interests rendering go through contracts.Categories (task 101319)
+
+- **PHP** — `UpdateInterests::rules()` carries `interests.*` =>
+  `exists:categories,id`, a rule that queries the categories package's
+  `categories` table; the user resources render the interests through the
+  categories package's `CategoryResource`.
+- **Go** — the `CategoryExists` rule (`api-go/auth/handlers_profile_interests.go`)
+  asks `contracts.Categories.Exists` which category ids the tenant
+  database carries and fails the rule for an id the map does not confirm,
+  the PHP "The selected :attribute is invalid." message; a contract that
+  cannot answer (no provider, a failed query) aborts the validation with
+  its error instead of failing the rule, the PHP database failure being a
+  server error. The interests rendering (`userInterestData`, resources.go)
+  reads the category data through `contracts.Categories.Data`. The
+  categories package is not ported; the tests fake the contract
+  (`profileCategoriesPackage` over `fakeCategories`, the
+  port/CONTRACTS.md test pattern) and create the categories table the
+  interests relation's eager load reads.
+- **Why** — Go forbids import cycles and the categories package is not
+  ported yet; the contract is the boundary the later provider task
+  implements (deviation 12, port/CONTRACTS.md).
+
+## 112. The profile settings PUT upserts, it does not replace (task 101319)
+
+- **PHP** — `ProfileAPIController@settingsUpdate` calls
+  `userRepository->updateSettings`, which runs one `updateOrCreate` per
+  key: a key the body does not name keeps its row. The replacement
+  (remove the settings the body does not name, then write) is the admin
+  `putUserSettings` route's `putSettingsUsingDto`.
+- **Go** — `SettingsUpdate` (`api-go/auth/handlers_profile_interests.go`)
+  calls the repository's `UpdateSettings`, the same upsert, and the
+  settings the body does not name stay. The task's route table calls the
+  endpoint a replacement; the PHP code is the reference and upserts.
+- **Why** — the PHP reference decides; the port matches it.
+
+## 113. The settingsUpdate response carries the "User interests" message, and UserInterestResource renders id and name (task 101319)
+
+- **PHP** — `ProfileAPIController@settingsUpdate` answers
+  `__('User interests')`, a copy of the interests message the settings
+  branch never corrected; `UserInterestResource` renders the category
+  model's `toArray()` without the `users` relation, every column of the
+  categories table.
+- **Go** — `SettingsUpdate` answers the "User interests" message the PHP
+  branch carries; `newUserInterestResource` (`api-go/auth/resources.go`)
+  renders the interest's id and name, the shape the task's JSON shapes
+  name, from the `contracts.CategoryRef` data. The admin interests
+  endpoints (task 101322) use it through the `UserInterestCollection`.
+- **Why** — the message quirk is PHP behaviour the port reproduces; the
+  resource shape is the task's spec, the categories package not being
+  ported to carry the full model.
+
+## 114. A user without settings answers the empty array, the PHP ResourceCollection quirk (task 101319)
+
+- **PHP** — `UserSettingCollection::toArray` merges the resources' fields
+  into one array; a user without settings answers the empty PHP array,
+  which `Response::json` renders as `"data": []`, not `"data": {}`.
+- **Go** — `newUserSettingCollection` (`api-go/auth/resources.go`) answers
+  `[]map[string]any{}` for a user without settings and the flat
+  key → value object otherwise, the same pair of shapes.
+- **Why** — the port reproduces the PHP shapes exactly; the empty array is
+  a ResourceCollection artefact a client reading the endpoint sees, so it
+  stays.

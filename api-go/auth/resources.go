@@ -317,6 +317,45 @@ func additionalFieldsWithVisibility(ctx context.Context, userID int64, visibilit
 	return additional, nil
 }
 
+// newUserSettingCollection is the Go port of UserSettingCollection::toArray
+// (api/packages/auth/src/Http/Resources/UserSettingCollection.php) over the
+// UserSettingResource it wraps: the user's settings flattened into one
+// object of key → value pairs. The PHP collection drops the wrapping and
+// merges every UserSettingResource's fields — each a single {key: value}
+// pair whose value reads through the UserSettingValueCast — into one
+// object; the port builds the same flat object, every value through
+// UserSettingValue (casts.go), the port of the cast. A user without
+// settings answers the empty array the PHP ResourceCollection answers for
+// an empty collection, not the empty object (see
+// port/packages/auth/deviations.md).
+func newUserSettingCollection(settings []UserSetting) any {
+	if len(settings) == 0 {
+		return []map[string]any{}
+	}
+
+	fields := make(map[string]any, len(settings))
+	for _, setting := range settings {
+		fields[setting.Key] = UserSettingValue(setting.Key, setting.Value)
+	}
+
+	return fields
+}
+
+// newUserInterestResource is the Go port of UserInterestResource::toArray
+// (api/packages/auth/src/Http/Resources/UserInterestResource.php): one
+// interest's id and name. The PHP renders the category model's toArray()
+// without the users relation; the port renders the id and name the task's
+// JSON shape names, from the category data contracts.Categories answers
+// (the categories package is not ported; see
+// port/packages/auth/deviations.md). The admin interests endpoints
+// (task 101322) use it through the UserInterestCollection.
+func newUserInterestResource(ref contracts.CategoryRef) map[string]any {
+	return map[string]any{
+		"id":   ref.ID,
+		"name": ref.Name,
+	}
+}
+
 // newUserFullResource is the Go port of UserFullResource::toArray
 // (api/packages/auth/src/Http/Resources/UserFullResource.php): the
 // UserResource's fields plus the model-fields additional fields whose

@@ -288,4 +288,17 @@ func routes(route *routing.Router, cfg *config.Config) {
 	AuthedRoute(route).Put("/profile/me", Update)
 	AuthedRoute(route).Put("/profile/me-auth", UpdateAuthData)
 	AuthedRoute(route).Put("/profile/password", UpdatePassword)
+
+	// The profile interests and settings routes the PHP routes.php
+	// registers behind the auth:api guard on the profile prefix (task
+	// 101319): the interests replacement (PUT /profile/interests) and the
+	// settings read and write (GET and PUT /profile/settings). None
+	// carries a route name or a throttle, the PHP routes' middleware. The
+	// UserPolicy@updateInterests and @updateSettings (self) checks run
+	// inside the handlers (handlers_profile_interests.go), the PHP
+	// FormRequests' authorize() methods; the settings read carries no
+	// policy check, the PHP route's middleware.
+	AuthedRoute(route).Put("/profile/interests", Interests)
+	AuthedRoute(route).Get("/profile/settings", Settings)
+	AuthedRoute(route).Put("/profile/settings", SettingsUpdate)
 }
