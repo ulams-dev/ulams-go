@@ -1549,3 +1549,73 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   service. The Facebook graph version is pinned to `v19.0`, the Socialite
   default at the time of the port; the vendor package is not installed in
   the repository, so the endpoints are the Socialite v5 documented ones.
+
+## 102. The social redirect and callback answer 302 redirects, and the return URL is validated twice (task 101316)
+
+- **PHP** — `socialRedirect` answers Socialite's `RedirectResponse` (302) to
+  the provider's authorization URL; `socialCallback` answers
+  `redirect()->away($url)` (302) with `Cache-Control: no-store` and
+  `Referrer-Policy: no-referrer`. The `return_url` is validated by
+  `SocialAuthRequest`'s closure rule (`ReturnUrlPolicy::isAllowed`) and again
+  by the service's `startLogin` (`InvalidReturnUrlException` → 422).
+- **Go** — `handlers_social.go` answers `web.Redirect` (302) in both cases;
+  the callback sets the same two headers with `WithHeader`. The return URL is
+  validated by the `AllowedReturnUrl` rule (422) and again by the service's
+  `StartLogin` (`*InvalidReturnUrlError` → 422), which the handler catches as
+  the second line, the PHP controller's catch.
+- **Why** — the same 302 redirects, the same headers and the same double
+  validation; the framework's `web.Redirect` is the native 302.
+
+## 103. The one-time code exchange shape and the no-store header (task 101316)
+
+- **PHP** — `socialExchange` answers `sendResponse(['complete' => false,
+  'pre_user_token' => …], "More details are needed to finish signing up")`
+  for an incomplete sign-up and `sendResponse(['complete' => true] +
+  LoginResource->toArray(), "Login successful")` with `Cache-Control:
+  no-store` for a complete one.
+- **Go** — the handler answers `compat.OK` with `socialExchangeIncomplete`
+  (`complete`, `pre_user_token`) or `socialExchangeComplete` (`complete`,
+  `token`, `expires_at`) — the same JSON keys and the same messages; the
+  complete branch sets `Cache-Control: no-store` with `WithHeader`. The login
+  resource's `token` and `expires_at` come from `newLoginResource`.
+- **Why** — the same JSON field names, messages, status and header; the
+  exchange result is the service's `SocialExchangeResult` (deviation 57).
+
+## 104. The social handlers validate route and query input with validation.Validate and the compat 422 (task 101316)
+
+- **PHP** — the four FormRequests merge the route parameters (`provider`,
+  `token`) into the input and validate query and body together; a failed
+  validation answers the 422 `{"message": "The given data was invalid.",
+  "errors": {…}}`.
+- **Go** — the framework's `r.Validate` reads only the body, and `r.Query`
+  answers 400 for a failed required field and silently drops a failing
+  optional one. The handlers fill the input struct from the route
+  (`r.PathValue`) and the query (`r.URL.Query`), validate it with
+  `validation.Validate` and answer `compat.Error(422, "The given data was
+  invalid.", errs)` on failure — the same 422 shape the PHP FormRequest
+  answers.
+- **Why** — the same status codes (422) and the same error shape; the
+  framework's query validation (400 / drop) does not match the PHP.
+
+## 105. The Socialite client is an exported seam the handler tests swap (task 101316)
+
+- **PHP** — the controller receives `SocialAccountServiceContract` by container
+  injection; the service calls the `Socialite` facade. The tests Mockery-mock
+  the `SocialiteManager`.
+- **Go** — `handlers_social.go` carries `var Socialite SocialiteClient =
+  NewSocialiteClient()`; the handlers build `NewSocialAccountService(Socialite)`
+  per request and the tests assign a fake to `auth.Socialite`.
+- **Why** — the Go counterpart of the facade and the container injection; the
+  exported variable is the seam the `auth_test` package needs (deviation 82).
+
+## 106. The complete handler catches TokenExpiredError concretely, not the AuthError base (task 101316)
+
+- **PHP** — `completeSocialData` catches `AuthException` (the base class) and
+  answers `sendError($e->getMessage(), $e->getCode())`.
+- **Go** — the concrete errors embed `auth.AuthError` as a value, which
+  `errors.As` cannot match through; the handler catches `*TokenExpiredError`,
+  the only `AuthException` `CompleteData` throws, and answers `compat.Error`
+  with the status and message it carries.
+- **Why** — the same observable behaviour: the expired token answers the 400
+  with the PHP message. Matching the base class would need a marker method on
+  `AuthError`, a file another task owns.

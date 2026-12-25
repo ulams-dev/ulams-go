@@ -250,4 +250,21 @@ func routes(route *routing.Router, cfg *config.Config) {
 	AuthedRoute(route).Post("/auth/email/resend", ResendEmailVerification).
 		Name("verification.send").
 		Middleware(TenantThrottle{Bucket: "throttle:6,1", Limit: rate.PerMinute(6)})
+
+	// The social login routes the PHP routes.php registers on the auth
+	// prefix's social group (task 101316): the provider redirect and the
+	// callback behind the ulams-social-login limiter (they share the bucket,
+	// the PHP comment says), the one-time code exchange behind the
+	// ulams-social-exchange limiter — redeemed by the front end's server with
+	// the verifier of the browser that started the login — and the pre-user
+	// completion behind no throttle, the PHP route's middleware. None of the
+	// four carries a route name, unlike the PHP routes: the social group
+	// names none of them.
+	PublicRoute(route).Get("/auth/social/{provider}", SocialRedirect).
+		Middleware(SocialLoginThrottle())
+	PublicRoute(route).Get("/auth/social/{provider}/callback", SocialCallback).
+		Middleware(SocialLoginThrottle())
+	PublicRoute(route).Post("/auth/social/exchange", SocialExchange).
+		Middleware(SocialExchangeThrottle())
+	PublicRoute(route).Post("/auth/social/complete/{token}", CompleteSocialData)
 }
