@@ -1956,3 +1956,44 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   package uses elsewhere, and the `jti` claim is the Go counterpart of the
   access token's id: both name the `oauth_access_tokens` row the token
   authenticates with.
+
+## 125. The usage endpoint validates its days parameter outside the lenient query binding (task 101323)
+
+- **PHP** — `TokenUsageRequest` validates the `days` query parameter
+  (`nullable`, `integer`, `min:1`, `max:90`): a failing value answers the
+  422 the exception handler renders, and `TokenController@usage` reads
+  `(int) $request->input('days', 30)`; `TokenUsage::summary` clamps the
+  window to `max(1, min(MAX_DAYS, $days))`, MAX_DAYS 90.
+- **Go** — the handler carries the same `TokenUsageRequest` struct and
+  `Rules()` (`api-go/auth/handlers_user_token_manage.go`), but the
+  framework's `r.Query` is lenient for optional fields: it drops a
+  parameter that fails a rule or does not parse and keeps the default
+  instead of answering the 422. The handler therefore checks the raw
+  parameter against the same rules first (`checkUsageDays`) and answers
+  the same 422 with the same messages ("The days must be an integer.",
+  "The days must be at least 1.", "The days must be at most 90."). An
+  absent parameter answers the default 30 and `days=` answers 1 — the
+  PHP `(int) null` the summary clamps to 1; the summary's window clamp
+  (1..90, `MaxUsageDays`) is the PHP `max(1, min(MAX_DAYS, $days))`. The
+  summary's rate-limit window is deviation 43.
+- **Why** — the 422 the PHP FormRequest answers for an out-of-range days
+  value is a status code the API contract carries; the framework's
+  lenient query binding cannot produce it, so the port validates the raw
+  parameter itself and keeps the struct and its rules as the contract.
+
+## 126. The token route's 404 answers the compat error envelope (task 101323)
+
+- **PHP** — `TokenInRouteRequest::tokenMeta()` throws
+  `NotFoundHttpException('Token not found.')` for an id outside the
+  `[0-9a-zA-Z]{1,100}` pattern and for an unknown id; the exception
+  handler renders the 404 as `{"message": "Token not found."}`.
+- **Go** — `tokenInRoute`
+  (`api-go/auth/handlers_user_token_manage.go`) answers the same 404
+  through `compat.Error`: `{"success": false, "message": "Token not
+  found."}` — the envelope the tenancy package's platform endpoints
+  already answer for their `NotFoundHttpException` messages. The status
+  and the message match the PHP; the body carries the extra `success`
+  key.
+- **Why** — the compat error envelope is the port's house rendering of
+  the expected-failure 404 (the tenancy precedent); the PHP tests assert
+  the status only.

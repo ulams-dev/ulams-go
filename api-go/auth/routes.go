@@ -353,4 +353,22 @@ func routes(route *routing.Router, cfg *config.Config) {
 		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
 	AuthedRoute(route).Get("/auth/tokens/current", CurrentToken).
 		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+
+	// The user scoped-token management routes the PHP routes.php registers
+	// behind the auth:api guard and the unnamed throttle:60,1 limiter
+	// (task 101323, ADR 0074): the revocation (DELETE /auth/tokens/{id}),
+	// the rate-limit update (PATCH /auth/tokens/{id}) and the usage read
+	// (GET /auth/tokens/{id}/usage). None carries a route name, the PHP
+	// routes' middleware. The ApiTokenPolicy@delete, @update and
+	// @viewUsage checks run inside the handlers
+	// (handlers_user_token_manage.go), the PHP FormRequests' authorize()
+	// methods; the {id} parameter carries no route constraint — the PHP
+	// route has none either — the handler checks it against the PHP
+	// TokenInRouteRequest's pattern and answers the 404.
+	AuthedRoute(route).Delete("/auth/tokens/{id}", RevokeToken).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+	AuthedRoute(route).Patch("/auth/tokens/{id}", UpdateToken).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+	AuthedRoute(route).Get("/auth/tokens/{id}/usage", TokenUsage).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
 }
