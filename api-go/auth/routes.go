@@ -276,4 +276,16 @@ func routes(route *routing.Router, cfg *config.Config) {
 	// name, unlike the PHP routes.
 	PublicRoute(route).Get("/auth/registerable-groups", RegisterableGroups)
 	AuthedRoute(route).Get("/auth/refresh", Refresh)
+
+	// The profile self-management routes the PHP routes.php registers behind
+	// the auth:api guard on the profile prefix (task 101318): the signed-in
+	// user's profile (GET and PUT /profile/me), the auth data update
+	// (PUT /profile/me-auth) and the password change (PUT /profile/password).
+	// None carries a route name or a throttle, the PHP routes' middleware.
+	// The UserPolicy@view and @update (self) checks run inside the handlers
+	// (handlers_profile.go), the PHP FormRequests' authorize() methods.
+	AuthedRoute(route).Get("/profile/me", Me)
+	AuthedRoute(route).Put("/profile/me", Update)
+	AuthedRoute(route).Put("/profile/me-auth", UpdateAuthData)
+	AuthedRoute(route).Put("/profile/password", UpdatePassword)
 }

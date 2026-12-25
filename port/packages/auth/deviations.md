@@ -1658,3 +1658,39 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   is the Go counterpart of the lazy relation walk. The `registerable-groups`
   route carries no auth middleware and no throttle, the PHP route's
   middleware, and neither carries a route name.
+
+## 109. The profile handlers' additional fields go through contracts.ModelFields, and UserFullResource's ADMIN visibility (task 101318)
+
+- **PHP** — `ProfileAPIController@me`, `@update` and `@updateAuthData` render
+  `UserFullResource`, which extends `UserResource` and merges the additional
+  fields at `MetaFieldVisibilityEnum::ADMIN` through the model-fields
+  package's `getExtraAttributesValues($resource, MetaFieldVisibilityEnum::ADMIN)`.
+- **Go** — `newUserFullResource` (`api-go/auth/resources.go`) merges
+  `newUserResource`'s output with `adminAdditionalFields`, which reads the
+  additional fields from `contracts.ModelFields` (`FieldTypes` plus
+  `ValuesForUser`) filtered by the `ADMIN` visibility bit
+  (`MetaFieldVisibilityAdmin = 4`, kept until the model-fields task ports the
+  flagged enum — the same decision as deviation 87's `MetaFieldVisibilityPublic`).
+  The model-fields package is not ported, so the tests fake the contract
+  (`fakeModelFields`, deviation 12); the fake carries no fields, so the
+  additional-fields step is a no-op in the profile tests.
+- **Why** — Go forbids import cycles and the model-fields package is not
+  ported yet; the contract is the boundary (port/CONTRACTS.md). The ADMIN bit
+  mirrors deviation 87's PUBLIC bit until the flagged enum is ported.
+
+## 110. The profile handlers' FormRequest authorize() policy checks live in the handler (task 101318)
+
+- **PHP** — `MyProfileRequest::authorize()` returns
+  `$this->user()->can('view', $this->user())` and the three profile update
+  FormRequests (`ProfileUpdateRequest`, `ProfileUpdateAuthDataRequest`,
+  `ProfileUpdatePasswordRequest`) return `$this->user()->can('update',
+  $this->user())`; a false answer throws an `AuthorizationException` the
+  exception handler renders as a 403 `{"error": "This action is unauthorized."}`.
+- **Go** — the four profile handlers (`api-go/auth/handlers_profile.go`) call
+  `UserCanView`/`UserCanUpdate` (the `UserPolicy` self branch, deviations 62
+  and 63) before the validation step and answer the same 403 through
+  `unauthorized()`. The auth user is wrapped as `&User{User: *user}` for the
+  policy call.
+- **Why** — the framework's `Validate` has no `authorize()` hook; the
+  in-handler check reproduces the FormRequest's policy gate and the 403, the
+  same decision as deviation 89.

@@ -49,6 +49,12 @@ func newLoginResource(issued passport.IssuedToken) loginResource {
 // keeps the constant until then (see port/packages/auth/deviations.md).
 const MetaFieldVisibilityPublic = 1
 
+// MetaFieldVisibilityAdmin is the Ulams\ModelFields\Enum\
+// MetaFieldVisibilityEnum::ADMIN value (1 << 2): the visibility bit the
+// full resources' additional-field extension carries. See
+// MetaFieldVisibilityPublic.
+const MetaFieldVisibilityAdmin = 4
+
 // newUserSimpleResource is the Go port of UserSimpleResource::toArray
 // (api/packages/auth/src/Http/Resources/UserSimpleResource.php): the subset
 // the listings use. The PHP carries no array_filter, so the email is
@@ -266,6 +272,23 @@ func permissionNamesForUser(ctx context.Context, userID int64) ([]string, error)
 // extension. The contracts.ModelFields carries the values and the metadata's
 // visibility, so the port filters the values by the PUBLIC bit.
 func publicAdditionalFields(ctx context.Context, userID int64) (map[string]any, error) {
+	return additionalFieldsWithVisibility(ctx, userID, MetaFieldVisibilityPublic)
+}
+
+// adminAdditionalFields answers the user's model-fields additional fields
+// whose visibility carries the ADMIN bit, the PHP UserFullResource's
+// getExtraAttributesValues(resource, MetaFieldVisibilityEnum::ADMIN) merge.
+func adminAdditionalFields(ctx context.Context, userID int64) (map[string]any, error) {
+	return additionalFieldsWithVisibility(ctx, userID, MetaFieldVisibilityAdmin)
+}
+
+// additionalFieldsWithVisibility answers the user's model-fields additional
+// fields whose visibility carries the given bit: the PHP
+// ModelFieldsService::getExtraAttributesValues with the visibility argument,
+// whose checkVisibility is the bitwise AND. The contracts.ModelFields
+// carries the values and the metadata's visibility, so the port filters the
+// values by the bit.
+func additionalFieldsWithVisibility(ctx context.Context, userID int64, visibility int) (map[string]any, error) {
 	modelFields, err := contracts.Use[contracts.ModelFields](ctx)
 	if err != nil {
 		return nil, err
@@ -284,7 +307,7 @@ func publicAdditionalFields(ctx context.Context, userID int64) (map[string]any, 
 	additional := make(map[string]any, len(values))
 	for name, value := range values {
 		field, ok := meta[name]
-		if !ok || field.Visibility&MetaFieldVisibilityPublic == 0 {
+		if !ok || field.Visibility&visibility == 0 {
 			continue
 		}
 
@@ -292,4 +315,29 @@ func publicAdditionalFields(ctx context.Context, userID int64) (map[string]any, 
 	}
 
 	return additional, nil
+}
+
+// newUserFullResource is the Go port of UserFullResource::toArray
+// (api/packages/auth/src/Http/Resources/UserFullResource.php): the
+// UserResource's fields plus the model-fields additional fields whose
+// visibility carries the ADMIN bit, merged over them. The PHP
+// UserFullResource carries no columns here (the controller builds it
+// without any), so the port merges the two additional-field sets; a field
+// carrying both bits appears once, the PHP array_merge keeping the same
+// value. See port/packages/auth/deviations.md.
+func newUserFullResource(ctx context.Context, user User) (map[string]any, error) {
+	fields, err := newUserResource(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+
+	additional, err := adminAdditionalFields(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	for name, value := range additional {
+		fields[name] = value
+	}
+
+	return fields, nil
 }
