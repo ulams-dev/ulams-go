@@ -292,7 +292,7 @@ func (j createPasswordResetTokenJob) Handle(ctx context.Context) error {
 // password_reset_token on the user and notifies them with the ResetPassword
 // mail. The PHP listener stores the token and notifies synchronously; the
 // Go port queues it (durable, per LARAVEL-GO-NOTES.md §7).
-func CreatePasswordResetToken(e ForgotPassword) createPasswordResetTokenJob {
+func CreatePasswordResetToken(e ForgotPasswordEvent) createPasswordResetTokenJob {
 	job := createPasswordResetTokenJob{UserID: e.User.ID, ReturnURL: e.ReturnURL}
 	if e.User.Email != nil {
 		job.Email = *e.User.Email

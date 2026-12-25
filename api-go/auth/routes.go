@@ -226,4 +226,28 @@ func routes(route *routing.Router, cfg *config.Config) {
 	// which revokes the caller's token and fires the Logout event.
 	AuthedRoute(route).Post("/auth/logout", Logout).
 		Name("logout.api")
+
+	// The password and e-mail verification routes the PHP routes.php
+	// registers on the auth prefix (task 101314): the forgot and reset
+	// password endpoints (public; the forgot handler carries the guest-only
+	// authorize() check itself), the e-mail verification endpoint (public;
+	// the id and hash path parameters are the manual signature the
+	// controller checks) and the resend endpoint behind the auth:api guard
+	// and the unnamed throttle:6,1 limiter, the PHP middleware pair.
+	//
+	// The reset endpoint carries no route name, unlike the PHP route's
+	// password.reset: the framework reserves that name for the reset page
+	// route and refuses to start when the route it finds lacks the {token}
+	// parameter the reset links fill (the framework's authguard page
+	// check). This endpoint takes the token in the body, and the reset mail
+	// links to the front's reset page (ResetPasswordURL), so no page route
+	// carries the name; the framework's naming-pages guide names only the
+	// pages an application has. See port/packages/auth/deviations.md.
+	PublicRoute(route).Post("/auth/password/forgot", ForgotPassword)
+	PublicRoute(route).Post("/auth/password/reset", ResetPassword)
+	PublicRoute(route).Get("/auth/email/verify/{id}/{hash}", VerifyEmail).
+		Name("verification.verify")
+	AuthedRoute(route).Post("/auth/email/resend", ResendEmailVerification).
+		Name("verification.send").
+		Middleware(TenantThrottle{Bucket: "throttle:6,1", Limit: rate.PerMinute(6)})
 }

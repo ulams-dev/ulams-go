@@ -319,7 +319,7 @@ func TestCreatePasswordResetTokenStoresTokenAndSendsTheMail(t *testing.T) {
 	returnURL := "https://app.example.test/reset"
 
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		return event.Dispatch(ctx, auth.ForgotPassword{User: user.User, ReturnURL: returnURL})
+		return event.Dispatch(ctx, auth.ForgotPasswordEvent{User: user.User, ReturnURL: returnURL})
 	}); err != nil {
 		t.Fatalf("dispatching the forgot password: %v", err)
 	}
@@ -352,7 +352,7 @@ func TestCreatePasswordResetTokenStoresTokenAndSendsTheMail(t *testing.T) {
 
 	switched := newListenerUser(t, client, a, "switched.reset@a.test", "secret")
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		return event.Dispatch(ctx, auth.ForgotPassword{User: switched.User})
+		return event.Dispatch(ctx, auth.ForgotPasswordEvent{User: switched.User})
 	}); err != nil {
 		t.Fatalf("dispatching the switched forgot password: %v", err)
 	}

@@ -397,7 +397,7 @@ func TestAuthServiceForgotPassword(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("forgotPassword: %v", err)
 	}
-	dispatched.AssertDispatched(func(e auth.ForgotPassword) bool {
+	dispatched.AssertDispatched(func(e auth.ForgotPasswordEvent) bool {
 		return e.User.ID == user.ID && e.ReturnURL == "https://return.url"
 	})
 
@@ -451,7 +451,7 @@ func TestAuthServiceResetPassword(t *testing.T) {
 	if stored.PasswordResetToken != nil {
 		t.Errorf("the password_reset_token = %q after the reset, want it cleared", *stored.PasswordResetToken)
 	}
-	dispatched.AssertDispatched(func(e auth.ResetPassword) bool {
+	dispatched.AssertDispatched(func(e auth.ResetPasswordEvent) bool {
 		return e.User.ID == user.ID
 	})
 

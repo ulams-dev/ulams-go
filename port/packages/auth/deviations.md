@@ -1371,3 +1371,111 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — the global is the Go counterpart of the PHP explicit expiry; the
   mutex-held set-and-restore keeps one issuance's lifetime isolated, the way
   the PHP argument does, and the way the scoped-token service already does.
+
+## 92. The e-mail verification is a manual sha1 check, not a signed route (task 101314)
+
+- **PHP** — `AuthApiController@verifyEmail` (AuthApiController.php:169): the
+  route is not a signed route. The controller finds the user by id and
+  compares the path hash itself — `hash_equals($hash,
+  sha1($user->getEmailForVerification()))` alongside `hash_equals($id,
+  (string)$user->getKey())` and `!$user->hasVerifiedEmail()` — and only then
+  marks the e-mail verified and dispatches `AccountConfirmed`. A request
+  that verifies nothing (an unknown id, a bad hash, an already verified
+  e-mail) still answers the success envelope.
+- **Go** — `VerifyEmail` (handlers_password.go) reproduces the manual check:
+  `emailVerificationMatches` compares the id against the user's key and the
+  hash against the sha1 hex of `emailForVerification(user)` with
+  `crypto/subtle.ConstantTimeCompare`, the Go counterpart of `hash_equals`,
+  guarded by `!user.EmailVerified()`. The port does not use the framework's
+  signed routes: a signed URL appends a `signature` hash to the query string
+  (the framework's urls guide), while PHP's verification link carries the
+  sha1 in the path, and the port must accept the same links the
+  verification mail sends (`VerifyEmailURL`).
+- **Why** — the PHP route is not signed; the manual check is the faithful
+  counterpart, and the constant-time comparison reproduces `hash_equals`.
+  The success envelope for a request that verifies nothing is preserved.
+
+## 93. The verify handler drops trashed users itself (task 101314)
+
+- **PHP** — `AuthApiController@verifyEmail` finds the user through
+  `UserRepository::find`, which runs on the SoftDeletes `User` model, so a
+  soft-deleted row answers null and the verification is skipped.
+- **Go** — the framework applies no soft-delete scope automatically
+  (deviation 33), so `VerifyEmail` drops a user whose `DeletedAt` is set
+  before the check: the same trashed user verifies nothing and still answers
+  the success envelope.
+- **Why** — the explicit drop is the counterpart of Eloquent's automatic
+  scope; without it a soft-deleted user would verify.
+
+## 94. The requiredIf rule becomes a custom implicit rule (task 101314)
+
+- **PHP** — `ResendVerificationEmailRequest`'s `return_url` rule is
+  `Rule::requiredIf(fn () => !Config::get('ulams_auth.return_url'))`: the
+  field is required only while the tenant's `ulams_auth.return_url` config
+  carries none.
+- **Go** — the framework has no requiredIf rule, so
+  `ResendVerificationEmailInput.Rules()` (handlers_password.go) carries
+  `RequiredIfNoConfigReturnURL`: a custom rule whose `Implicit()` answers
+  true — so it runs even when the field is missing, null or blank, the way
+  Laravel's required rule does — and whose `Validate` fails the field while
+  `ReturnURL(ctx)` is empty.
+- **Why** — the condition is the tenant config read; the custom rule
+  reproduces requiredIf's semantics, including the implicit run on an absent
+  field.
+
+## 95. The verified page is inline HTML, not a blade view (task 101314)
+
+- **PHP** — a browser request to the verify route renders
+  `auth::email-verified`, the package's blade view.
+- **Go** — the app has no blade views, so `VerifyEmail` answers the same
+  page inline (`emailVerifiedPage`, handlers_password.go): the verified
+  notice in the request's locale through `compat.T`, the two strings the
+  view carries.
+- **Why** — there is no view engine to render the package view with; the
+  inline page carries the same strings.
+
+## 96. The reset route drops the password.reset name (task 101314)
+
+- **PHP** — `routes.php` names the reset endpoint `password.reset`
+  (`Route::post('reset', …)->name('password.reset')`), and the
+  ResetPassword notification builds its URL with
+  `url(route('password.reset', …))`.
+- **Go** — the framework reserves the name `password.reset` for the reset
+  page route and refuses to start when the route it finds lacks the
+  `{token}` parameter the reset links fill (the framework's authguard page
+  check). The API endpoint takes the token in the body and the reset mail
+  links to the front's reset page (`ResetPasswordURL`, deviation 31), so
+  `routes.go` registers the endpoint without a name; the framework's
+  naming-pages guide names only the pages an application has.
+- **Why** — keeping the name on a path without `{token}` fails the app's
+  startup check, and nothing in the port resolves the name: the mail builds
+  its URL from the front's page.
+
+## 97. The ForgotPassword and ResetPassword events carry the Event suffix (task 101314)
+
+- **PHP** — `Ulams\Auth\Events\ForgotPassword` and
+  `Ulams\Auth\Events\ResetPassword`.
+- **Go** — `ForgotPasswordEvent` and `ResetPasswordEvent` (events.go). The
+  auth package also carries the `ForgotPassword` and `ResetPassword` HTTP
+  handlers (handlers_password.go), and a Go package has one namespace for
+  types and functions, so the event types carry the `Event` suffix to keep
+  them apart from the handler functions — the same necessity as deviation
+  88.
+- **Why** — the suffix is a naming necessity, not a behaviour change; the
+  events fire and carry the same user the PHP events do.
+
+## 98. The forgot timing equalisation is an in-process sleep (task 101314)
+
+- **PHP** — `AuthService::forgotPassword` dispatches the ForgotPassword
+  event for a known e-mail and sleeps `usleep(random_int(200000, 600000))`
+  for an unknown one, so the response time does not reveal whether the
+  account exists.
+- **Go** — `AuthService.ForgotPassword` (auth_service.go) reproduces the
+  equalisation with `time.Sleep` of a random 200–600 ms window — the same
+  inclusive window as PHP's `random_int(200000, 600000)` microseconds —
+  instead of dispatching. The sleep runs in the request's goroutine inside
+  the service; the handler cannot know whether the account exists, so the
+  service owns the equalisation.
+- **Why** — the equalisation is the behaviour the PHP test asserts (the
+  unknown-e-mail response is identical); the Go sleep is the counterpart of
+  usleep in a goroutine-based server.

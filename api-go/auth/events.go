@@ -82,22 +82,28 @@ type LogoutEvent struct {
 	User models.User
 }
 
-// ResetPassword is the Go port of Ulams\Auth\Events\ResetPassword
+// ResetPasswordEvent is the Go port of Ulams\Auth\Events\ResetPassword
 // (api/packages/auth/src/Events/ResetPassword.php): the event
 // AuthService::resetPassword dispatches after it writes the new password and
-// clears the reset token.
-type ResetPassword struct {
+// clears the reset token. The Go name carries the Event suffix to keep it
+// apart from the package's password-reset HTTP handler, which is named
+// ResetPassword; the two would otherwise collide (see
+// port/packages/auth/deviations.md).
+type ResetPasswordEvent struct {
 	// User is the user whose password just reset.
 	User models.User
 }
 
-// ForgotPassword is the Go port of Ulams\Auth\Events\ForgotPassword
+// ForgotPasswordEvent is the Go port of Ulams\Auth\Events\ForgotPassword
 // (api/packages/auth/src/Events/ForgotPassword.php): the event
 // AuthService::forgotPassword dispatches for the user whose password reset
 // was requested. The CreatePasswordResetToken listener — which sets the
 // password_reset_token and sends the ResetPassword mail — lands in task
-// 101308. See port/packages/auth/deviations.md.
-type ForgotPassword struct {
+// 101308. The Go name carries the Event suffix to keep it apart from the
+// package's forgot-password HTTP handler, which is named ForgotPassword;
+// the two would otherwise collide (see
+// port/packages/auth/deviations.md). See port/packages/auth/deviations.md.
+type ForgotPasswordEvent struct {
 	// User is the user whose password reset was requested.
 	User models.User
 	// ReturnURL is the return_url the request carried: the URL the reset

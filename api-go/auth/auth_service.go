@@ -58,7 +58,7 @@ func (s *AuthService) ForgotPassword(ctx context.Context, email, returnUrl strin
 		return err
 	}
 
-	event.Dispatch(ctx, ForgotPassword{User: user.User, ReturnURL: returnUrl})
+	event.Dispatch(ctx, ForgotPasswordEvent{User: user.User, ReturnURL: returnUrl})
 
 	return nil
 }
@@ -91,7 +91,7 @@ func (s *AuthService) ResetPassword(ctx context.Context, email, token, password 
 		return err
 	}
 
-	event.Dispatch(ctx, ResetPassword{User: user.User})
+	event.Dispatch(ctx, ResetPasswordEvent{User: user.User})
 
 	return nil
 }
