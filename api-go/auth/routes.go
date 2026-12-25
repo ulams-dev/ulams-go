@@ -301,4 +301,26 @@ func routes(route *routing.Router, cfg *config.Config) {
 	AuthedRoute(route).Put("/profile/interests", Interests)
 	AuthedRoute(route).Get("/profile/settings", Settings)
 	AuthedRoute(route).Put("/profile/settings", SettingsUpdate)
+
+	// The profile self-deletion routes the PHP routes.php registers on the
+	// profile prefix (task 101320): the signed-in user's deletion
+	// (DELETE /profile, the soft delete plus the AccountDeleted event) and
+	// the deletion request (POST /profile/delete/init, the
+	// delete_user_token plus the AccountDeletionRequested confirmation
+	// e-mail) behind the auth:api guard. The UserPolicy@delete checks run
+	// inside the handlers (handlers_profile_deletion.go), the PHP
+	// FormRequests' authorize() methods. None carries a route name or a
+	// throttle, the PHP routes' middleware.
+	AuthedRoute(route).Delete("/profile", DeleteProfile)
+	AuthedRoute(route).Post("/profile/delete/init", InitProfileDeletion)
+
+	// The profile deletion confirmation the PHP routes.php registers
+	// without the auth:api guard (task 101320): the public route that
+	// carries the user id and the deletion token in the URL. It carries
+	// the PHP route's whereNumber('userId') constraint through the Where
+	// constraint — a non-numeric user id answers the 404 the route mismatch
+	// does — and the PHP route's name, profile.delete.confirmation.
+	PublicRoute(route).Get("/profile/delete/{userId}/{token}", ConfirmDeletionProfile).
+		Where("userId", routing.Number).
+		Name("profile.delete.confirmation")
 }

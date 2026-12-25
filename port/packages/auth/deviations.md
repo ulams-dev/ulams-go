@@ -1757,3 +1757,63 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — the port reproduces the PHP shapes exactly; the empty array is
   a ResourceCollection artefact a client reading the endpoint sees, so it
   stays.
+
+## 115. The deletion token travels in the URL percent-encoded, and expires one hour after the request (task 101320)
+
+- **PHP** — the confirmation e-mail's link carries the encrypted deletion
+  token: `AccountDeletionRequestedVariables::getActionLink` appends it to
+  the return URL's query (`'?id=' . $key . '&token=' . $token`) or builds
+  the `profile.delete.confirmation` temporary signed route, which
+  rawurlencodes the parameters. The route
+  `GET /api/profile/delete/{userId}/{token}` matches the token segment and
+  `whereNumber('userId')` restricts the user id to digits. The token
+  encrypts `Carbon::now()->addHour()`
+  (`UserService::initProfileDeletion`); a confirmation after the hour
+  throws `DeletionTokenExpiredException`, which renders 401
+  `{"message": "Deletion token has expired"}`, and an invalid or missing
+  token renders 401 `{"message": "Deletion token is invalid"}`.
+- **Go** — the route carries the same shape
+  (`api-go/auth/routes.go`): `Where("userId", routing.Number)` reproduces
+  `whereNumber` — a non-numeric user id answers the 404 the route mismatch
+  does, before the handler — and the token segment travels percent-encoded
+  in the URL; the framework's router decodes it before
+  `UserService.ConfirmDeletionProfile` compares it with the stored
+  `delete_user_token`. The token encrypts the current time plus one hour
+  (deviation 26); the expired and invalid confirmations answer the same 401
+  messages the PHP exception renders. The signed route's signature the PHP
+  e-mail link carries is not verified by the PHP route either (no `signed`
+  middleware), so the port verifies none.
+- **Why** — the token is an opaque encrypted payload whose base64 carries
+  slashes and padding; the percent-encoding is the transport contract the
+  e-mail link and the front end share, and the route constraint and the
+  expiry are PHP behaviour the port reproduces.
+
+## 116. The "User not deleted" 422 branch of the delete handler is dead code (task 101320)
+
+- **PHP** — `ProfileAPIController@delete` answers
+  `sendError(__('User not deleted'), 422)` when
+  `$userRepository->delete` answers falsy; but the repository delete runs
+  `findOrFail` first (a missing row throws the 404) and Eloquent's delete
+  answers true, so the branch is unreachable.
+- **Go** — `DeleteProfile` (`api-go/auth/handlers_profile_deletion.go`)
+  answers the soft-delete write's error instead; a reachable failure (a
+  database error) answers that error's status.
+- **Why** — the same resolution the package carries for the other dead
+  422 branches (the updateAuthData and updatePassword handlers); the
+  branch a client could reach never fires in PHP either.
+
+## 117. The confirmation e-mail's listener lives in the templates-email package (task 101320)
+
+- **PHP** — the `AccountDeletionRequested` event is wired to the e-mail
+  channel by the templates-email package
+  (`AuthTemplatesServiceProvider` registers
+  `AccountDeletionRequestedVariables`), which sends the confirmation
+  e-mail with the deletion link.
+- **Go** — the handler dispatches `AccountDeletionRequested` through
+  `UserService.InitProfileDeletion`; the templates-email package is not
+  ported, so no e-mail goes out yet. The event carries the user, the
+  return URL and the stored token, so the later templates-email task
+  builds the confirmation link without re-reading the row.
+- **Why** — deferred work: the e-mail is another package's listener, and
+  the event is the boundary it consumes (the PHP tests fake the event the
+  same way).
