@@ -51,12 +51,14 @@ type AccountConfirmed struct {
 	User models.User
 }
 
-// Login is the Go port of Ulams\Auth\Events\Login
+// LoginEvent is the Go port of Ulams\Auth\Events\Login
 // (api/packages/auth/src/Events/Login.php): the event UserService::login
 // dispatches after the credentials verify. The PHP event extends the Auth
 // base, which carries the user; the Go event carries the user record the way
-// the other auth events do.
-type Login struct {
+// the other auth events do. The Go name carries the Event suffix to keep it
+// apart from the package's login HTTP handler, which is named Login; the two
+// would otherwise collide (see port/packages/auth/deviations.md).
+type LoginEvent struct {
 	// User is the user who just logged in.
 	User models.User
 }
@@ -69,11 +71,13 @@ type Impersonate struct {
 	User models.User
 }
 
-// Logout is the Go port of Ulams\Auth\Events\Logout
+// LogoutEvent is the Go port of Ulams\Auth\Events\Logout
 // (api/packages/auth/src/Events/Logout.php): the event the logout endpoint
-// dispatches for the user signing out. The logout handler lands with the
-// HTTP layer's tasks.
-type Logout struct {
+// dispatches for the user signing out. The Go name carries the Event suffix
+// to keep it apart from the package's logout HTTP handler, which is named
+// Logout; the two would otherwise collide (see
+// port/packages/auth/deviations.md).
+type LogoutEvent struct {
 	// User is the user who just logged out.
 	User models.User
 }

@@ -80,9 +80,13 @@ func withMiddlewareTestRoutes() laraveltest.Option {
 				Name("reporting.odata").
 				Middleware(passport.Auth)
 
-			// The register route behind RegistrationEnabled.
-			route.Post("/auth/register", ok).
-				Name("register.api").
+			// The register route behind RegistrationEnabled. The auth
+			// package registers the real /auth/register (task 101313), so
+			// this fixture carries a distinct path and name to stay clear
+			// of the router's duplicate pattern and name checks; the ok
+			// handler isolates the middleware the way the PHP test does.
+			route.Post("/auth/register-mw", ok).
+				Name("register.mw").
 				Middleware(auth.RegistrationEnabled{})
 		}
 	})
@@ -481,13 +485,13 @@ func TestRegistrationEnabledRefusesWhenDisabled(t *testing.T) {
 	)
 	_, _ = tenancytest.TwoTenants(t, client)
 
-	refused := client.Do(apiRequest(http.MethodPost, "/api/auth/register", tenancytest.HostA, "", nil))
+	refused := client.Do(apiRequest(http.MethodPost, "/api/auth/register-mw", tenancytest.HostA, "", nil))
 	refused.AssertStatus(http.StatusForbidden)
 
 	// With the enabled value the route passes the guard.
 	values["ulams_auth.registration"] = "enabled"
 
-	allowed := client.Do(apiRequest(http.MethodPost, "/api/auth/register", tenancytest.HostA, "", nil))
+	allowed := client.Do(apiRequest(http.MethodPost, "/api/auth/register-mw", tenancytest.HostA, "", nil))
 	allowed.AssertOK()
 }
 

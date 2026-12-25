@@ -105,6 +105,19 @@ func (s *AuthService) ResetPassword(ctx context.Context, email, token, password 
 // setting passport.PersonalAccessTokensExpireIn the way the passport package
 // documents (see port/packages/auth/deviations.md).
 func (s *AuthService) CreateTokenForUser(ctx context.Context, user *User, rememberMe bool) (passport.IssuedToken, error) {
+	// The PHP passes the expiry to $user->createToken explicitly; the Go
+	// passport.Issue reads the process-wide PersonalAccessTokensExpireIn, so
+	// the method sets it for the issuance and restores the previous value
+	// afterwards under issueMu — the same set-and-restore the
+	// PersonalAccessTokenService.Issue holds — so a login never leaks its
+	// lifetime to the next issuance, in the tests or in the concurrent
+	// server (task 101313).
+	issueMu.Lock()
+	defer issueMu.Unlock()
+
+	previous := passport.PersonalAccessTokensExpireIn
+	defer func() { passport.PersonalAccessTokensExpireIn = previous }()
+
 	if rememberMe {
 		// now()->addMonth(): one calendar month from now.
 		now := date.Now(ctx)

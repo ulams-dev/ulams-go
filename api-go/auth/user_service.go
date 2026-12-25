@@ -268,7 +268,7 @@ func (s *UserService) Login(ctx context.Context, email, password string) (User, 
 		return User{}, &ServiceError{Message: "User account has been deactivated", Status: http.StatusUnprocessableEntity}
 	}
 
-	event.Dispatch(ctx, Login{User: user.User})
+	event.Dispatch(ctx, LoginEvent{User: user.User})
 
 	return *user, nil
 }

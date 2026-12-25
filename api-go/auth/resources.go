@@ -1,0 +1,295 @@
+package auth
+
+import (
+	"context"
+	"time"
+
+	"go.laravel.com/model"
+
+	"app/contracts"
+	"app/passport"
+	"app/permissions"
+)
+
+// This file ports the auth package's HTTP resources
+// (api/packages/auth/src/Http/Resources): LoginResource, UserResource and
+// UserSimpleResource. The PHP resources are JsonResource classes; the Go
+// port builds the same JSON shapes as maps (UserResource and
+// UserSimpleResource carry dynamic keys — the model-fields additional
+// fields — that a struct cannot hold) and as a struct for LoginResource.
+// See port/packages/auth/deviations.md.
+
+// loginResource is the Go port of LoginResource
+// (api/packages/auth/src/Http/Resources/LoginResource.php): the token
+// fields the login endpoint answers. The PHP reads the issued token's
+// access token and its expiry; the Go port reads the same off the issued
+// passport token.
+type loginResource struct {
+	// Token is the signed JWT, the PHP PersonalAccessTokenResult's
+	// accessToken.
+	Token string `json:"token"`
+	// ExpiresAt is the access token's expiry, the PHP
+	// PersonalAccessTokenResult's token->expires_at.
+	ExpiresAt *time.Time `json:"expires_at"`
+}
+
+// newLoginResource builds the login resource from the issued token, the Go
+// port of LoginResource::toArray.
+func newLoginResource(issued passport.IssuedToken) loginResource {
+	return loginResource{
+		Token:     issued.Token,
+		ExpiresAt: issued.AccessToken.ExpiresAt,
+	}
+}
+
+// MetaFieldVisibilityPublic is the Ulams\ModelFields\Enum\
+// MetaFieldVisibilityEnum::PUBLIC value: the visibility bit a model field
+// carries when the public resources render it. The enum is a flagged
+// (bitwise) enum; the model-fields package's task ports it, and the port
+// keeps the constant until then (see port/packages/auth/deviations.md).
+const MetaFieldVisibilityPublic = 1
+
+// newUserSimpleResource is the Go port of UserSimpleResource::toArray
+// (api/packages/auth/src/Http/Resources/UserSimpleResource.php): the subset
+// the listings use. The PHP carries no array_filter, so the email is
+// included even when null.
+func newUserSimpleResource(user User) map[string]any {
+	return map[string]any{
+		"id":         user.ID,
+		"first_name": user.FirstName,
+		"last_name":  user.LastName,
+		"email":      user.Email,
+	}
+}
+
+// newUserResource is the Go port of UserResource::toArray
+// (api/packages/auth/src/Http/Resources/UserResource.php): the user's
+// profile, its interests (via contracts.Categories), its roles and
+// permissions and its model-fields additional fields (via
+// contracts.ModelFields, PUBLIC visibility only). The PHP array_filter
+// drops the null values, so the port adds the nullable columns only when
+// they carry one. See port/packages/auth/deviations.md.
+func newUserResource(ctx context.Context, user User) (map[string]any, error) {
+	fields := map[string]any{
+		"id":                   user.ID,
+		"name":                 user.FullName(),
+		"first_name":           user.FirstName,
+		"last_name":            user.LastName,
+		"is_active":            user.IsActive,
+		"created_at":           user.CreatedAt,
+		"onboarding_completed": user.OnboardingCompleted,
+		"email_verified":       user.EmailVerified(),
+	}
+
+	// The nullable columns, dropped when null (the PHP array_filter).
+	if user.Email != nil {
+		fields["email"] = user.Email
+	}
+	if user.Age != nil {
+		fields["age"] = user.Age
+	}
+	if user.Gender != nil {
+		fields["gender"] = user.Gender
+	}
+	if user.Country != nil {
+		fields["country"] = user.Country
+	}
+	if user.City != nil {
+		fields["city"] = user.City
+	}
+	if user.Street != nil {
+		fields["street"] = user.Street
+	}
+	if user.Postcode != nil {
+		fields["postcode"] = user.Postcode
+	}
+	if user.Phone != nil {
+		fields["phone"] = user.Phone
+	}
+
+	// The avatar and its path, the UserResource's avatar and the
+	// path_avatar extension.
+	avatar, err := user.AvatarURL(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if avatar != nil {
+		fields["avatar"] = avatar
+	}
+	if user.PathAvatar != nil {
+		fields["path_avatar"] = user.PathAvatar
+	}
+
+	interests, err := userInterestData(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	fields["interests"] = interests
+
+	roles, err := roleNamesForUser(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	fields["roles"] = roles
+
+	permissionNames, err := permissionNamesForUser(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	fields["permissions"] = permissionNames
+
+	// The model-fields additional fields, the UserResource's PUBLIC
+	// visibility extension.
+	additional, err := publicAdditionalFields(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	for name, value := range additional {
+		fields[name] = value
+	}
+
+	return fields, nil
+}
+
+// userInterestData answers the user's interests as the category data the
+// PHP CategoryResource::collection renders: the user's category ids from the
+// category_user pivot, the category data through contracts.Categories and
+// each category as a map. The CategoryRef carries the fields the
+// categories package's CategoryResource renders except
+// name_with_breadcrumbs, created_at and updated_at (see
+// port/packages/auth/deviations.md).
+func userInterestData(ctx context.Context, user User) ([]map[string]any, error) {
+	ids, err := model.Query[CategoryUser]().
+		WhereEq("user_id", user.ID).
+		Pluck[int64](ctx, "category_id")
+	if err != nil {
+		return nil, err
+	}
+
+	interests := make([]map[string]any, 0, len(ids))
+	if len(ids) == 0 {
+		return interests, nil
+	}
+
+	categories, err := contracts.Use[contracts.Categories](ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	refs, err := categories.Data(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, ref := range refs {
+		interests = append(interests, map[string]any{
+			"id":          ref.ID,
+			"name":        ref.Name,
+			"description": ref.Description,
+			"slug":        ref.Slug,
+			"icon":        ref.Icon,
+			"icon_class":  ref.IconClass,
+			"is_active":   ref.IsActive,
+			"parent_id":   ref.ParentID,
+			"count":       ref.Count,
+			"order":       ref.Order,
+		})
+	}
+
+	return interests, nil
+}
+
+// roleNamesForUser answers the names of the roles the user holds on the api
+// guard, the PHP UserResource's roles mapping.
+func roleNamesForUser(ctx context.Context, userID int64) ([]string, error) {
+	roleIDs, err := model.Query[permissions.ModelHasRole]().
+		WhereEq("model_id", userID).
+		WhereEq("model_type", permissions.ModelType).
+		Pluck[int64](ctx, "role_id")
+	if err != nil {
+		return nil, err
+	}
+
+	if len(roleIDs) == 0 {
+		return []string{}, nil
+	}
+
+	return model.Query[permissions.Role]().
+		WhereIn("id", roleIDs).
+		WhereEq("guard_name", permissions.Guard).
+		Pluck[string](ctx, "name")
+}
+
+// permissionNamesForUser answers the names of the permissions the user holds
+// directly or through a role on the api guard, the PHP UserResource's
+// getAllPermissions mapping.
+func permissionNamesForUser(ctx context.Context, userID int64) ([]string, error) {
+	permissionIDs, err := model.Query[permissions.ModelHasPermission]().
+		WhereEq("model_id", userID).
+		WhereEq("model_type", permissions.ModelType).
+		Pluck[int64](ctx, "permission_id")
+	if err != nil {
+		return nil, err
+	}
+
+	roleIDs, err := model.Query[permissions.ModelHasRole]().
+		WhereEq("model_id", userID).
+		WhereEq("model_type", permissions.ModelType).
+		Pluck[int64](ctx, "role_id")
+	if err != nil {
+		return nil, err
+	}
+
+	if len(roleIDs) > 0 {
+		viaRoles, err := model.Query[permissions.RoleHasPermission]().
+			WhereIn("role_id", roleIDs).
+			Pluck[int64](ctx, "permission_id")
+		if err != nil {
+			return nil, err
+		}
+		permissionIDs = append(permissionIDs, viaRoles...)
+	}
+
+	if len(permissionIDs) == 0 {
+		return []string{}, nil
+	}
+
+	return model.Query[permissions.Permission]().
+		WhereIn("id", permissionIDs).
+		WhereEq("guard_name", permissions.Guard).
+		Pluck[string](ctx, "name")
+}
+
+// publicAdditionalFields answers the user's model-fields additional fields
+// whose visibility carries the PUBLIC bit, the PHP UserResource's
+// getExtraAttributesValues(resource, MetaFieldVisibilityEnum::PUBLIC)
+// extension. The contracts.ModelFields carries the values and the metadata's
+// visibility, so the port filters the values by the PUBLIC bit.
+func publicAdditionalFields(ctx context.Context, userID int64) (map[string]any, error) {
+	modelFields, err := contracts.Use[contracts.ModelFields](ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	meta, err := modelFields.FieldTypes(ctx, UserClassType)
+	if err != nil {
+		return nil, err
+	}
+
+	values, err := modelFields.ValuesForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	additional := make(map[string]any, len(values))
+	for name, value := range values {
+		field, ok := meta[name]
+		if !ok || field.Visibility&MetaFieldVisibilityPublic == 0 {
+			continue
+		}
+
+		additional[name] = value
+	}
+
+	return additional, nil
+}

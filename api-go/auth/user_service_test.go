@@ -210,7 +210,7 @@ func TestUserServiceLogin(t *testing.T) {
 	if loggedIn.ID != user.ID {
 		t.Errorf("the logged-in user = %d, want %d", loggedIn.ID, user.ID)
 	}
-	dispatched.AssertDispatched(func(e auth.Login) bool {
+	dispatched.AssertDispatched(func(e auth.LoginEvent) bool {
 		return e.User.ID == user.ID
 	})
 

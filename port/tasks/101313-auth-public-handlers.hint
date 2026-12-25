@@ -1,0 +1,85 @@
+# Hint for 101313-auth-public-handlers (supervisor, 2026-12-25)
+
+## What went wrong
+
+Every previous attempt burned its whole time budget on exploration (reading
+the PHP controllers, the porting skill, the go.laravel.com module sources)
+before writing anything, and the watchdog cancelled it (45 min without a file
+change, 90 min without a repo change, or 3 h per work item). The gate never
+ran. The implementation is NOT the problem — it is already written.
+
+## What is already done (read it, do not rewrite it)
+
+The working tree already contains the finished implementation of this task:
+
+- `api-go/auth/handlers_public.go` — the `Meta`, `Register`, `Login` and
+  `Logout` handlers (`func(r *web.Request) *web.Response`), the
+  `RegisterInput`/`LoginInput` structs with `Rules()` validation, the
+  registration-setting check and the group assignment.
+- `api-go/auth/resources.go` — `loginResource`, `newUserResource`,
+  `newUserSimpleResource` with the PHP field names.
+- `api-go/auth/routes.go` — all four routes registered: GET `/meta`
+  (TenantThrottle 60/min), POST `/auth/register` (RegistrationEnabled),
+  POST `/auth/login`, POST `/auth/logout` (authed).
+- `api-go/auth/middleware_test.go` — already adapted to the real
+  `/auth/register` route.
+
+Verified 2026-12-25: `go build ./...`, `go vet ./...` and
+`go test ./auth/...` pass; the gate `port/gates/go.sh auth` exits 0.
+
+## What remains (the only work of this attempt)
+
+1. **Feature tests** in a new `api-go/auth/handlers_public_test.go`
+   (package `auth_test`) covering the main behaviour the PHP
+   tests/API/AuthApiTest.php asserts:
+   - register: a new user is created and the response carries the token and
+     the user; 403 while `ulams_auth.registration` is not `enabled`;
+     validation errors (422) for bad input.
+   - login: valid credentials return the token + user; a wrong password is
+     refused (401/422 — match the PHP behaviour you read in the task file).
+   - logout: authed; the caller's token is revoked (a later authed call with
+     it fails).
+   - meta: the capability document (version + feature flags).
+   - the two-tenant isolation test: a user registered in tenant a is
+     invisible to tenant b, and tenant b's token does not work on tenant a.
+2. **Append to `port/packages/auth/deviations.md`** (next entry number
+   after 85): the meta document's feature flags and their config sources;
+   the UserResource's interests/model-fields via contracts (the categories
+   and model-fields packages are not ported; the tests fake them).
+3. **Run the gate** `port/gates/go.sh auth` from the repository root; it
+   must exit 0. Then finish — `port/task.sh` commits.
+
+If a previous attempt already left a partial
+`api-go/auth/handlers_public_test.go`, review and finish it instead of
+starting over.
+
+## Where the test patterns are (do not explore the framework sources)
+
+- Bootstrap: `client := tests.New(t)` (package `app/tests`). Two tenants:
+  `a, b := tenancytest.TwoTenants(t, client)`; hosts `tenancytest.HostA`
+  (`a.test`) and `tenancytest.HostB` (`b.test`).
+- Requests: the `apiRequest(method, path, host, authorization, body)`
+  builder in `api-go/auth/middleware_test.go:143` is in package
+  `auth_test` — call it directly from the new test file, e.g.
+  `client.Do(apiRequest(http.MethodPost, "/api/auth/register", tenancytest.HostA, "", body))`.
+- Assertions: copy the webtest response assertions already used in
+  `middleware_test.go` / `user_service_test.go` (AssertOK, AssertStatus,
+  AssertJSONPath, ...). Do not read the go.laravel.com module source.
+- Registration-disabled 403: `middleware_test.go:473-494` shows how the
+  tests set `ulams_auth.registration` to `disabled` / `enabled`.
+- The four routes are registered by the package itself (routes.go), so no
+  test-only route option is needed — hit `/api/meta`, `/api/auth/register`,
+  `/api/auth/login`, `/api/auth/logout` directly.
+- Creating users and issuing tokens for the login/logout tests: see
+  `user_service_test.go` and `issued_token_test.go` in the same package.
+
+## Pitfalls from the previous attempts
+
+- If `read_file` answers "Wasted call — unchanged since it was last read",
+  do not loop on it: use `grep_search` or move on.
+- Do not re-read the PHP controllers/requests/resources or the porting
+  skill; the Go implementation is written. Read the PHP only to confirm a
+  specific field name, message or status code.
+- Iterate fast: `cd api-go && go test ./auth/ -run <TestName> -count=1`.
+  Write the test file early and refine it — the watchdog measures file
+  changes, so an attempt that writes something survives longer.

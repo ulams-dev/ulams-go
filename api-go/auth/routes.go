@@ -206,8 +206,24 @@ func AuthedRoute(route *routing.Router) *routing.Router {
 // same sharing the PHP unnamed limiters have, and per tenant the way the
 // PHP per-tenant cache prefix keeps them.
 func routes(route *routing.Router, cfg *config.Config) {
-	// The skeleton: the groups and the limiters above are the reusable
-	// parts; the handler tasks register the routes on them.
-	_ = PublicRoute(route)
-	_ = AuthedRoute(route)
+	// The public routes the PHP routes.php registers on the api group
+	// without the auth:api guard (task 101313): the capability document
+	// behind the unnamed throttle:60,1 limiter, and the register and login
+	// endpoints. The register route carries the RegistrationEnabled
+	// middleware the PHP route carries (Ulams\Auth\Http\Middleware\
+	// RegistrationEnabled); the login route carries none.
+	PublicRoute(route).Get("/meta", Meta).
+		Name("meta").
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+	PublicRoute(route).Post("/auth/register", Register).
+		Name("register.api").
+		Middleware(RegistrationEnabled{})
+	PublicRoute(route).Post("/auth/login", Login).
+		Name("login.api")
+
+	// The authenticated route the PHP routes.php registers behind the
+	// auth:api guard on the auth prefix (task 101313): the logout endpoint,
+	// which revokes the caller's token and fires the Logout event.
+	AuthedRoute(route).Post("/auth/logout", Logout).
+		Name("logout.api")
 }

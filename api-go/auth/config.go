@@ -71,6 +71,12 @@ var (
 	configMaxTokensPerUser       int
 	configDeviceApprovePerMinute int
 	configAgentAuditDays         int
+
+	// configDemoEnabled carries the ulams_demo.enabled config — the demo
+	// package's config.php reads env('DEMO_MODE'). The demo package is not
+	// ported, so the meta handler's demo flag reads this value the auth
+	// package loads at registration (see port/packages/auth/deviations.md).
+	configDemoEnabled bool
 )
 
 // loadStaticConfig reads the package's static config from the
@@ -98,6 +104,11 @@ func loadStaticConfig(env *config.Env) {
 	configMaxTokensPerUser = env.Int("AUTH_MAX_TOKENS_PER_USER", defaultMaxTokensPerUser)
 	configDeviceApprovePerMinute = env.Int("AUTH_DEVICE_APPROVE_PER_MINUTE", defaultDeviceApprovePerMinute)
 	configAgentAuditDays = env.Int("AUTH_AGENT_AUDIT_DAYS", defaultAgentAuditDays)
+
+	// The ulams_demo.enabled config: the demo package's config.php reads
+	// env('DEMO_MODE'). The demo package is not ported, so the meta
+	// handler's demo flag reads this value.
+	configDemoEnabled = env.Bool("DEMO_MODE", false)
 }
 
 // SuperadminEmails answers the ulams_auth.superadmins config: the
@@ -144,6 +155,15 @@ func DeviceApprovePerMinute() int {
 // config default — how long the agent audit log keeps its rows.
 func AgentAuditDays() int {
 	return configAgentAuditDays
+}
+
+// DemoEnabled answers the ulams_demo.enabled config: whether the tenant runs
+// in demo mode, the PHP config('ulams_demo.enabled', false), which the demo
+// package's config.php reads from the env DEMO_MODE. The demo package is not
+// ported, so the meta handler's demo flag reads this value the auth package
+// loads at registration (see port/packages/auth/deviations.md).
+func DemoEnabled() bool {
+	return configDemoEnabled
 }
 
 // The admin-editable config values below read the settings package's

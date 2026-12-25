@@ -1256,3 +1256,118 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   the PHP isolation the redis prefix provides, and the `rate.Attempt` call is
   the framework's own counting primitive (the prompt allows the `rate` /
   `middleware.Throttle*` pattern).
+
+## 86. The meta document's feature flags and their config sources (task 101313)
+
+- **PHP** — `MetaController@show` builds the `features` block: `ai` is
+  `interface_exists(LlmClient::class) && app()->bound(LlmClient::class) &&
+  app(LlmClient::class)->enabled()`; `courseBuilder` is `$ai &&
+  class_exists(UlamsCourseBuilderServiceProvider::class)`; `livingCourse` is
+  `class_exists(UlamsLivingCourseServiceProvider::class)`; `deviceLogin` is
+  `Route::has('auth.device.code')`; `scopedTokens` and `idempotency` are
+  `true`; `platformApi` is `config('ulams_tenancy.platform_api', false) &&
+  TokenScopes::isPlatformHost($host)`; `demo` is `config('ulams_demo.enabled',
+  false)`.
+- **Go** — `Meta` (`api-go/auth/handlers_public.go`) answers the same
+  document. The `ai`, `courseBuilder` and `livingCourse` flags answer
+  `false`: the ai, course-builder and living-course packages are not ported
+  and no `LlmClient` contract exists yet, so the three flags stay false until
+  their tasks land. `deviceLogin` is `urls.Has(ctx, "auth.device.code")`, the
+  Go counterpart of `Route::has`. `platformApi` is
+  `tenancy.ConfigFrom(ctx).PlatformAPI && IsPlatformHost(ctx, host)`. `demo`
+  is `DemoEnabled()` (`api-go/auth/config.go`), which reads the `DEMO_MODE`
+  env into `configDemoEnabled` at registration — the demo package's
+  `config.php` reads `env('DEMO_MODE')` and the demo package is not ported, so
+  the auth package loads the value. `scopedTokens` and `idempotency` are
+  `true`.
+- **Why** — the flags the unported packages own cannot be computed yet; the
+  false default matches the PHP `class_exists`/`interface_exists` guards
+  answering false while the package is absent. The `demo` and `platformApi`
+  flags read the same config sources the PHP reads (the `DEMO_MODE` env and
+  `ulams_tenancy.platform_api`).
+
+## 87. UserResource's interests and model-fields go through contracts, and the array_filter difference (task 101313)
+
+- **PHP** — `UserResource::toArray` renders `interests` through the
+  categories package's `CategoryResource::collection` and the additional
+  fields through the model-fields package's
+  `getExtraAttributesValues($resource, MetaFieldVisibilityEnum::PUBLIC)`. The
+  resource applies `array_filter`, which drops the null values.
+- **Go** — `newUserResource` (`api-go/auth/resources.go`) builds the same
+  shape as a map. The interests come from `contracts.Categories` (`Data`) and
+  the additional fields from `contracts.ModelFields` (`FieldTypes` plus
+  `ValuesForUser`), filtered by the `PUBLIC` visibility bit
+  (`MetaFieldVisibilityPublic = 1`, kept until the model-fields task ports the
+  flagged enum). The categories and model-fields packages are not ported, so
+  the tests fake both contracts (deviation 12). The `CategoryRef` carries the
+  fields the categories package's `CategoryResource` renders except
+  `name_with_breadcrumbs`, `created_at` and `updated_at`. The PHP
+  `array_filter` drops the null values, so the port adds the nullable columns
+  (`email`, `age`, `gender`, `country`, `city`, `street`, `postcode`, `phone`,
+  `avatar`, `path_avatar`) only when they carry one.
+- **Why** — Go forbids import cycles and neither package is ported yet; the
+  contracts are the boundary (port/CONTRACTS.md). The conditional nullable
+  columns reproduce the `array_filter` null-drop.
+
+## 88. The Login and Logout events carry the Event suffix (task 101313)
+
+- **PHP** — `Ulams\Auth\Events\Login` and `Ulams\Auth\Events\Logout`.
+- **Go** — `LoginEvent` and `LogoutEvent` (`api-go/auth/events.go`). The auth
+  package also carries the `Login` and `Logout` HTTP handlers
+  (`api-go/auth/handlers_public.go`), and a Go package has one namespace for
+  types and functions, so the event types carry the `Event` suffix to keep
+  them apart from the handler functions.
+- **Why** — the suffix is a naming necessity, not a behaviour change; the
+  events fire and carry the same user the PHP events do.
+
+## 89. The guest-only authorize() check lives in the handler (task 101313)
+
+- **PHP** — `RegisterRequest::authorize()` and `LoginRequest::authorize()`
+  return `empty($this->user())`; a `FormRequest` whose `authorize()` answers
+  false throws an `AuthorizationException` the exception handler renders as a
+  403 `{"error": "This action is unauthorized."}`. `LogoutRequest::authorize()`
+  returns `!empty($this->user())`, but the logout route sits behind `auth:api`,
+  so the user is always present.
+- **Go** — `Register` and `Login` (`api-go/auth/handlers_public.go`) check
+  `r.User[models.User]() != nil` and answer the same 403
+  `{"error": "This action is unauthorized."}` through `unauthorized()`. The
+  logout route's `AuthedRoute` (`passport.Auth`) guarantees the user, so
+  `Logout` reads it directly.
+- **Why** — the framework's `Validate` has no `authorize()` hook; the
+  in-handler check reproduces the `FormRequest` guest-only gate and the 403
+  body the PHP exception handler renders.
+
+## 90. The register settings value rule drops the required+nullable pair (task 101313)
+
+- **PHP** — `RegisterRequest`'s `settings.*.value` rule is
+  `['required', 'nullable', 'string']`. In Laravel `nullable` makes the
+  framework skip the non-implicit rules when the value is null, so a null
+  value passes and a non-null value must be a string; the pair effectively
+  makes the value optional.
+- **Go** — `registerSetting.Rules()` (`api-go/auth/handlers_public.go`)
+  validates only the `key` (a required string); the framework runs it on every
+  bound settings entry (the nested-object rule cascade). The `value` carries no
+  rule, so any value passes, and `UserUpdateSettingsFromRequest` plucks it as
+  it is into the `*string` the DTO binds.
+- **Why** — the Go port reproduces the PHP pair's effective "optional value"
+  by leaving the value unconstrained; the `*string` binding already types the
+  value, so the PHP `string` rule adds nothing the binding does not.
+
+## 91. The login token lifetime is set-and-restored under issueMu (task 101313)
+
+- **PHP** — `AuthService::createTokenForUser` passes the expiry to
+  `$user->createToken($name, ['*'], $expiresAt)` explicitly, so there is no
+  process-wide state to leak between requests.
+- **Go** — `passport.Issue` reads the process-wide
+  `passport.PersonalAccessTokensExpireIn`, so `AuthService::CreateTokenForUser`
+  (`api-go/auth/auth_service.go`) sets it for the issuance and restores the
+  previous value afterwards under the package's `issueMu` — the same
+  set-and-restore `PersonalAccessTokenService.Issue` holds. Without the
+  restore a login would leak its lifetime (five minutes, or a month for a
+  remember-me) to the next issuance, which in the concurrent server could give
+  another user's token the wrong lifetime and which the
+  `TestPersonalAccessTokenServiceIssuesScopedTokens` test's "restored to the
+  365-day default" assertion catches.
+- **Why** — the global is the Go counterpart of the PHP explicit expiry; the
+  mutex-held set-and-restore keeps one issuance's lifetime isolated, the way
+  the PHP argument does, and the way the scoped-token service already does.
