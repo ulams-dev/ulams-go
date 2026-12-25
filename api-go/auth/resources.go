@@ -484,3 +484,40 @@ func iso8601Ptr(t *time.Time) *string {
 
 	return iso8601(*t)
 }
+
+// --- agent audit log (task 101325) ----------------------------------------------
+
+// agentAuditResource is the Go port of AgentAuditResource::toArray
+// (api/packages/auth/src/Http/Resources/AgentAuditResource.php): one row
+// of the agent audit log as the API shows it. The PHP nullsafe chain on
+// created_at answers null for a missing timestamp; the port's iso8601
+// answers nil for the zero time. The route_params column is a JSON
+// object; the port answers the decoded map, null when the column carries
+// none.
+func agentAuditResource(row AgentAuditLog) map[string]any {
+	out := map[string]any{
+		"id":              row.ID,
+		"token_id":        row.TokenID,
+		"user_id":         row.UserID,
+		"agent_name":      row.AgentName,
+		"client":          row.Client,
+		"user_agent":      row.UserAgent,
+		"method":          row.Method,
+		"route_name":      row.RouteName,
+		"path":            row.Path,
+		"route_params":    nil,
+		"status":          row.Status,
+		"dry_run":         row.DryRun,
+		"idempotency_key": row.IdempotencyKey,
+		"request_id":      row.RequestID,
+		"duration_ms":     row.DurationMs,
+		"ip":              row.IP,
+		"created_at":      iso8601(row.CreatedAt),
+	}
+
+	if row.RouteParams != nil {
+		out["route_params"] = row.RouteParams.V
+	}
+
+	return out
+}

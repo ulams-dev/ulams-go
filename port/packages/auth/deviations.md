@@ -2040,3 +2040,50 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   a status code the API contract carries (the PHP test asserts
   `kind=bogus` → 422); the raw check keeps it. The per_page default is
   the PHP controller's own, endpoint by endpoint.
+
+## 129. The admin audit endpoints validate their raw query parameters, and the after_or_equal cross-check runs only when both dates are present (task 101325)
+
+- **PHP** — `TokenAuditRequest` validates `per_page` (nullable integer
+  1..200) and `page` (nullable integer min:1); `AgentAuditListRequest`
+  validates `token_id` (nullable string max:100), `user_id` (nullable
+  integer min:1), `from` and `to` (nullable date, `to`
+  `after_or_equal:from`), `per_page` and `page`. A failing value answers
+  the 422 the exception handler renders; the controllers read
+  `(int) $request->input('per_page', 50)`.
+- **Go** — `AdminTokenAudit` and `AgentAudit`
+  (`api-go/auth/handlers_admin_token_audit.go`) carry the same input
+  structs and `Rules()`, but the framework's `r.Query` is lenient for
+  optional fields (deviation 125): the handlers check the raw query
+  parameters against the same rules first (`checkTokenAuditQuery`,
+  `checkAgentAuditQuery`) and answer the same 422 with the same
+  messages. The `after_or_equal:from` cross-check runs in
+  `checkAgentAuditQuery` and only when both dates are present: the
+  framework's `rule.AfterOrEqual` fails when the compared field is
+  absent, the PHP rule passes (`compare` against null), so the port
+  compares the two dates only when both carry one. The 422 message
+  follows the PHP lang string ("The to must be a date after or equal to
+  <from value>."), the `:date` placeholder carrying the from field's
+  value. The audit default `per_page` is 50, the PHP controller's own,
+  not the `compat.DefaultPerPage` 15 the other endpoints carry.
+- **Why** — the 422 the PHP FormRequest answers for an invalid filter is
+  a status code the API contract carries (the PHP test asserts
+  `from=2100-01-01&to=2000-01-01` → 422); the raw check keeps it. The
+  cross-check placement keeps the PHP's pass-when-from-is-absent
+  behaviour the framework's rule cannot express.
+
+## 130. The admin usage handler delegates to the user handler (task 101325)
+
+- **PHP** — `TokenAdminController@usage`
+  (api/packages/auth/src/Http/Controllers/Admin/TokenAdminController.php)
+  carries the same body as `TokenController@usage`: the same
+  `TokenUsageRequest`, the same `ApiTokenPolicy@viewUsage` check (the
+  token's owner or a holder of `token_manage`) and the same "Token
+  usage" response.
+- **Go** — `AdminTokenUsage`
+  (`api-go/auth/handlers_admin_token_audit.go`) is a thin handler that
+  delegates to the user handler `TokenUsage`
+  (handlers_user_token_manage.go), the way the admin destroy and update
+  delegate (deviation 127).
+- **Why** — the PHP controllers duplicate the bodies; the port keeps one
+  implementation and registers it on both route groups, so the two groups
+  cannot drift apart.

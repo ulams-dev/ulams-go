@@ -389,4 +389,23 @@ func routes(route *routing.Router, cfg *config.Config) {
 		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
 	AuthedRoute(route).Patch("/admin/tokens/{id}", AdminUpdateToken).
 		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+
+	// The admin token audit routes the PHP routes.php registers behind
+	// the auth:api guard and the unnamed throttle:60,1 limiter (task
+	// 101325, ADR 0074): the token's usage read (GET
+	// /admin/tokens/{id}/usage), the token's agent audit log (GET
+	// /admin/tokens/{id}/audit) and the whole agent audit log (GET
+	// /admin/agent-audit). None carries a route name, the PHP routes'
+	// middleware. The ApiTokenPolicy@viewUsage, @viewAudit and @manage
+	// checks run inside the handlers
+	// (handlers_admin_token_audit.go), the PHP FormRequests' authorize()
+	// methods; the {id} parameter carries no route constraint — the PHP
+	// route has none either — the handler checks it against the PHP
+	// TokenInRouteRequest's pattern and answers the 404.
+	AuthedRoute(route).Get("/admin/tokens/{id}/usage", AdminTokenUsage).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+	AuthedRoute(route).Get("/admin/tokens/{id}/audit", AdminTokenAudit).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+	AuthedRoute(route).Get("/admin/agent-audit", AgentAudit).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
 }
