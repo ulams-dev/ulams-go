@@ -1911,3 +1911,48 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   (deviation 28), and the `AuthError` base does it for every exception the
   package ports, so a handler that lets the error reach `web.Fail` answers
   the PHP status without a per-handler mapping.
+
+## 123. The ulams_pat_ secret prefix and the one-time secret display (task 101322)
+
+- **PHP** — `PersonalAccessTokenService::issue` hands the client a secret
+  prefixed `ulams_pat_` so secret scanners recognise it; the prefix is
+  stripped by the `StripTokenPrefix` middleware before the guard sees the
+  token. `ApiTokenCreatedResource` is the only resource that carries the
+  secret (`token` key); `ApiTokenResource` never does, so the create
+  response is the one and only place the secret is shown.
+- **Go** — the same: `auth.Prefix` (`ulams_pat_`) prefixes the secret the
+  `PersonalAccessTokenService.Issue` answers (task 101306), the global
+  `StripTokenPrefix` middleware removes it from a bearer token before the
+  passport guard verifies it, and `apiTokenCreatedResource`
+  (`api-go/auth/resources.go`) is the only builder that sets the `token`
+  key — `apiTokenResource`, the list and update shape, never carries the
+  secret. The create handler answers the 201 the PHP
+  `sendResponseForResource` uses through
+  `compat.OK(...).WithStatus(compat.StatusCreated)`.
+- **Why** — the prefix and the one-time display are the port's contract
+  with the CLI and the secret scanners; keeping them in the service, the
+  middleware and the one resource builder reproduces the PHP behaviour
+  exactly, and the handler tests prove the list never leaks the secret.
+
+## 124. The token handlers' policy checks and the current token's id (task 101322)
+
+- **PHP** — `ListTokensRequest::authorize()` and
+  `CreateTokenRequest::authorize()` run the `ApiTokenPolicy@viewAny` and
+  `@create` checks (both true for every signed-in user) before the
+  validation; `TokenController@current` reads the token id off the
+  resolved `TokenContext` or, for a token without an `api_token_meta` row,
+  off the access token itself (`$access->oauth_access_token_id`).
+- **Go** — the policy checks run inside the handlers
+  (`ListTokens`, `CreateToken` in `api-go/auth/handlers_user_tokens.go`)
+  before the validation step, the way the package's other handlers do
+  (deviation 110), answering the same 403 through `unauthorized()`. The
+  current handler reads the token id off the resolved `TokenContext` or,
+  without one, off the bearer token's `jti` claim — the
+  `oauth_access_tokens` id, the same value the PHP reads off the access
+  token (`token_context.go`'s `jwtClaim`). The `CurrentTokenRequest`'s
+  empty rules and its signed-in-user-only `authorize()` need no port: the
+  `auth:api` guard already answers the 401 for a guest.
+- **Why** — the framework has no FormRequest `authorize()` hook the
+  package uses elsewhere, and the `jti` claim is the Go counterpart of the
+  access token's id: both name the `oauth_access_tokens` row the token
+  authenticates with.

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -389,4 +390,97 @@ func newUserFullResource(ctx context.Context, user User) (map[string]any, error)
 	}
 
 	return fields, nil
+}
+
+// --- scoped tokens (task 101322) ----------------------------------------------
+
+// apiTokenResource is the Go port of ApiTokenResource::toArray
+// (api/packages/auth/src/Http/Resources/ApiTokenResource.php): a scoped
+// token as shown in lists. The secret is never part of it: it is returned
+// once, by the create call (apiTokenCreatedResource). The PHP reads the
+// meta row's token relation; the port reads the same fields off the
+// relation the service loaded, and the PHP nullsafe chains answer null for
+// a missing token or column.
+func apiTokenResource(meta ApiTokenMeta) map[string]any {
+	token := meta.Token
+
+	out := map[string]any{
+		"id":                    meta.TokenID,
+		"name":                  nil,
+		"scopes":                []string{},
+		"kind":                  meta.Kind,
+		"agent_name":            meta.AgentName,
+		"created_via":           meta.CreatedVia,
+		"rate_limit_per_minute": meta.RateLimitPerMinute,
+		"resource_ids":          nil,
+		"user_id":               nil,
+		"created_at":            nil,
+		"expires_at":            nil,
+		"last_used_at":          iso8601Ptr(meta.LastUsedAt),
+		"last_used_ip":          meta.LastUsedIP,
+		"revoked":               false,
+	}
+
+	if meta.ResourceIDs != nil {
+		out["resource_ids"] = meta.ResourceIDs.V
+	}
+
+	if token == nil {
+		return out
+	}
+
+	out["name"] = token.Name
+
+	// The PHP array_values((array) ($token?->scopes ?? [])): the token
+	// row's scopes column, a JSON array.
+	if token.Scopes != nil {
+		var scopes []string
+		if err := json.Unmarshal([]byte(*token.Scopes), &scopes); err == nil {
+			out["scopes"] = scopes
+		}
+	}
+
+	if token.UserID != nil {
+		out["user_id"] = *token.UserID
+	}
+
+	out["created_at"] = iso8601(token.CreatedAt)
+	out["expires_at"] = iso8601Ptr(token.ExpiresAt)
+	out["revoked"] = token.Revoked
+
+	return out
+}
+
+// apiTokenCreatedResource is the Go port of ApiTokenCreatedResource::toArray
+// (api/packages/auth/src/Http/Resources/ApiTokenCreatedResource.php): the
+// create response — the token list item plus the secret, which is shown
+// exactly once. The PHP's `+` array union appends the token key to the list
+// item; the port sets it on the list item's map.
+func apiTokenCreatedResource(issued IssuedToken) map[string]any {
+	out := apiTokenResource(issued.Meta)
+	out["token"] = issued.Secret
+
+	return out
+}
+
+// iso8601 formats t the way the PHP resources' toIso8601String does, or nil
+// for the zero time the PHP nullable timestamps answer null for.
+func iso8601(t time.Time) *string {
+	if t.IsZero() {
+		return nil
+	}
+
+	formatted := t.Format(time.RFC3339)
+
+	return &formatted
+}
+
+// iso8601Ptr formats a nullable timestamp the way the PHP resources'
+// toIso8601String does, or nil for the null the PHP answers.
+func iso8601Ptr(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+
+	return iso8601(*t)
 }

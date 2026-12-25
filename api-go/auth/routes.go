@@ -336,4 +336,21 @@ func routes(route *routing.Router, cfg *config.Config) {
 	AuthedRoute(route).Delete("/profile/delete-avatar", DeleteAvatar)
 	AuthedRoute(route).Post("/admin/users/{id}/avatar", AdminUserAvatarUpload)
 	AuthedRoute(route).Delete("/admin/users/{id}/avatar", AdminUserAvatarDelete)
+
+	// The signed-in user's own scoped token routes the PHP routes.php
+	// registers behind the auth:api guard and the unnamed throttle:60,1
+	// limiter (task 101322, ADR 0074): the token list (GET /auth/tokens),
+	// the token issuance (POST /auth/tokens) and the current token
+	// description (GET /auth/tokens/current). None carries a route name,
+	// the PHP routes' middleware. The ApiTokenPolicy@viewAny and @create
+	// checks run inside the handlers (handlers_user_tokens.go), the PHP
+	// FormRequests' authorize() methods; the current route carries no
+	// policy check, the PHP request's authorize() only requires a
+	// signed-in user.
+	AuthedRoute(route).Get("/auth/tokens", ListTokens).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+	AuthedRoute(route).Post("/auth/tokens", CreateToken).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+	AuthedRoute(route).Get("/auth/tokens/current", CurrentToken).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
 }
