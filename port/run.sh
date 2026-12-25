@@ -87,7 +87,9 @@ while true; do
       sleep 60
       [ "$($D state "$sid")" = unreachable ] && { log "daemon unreachable"; start_orchestrator; } ;;
     *) # none, idle, error, gone
-      [ -n "$sid" ] && { $D log "$sid" "port/logs/orch.$n.log"; log "orchestrator $n is $st"; rm -f port/state/orch.session; }
+      # Cancel before letting go: a session dropped without a cancel can wake up later and run a
+      # second worker next to the new orchestrator's.
+      [ -n "$sid" ] && { $D log "$sid" "port/logs/orch.$n.log"; log "orchestrator $n is $st"; $D cancel "$sid" 2>/dev/null || true; rm -f port/state/orch.session; }
       if [ -z "$(next_work)" ]; then
         echo "idle: nothing runnable (see parked)" > port/state/current
         sleep 300

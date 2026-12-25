@@ -92,7 +92,11 @@ def state(sid):
         return "gone" if e.code in (400, 404) else "unreachable"
     except Exception:
         return "unreachable"
-    if st.get("hasActivePrompt") or st.get("pendingPromptCount"):
+    # A subagent can keep running in the background after the orchestrator's own turn ended;
+    # such a session is still at work and must not be taken for an idle one.
+    if (st.get("hasActivePrompt") or st.get("pendingPromptCount")
+            or st.get("hasRunningBackgroundTasks")
+            or st.get("activeWorkState", "idle") not in ("idle", None)):
         return "active"
     return "error" if st.get("hasTurnError") else "idle"
 
