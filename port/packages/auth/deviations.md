@@ -1997,3 +1997,46 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — the compat error envelope is the port's house rendering of
   the expected-failure 404 (the tenancy precedent); the PHP tests assert
   the status only.
+
+## 127. The admin destroy and update handlers delegate to the user handlers (task 101324)
+
+- **PHP** — `TokenAdminController@destroy` and `@update`
+  (api/packages/auth/src/Http/Controllers/Admin/TokenAdminController.php)
+  carry the same bodies as `TokenController@destroy` and `@update`: the
+  same `RevokeTokenRequest` and `UpdateTokenRequest`, the same
+  `ApiTokenPolicy@delete` and `@update` checks (the token's owner or a
+  holder of `token_manage` — the admin route lets an owner revoke or
+  change their own token too) and the same "Token revoked" and "Token
+  updated" responses.
+- **Go** — `AdminRevokeToken` and `AdminUpdateToken`
+  (api-go/auth/handlers_admin_tokens.go) are thin handlers that delegate
+  to the user handlers `RevokeToken` and `UpdateToken`
+  (handlers_user_token_manage.go); only the admin list is new.
+- **Why** — the PHP controllers duplicate the bodies; the port keeps one
+  implementation and registers it on both route groups, so the two groups
+  cannot drift apart.
+
+## 128. The admin list spans every user, validates the raw query parameters and defaults per_page to 25 (task 101324)
+
+- **PHP** — `TokenAdminController@index` lists every user's tokens of the
+  tenant through `PersonalAccessTokenService::paginateAll` (the
+  `user_id`, `kind` and `include_revoked` filters optional), behind the
+  `sendResponseWithMeta` envelope; `AdminListTokensRequest` validates the
+  five query parameters (`user_id` nullable integer min:1, `kind` nullable
+  in the token kinds plus `scim`, `include_revoked` nullable boolean,
+  `per_page` nullable integer 1..200, `page` nullable integer min:1) and
+  the controller reads `(int) $request->input('per_page', 25)`.
+- **Go** — `AdminListTokens` (api-go/auth/handlers_admin_tokens.go) runs
+  the `token_manage` policy check, then `checkAdminListQuery` validates
+  the raw query parameters against the same rules and answers the same
+  422 with the same messages (the framework's `r.Query` is lenient for
+  optional fields and cannot produce the 422 — deviation 125), then
+  `compat.Paginated` over `PaginateAll` (the page from the caller,
+  deviation 46). The admin list's default `per_page` is 25, the PHP
+  default, not the `compat.DefaultPerPage` 15 the other endpoints carry.
+  An empty parameter value reads as null, the way the PHP
+  `ConvertEmptyStringsToNull` middleware turns it.
+- **Why** — the 422 the PHP FormRequest answers for an invalid filter is
+  a status code the API contract carries (the PHP test asserts
+  `kind=bogus` → 422); the raw check keeps it. The per_page default is
+  the PHP controller's own, endpoint by endpoint.

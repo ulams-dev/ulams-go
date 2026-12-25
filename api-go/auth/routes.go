@@ -371,4 +371,22 @@ func routes(route *routing.Router, cfg *config.Config) {
 		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
 	AuthedRoute(route).Get("/auth/tokens/{id}/usage", TokenUsage).
 		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+
+	// The admin scoped-token routes the PHP routes.php registers behind
+	// the auth:api guard and the unnamed throttle:60,1 limiter (task
+	// 101324, ADR 0074): the admin list (GET /admin/tokens), the admin
+	// revocation (DELETE /admin/tokens/{id}) and the admin rate-limit
+	// update (PATCH /admin/tokens/{id}). None carries a route name, the
+	// PHP routes' middleware. The ApiTokenPolicy@manage, @delete and
+	// @update checks run inside the handlers
+	// (handlers_admin_tokens.go), the PHP FormRequests' authorize()
+	// methods; the {id} parameter carries no route constraint — the PHP
+	// route has none either — the handler checks it against the PHP
+	// TokenInRouteRequest's pattern and answers the 404.
+	AuthedRoute(route).Get("/admin/tokens", AdminListTokens).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+	AuthedRoute(route).Delete("/admin/tokens/{id}", AdminRevokeToken).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+	AuthedRoute(route).Patch("/admin/tokens/{id}", AdminUpdateToken).
+		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
 }
