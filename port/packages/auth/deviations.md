@@ -1479,3 +1479,73 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — the equalisation is the behaviour the PHP test asserts (the
   unknown-e-mail response is identical); the Go sleep is the counterpart of
   usleep in a goroutine-based server.
+
+## 99. The Socialite client is built on the framework's HTTP client, no Go module (task 101315)
+
+- **PHP** — `SocialAccountService::handleCallback` calls
+  `Socialite::driver($provider)->stateless()->user()`; laravel/socialite
+  (^5.31, MIT) makes the outbound OAuth2 HTTP.
+- **Go** — `api-go/auth/socialite_client.go` re-implements the two
+  providers the ULAMS social login offers (google, facebook) on the
+  framework's HTTP client (`go.laravel.com/httpclient`) and the standard
+  library: the authorization URL is a query string, the code exchange one
+  form POST, the user fetch one GET. The candidate module
+  `golang.org/x/oauth2` (BSD-3-Clause) was rejected: the exchange is a
+  single form POST, and oauth2's own `http.Client` plumbing would sit
+  outside the framework's httpclienttest fake, so the tests could not fake
+  the provider. There is no new Go dependency; the decision is recorded in
+  `port/DEPENDENCIES.md` ("Vendored third-party logic ported in-house").
+- **Why** — the framework's client is the context's client, so the tests
+  fake every provider call with httpclienttest (the house pattern, notes
+  §10); a library with its own client would need a test server per
+  provider instead.
+
+## 100. The socialite credentials read the environment at registration and the tenant's config at call time (task 101315)
+
+- **PHP** — `config('services.<provider>.client_id')` answers the env
+  default `api/config/services.php` reads (GOOGLE_CLIENT_ID and
+  friends), which the settings package's per-tenant values override
+  (`AdministrableConfigService`'s `Config::set`).
+- **Go** — `loadSocialiteConfig` (socialite_client.go) reads the env
+  defaults into package variables at registration — `loadStaticConfig`
+  (config.go) calls it, the one file outside the task's list it touches,
+  because deviation 65's registration-time env read is the house pattern —
+  and `socialiteConfigFor` overrides them with the tenant's
+  admin-editable `services.<provider>.*` values read through
+  `contracts.AdministrableConfig` at call time. An unknown provider
+  answers `*SocialiteError` ("unsupported driver", the PHP
+  SocialiteManager's InvalidArgumentException); missing credentials answer
+  an error naming the config keys.
+- **Why** — parity with the PHP config resolution: the per-tenant
+  admin-editable value first, the env default second. The two-tenant test
+  proves a tenant's credentials are invisible to the other.
+
+## 101. The Go provider user fetch differs from Socialite's in shape, not behaviour (task 101315)
+
+- **PHP** — Socialite v5 fetches the user: Google's OIDC userinfo endpoint
+  with the bearer token; Facebook's graph API `/me` with the access token
+  and a wider field list; the authorization URL's query is built with
+  `http_build_query` (client_id, redirect_uri, scope, response_type,
+  state, in that order).
+- **Go** — `socialite_client.go` keeps the same endpoints, scopes
+  (google `openid profile email`, facebook `email,public_profile`) and
+  request shapes, with three deliberate differences:
+  1. the Facebook `/me` call asks for `id,name,email` only — Socialite's
+     wider field list feeds profile fields the PHP service never reads
+     (`getId`, `getEmail`, `getName` and the verification flag are all the
+     service consumes);
+  2. the access token travels as the `Authorization: Bearer` header for
+     both providers — the graph API accepts the header and the query
+     parameter alike, and the header is the framework client's native
+     `Token` option;
+  3. the authorization URL's query is encoded with `url.Values`, which
+     sorts the parameters alphabetically instead of Socialite's fixed
+     order — the providers read parameters by name, the order is not
+     significant.
+  The provider's access token is not stored: the PHP flow stores no
+  provider token either (the service reads the user's identity only).
+- **Why** — about 90% of the PHP behaviour with the same JSON the service
+  consumes; the differences are invisible to the providers and to the
+  service. The Facebook graph version is pinned to `v19.0`, the Socialite
+  default at the time of the port; the vendor package is not installed in
+  the repository, so the endpoints are the Socialite v5 documented ones.

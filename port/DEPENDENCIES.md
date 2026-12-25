@@ -32,3 +32,18 @@ standard library, so it adds no Go module.
   was fetched and then dropped by `go mod tidy`, so there is no Go dependency.
   The generated values are random and carry a random suffix standing in for the
   PHP `faker->unique()` uniqueness.
+
+- **laravel/socialite** (MIT, `api/composer.json` `^5.31`) — the outbound
+  OAuth2 HTTP the PHP social login makes
+  (`Socialite::driver($provider)->stateless()->user()`). The Go port
+  re-implements the two providers the ULAMS social login offers (google,
+  facebook) in `api-go/auth/socialite_client.go` (task
+  101315-auth-socialite-client) on the framework's HTTP client
+  (`go.laravel.com/httpclient`, already in the dependency tree through
+  `go.laravel.com` itself) and the standard library: the authorization-code
+  exchange is one form POST and the provider user fetch one GET, so the
+  candidate module `golang.org/x/oauth2` (BSD-3-Clause) would add a
+  dependency and its own `http.Client` plumbing — which the framework's
+  httpclienttest fake cannot intercept — for no gain. There is no Go
+  dependency. The provider endpoints, scopes and request shapes are the
+  Socialite v5 defaults; see `port/packages/auth/deviations.md`.

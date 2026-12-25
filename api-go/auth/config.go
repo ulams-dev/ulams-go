@@ -109,6 +109,11 @@ func loadStaticConfig(env *config.Env) {
 	// env('DEMO_MODE'). The demo package is not ported, so the meta
 	// handler's demo flag reads this value.
 	configDemoEnabled = env.Bool("DEMO_MODE", false)
+
+	// The socialite provider credentials (api/config/services.php):
+	// socialite_client.go reads them; the tenant's admin-editable
+	// services.<provider>.* values override them at call time.
+	loadSocialiteConfig(env)
 }
 
 // SuperadminEmails answers the ulams_auth.superadmins config: the
