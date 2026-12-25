@@ -1619,3 +1619,42 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — the same observable behaviour: the expired token answers the 400
   with the PHP message. Matching the base class would need a marker method on
   `AuthError`, a file another task owns.
+
+## 107. The refresh handler infers the remember-me flag from the bearer token's row (task 101317)
+
+- **PHP** — `AuthApiController@refresh` passes `$request->user()` to
+  `AuthService::refreshToken`, which reads the request's current access token
+  with `$user->token()` and infers the remember-me flag from its lifetime:
+  `abs(expires_at - created_at)` in minutes above
+  `ulams_auth.token_expiration_minutes` means the token was a remember-me
+  token, and the refreshed token carries the month-long remember-me lifetime.
+- **Go** — the `Refresh` handler resolves the bearer token's `jti` claim to
+  its `oauth_access_tokens` row (`jwtClaim` + `model.Find`, the same
+  resolution the Logout handler carries) and passes it to
+  `AuthService::RefreshToken`, which holds the inference (deviation 27). A
+  bearer token without a `jti` claim leaves the service no current token and
+  it infers no remember-me; the PHP `$user->token()` would fail on a null
+  token instead, but the route's auth:api guard only admits tokens the
+  Passport issue, which always carry a `jti`.
+- **Why** — the same inference and the same refreshed lifetime; the handler
+  owns the request and the service takes the token as an argument, the split
+  deviation 27 records. The `RefreshTokenRequest` counterpart carries the
+  PHP's empty rules and the handler answers the `authorize()` 403 for a
+  guest, which the route's auth:api guard makes unreachable.
+
+## 108. The registerable-groups handler loads the parent chain the PHP accessor lazy-loads (task 101317)
+
+- **PHP** — `UserGroupResource::toArray` reads the `name_with_breadcrumbs`
+  accessor, which walks `$this->parent` up the chain with Eloquent's lazy
+  loading; a trashed parent is excluded by the SoftDeletes relation, so the
+  breadcrumbs stop at it.
+- **Go** — the framework has no lazy loading; `newUserGroupResource` calls
+  `loadParentChain`, which loads the ancestors into the group's `Parent`
+  relation before rendering, skipping trashed ones
+  (`compat.NotDeleted`) and stopping at a group it already included, the
+  cycle safety `generateBreadcrumbs` carries. The rendered
+  `name_with_breadcrumbs` matches the accessor's.
+- **Why** — the same JSON field and the same value; the explicit chain load
+  is the Go counterpart of the lazy relation walk. The `registerable-groups`
+  route carries no auth middleware and no throttle, the PHP route's
+  middleware, and neither carries a route name.

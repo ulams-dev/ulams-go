@@ -267,4 +267,13 @@ func routes(route *routing.Router, cfg *config.Config) {
 	PublicRoute(route).Post("/auth/social/exchange", SocialExchange).
 		Middleware(SocialExchangeThrottle())
 	PublicRoute(route).Post("/auth/social/complete/{token}", CompleteSocialData)
+
+	// The registerable-groups and refresh endpoints the PHP routes.php
+	// registers on the auth prefix (task 101317): the public list of the
+	// registerable groups, behind no guard and no throttle — the PHP route
+	// carries neither — and the token refresh behind the auth:api guard,
+	// the PHP middleware pair on the refresh route. Neither carries a route
+	// name, unlike the PHP routes.
+	PublicRoute(route).Get("/auth/registerable-groups", RegisterableGroups)
+	AuthedRoute(route).Get("/auth/refresh", Refresh)
 }
