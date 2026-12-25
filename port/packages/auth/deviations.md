@@ -338,7 +338,8 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   calls `Storage::delete`.
 - **Go** — `UserService::UploadAvatar` computes the same path and writes
   `path_avatar`, and `DeleteAvatar` clears `path_avatar`, but the disk write
-  and the avatar file processing are stubbed until task 101317.
+  and the avatar file processing are stubbed until task 101317. Task 101321
+  completes the storage calls on the tenant's disk (deviations 118 and 119).
 - **Why** — the storage calls need the tenant's disk, which the avatar task
   wires; the column writes are the service's part and land now.
 
@@ -1817,3 +1818,96 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — deferred work: the e-mail is another package's listener, and
   the event is the boundary it consumes (the PHP tests fake the event the
   same way).
+
+## 118. The avatar storage calls run on the tenant's disk, and a replacing upload removes the old file (task 101321)
+
+- **PHP** — `UserService::uploadAvatar` calls `FileHelper::getFilePath`,
+  which stores the file with `storePubliclyAs` on the default disk — the
+  tenant's S3 bucket, the tenant's `AWS_*` settings written into its env —
+  and `deleteAvatar` calls `Storage::delete`. A replacing upload leaves the
+  user's previous avatar file on the disk.
+- **Go** — `UserService::UploadAvatar` and `DeleteAvatar`
+  (`api-go/auth/user_service.go`) store and delete through
+  `tenancy.Disk(ctx)` — the tenant's disk: its S3 bucket when the platform
+  has S3 configured and the tenant carries a bucket, the local fallback
+  directory beneath `storage/app/tenants/<slug>` otherwise (notes §8). A
+  replacing upload removes the previous avatar file best-effort
+  (`forgetAvatarFile`): the upload succeeded, so a failed cleanup does not
+  fail the request.
+- **Why** — `tenancy.Disk` is the Go counterpart of the tenant's default
+  disk; the PHP `Storage::` facade resolves to the tenant's bucket through
+  the tenant's env. The old-file cleanup is a deliberate improvement over
+  the PHP leak: the disk's delete succeeds for a file already gone, so the
+  cleanup is idempotent.
+
+## 119. The stored avatar name appends the content-detected extension (task 101321)
+
+- **PHP** — `FileHelper::getFilePath` stores the upload under
+  `Str::slug(pathinfo(clientOriginalName, PATHINFO_FILENAME)) . '.' .
+  getClientOriginalExtension()` — the client-supplied extension.
+- **Go** — `avatarFileName` (`api-go/auth/handlers_avatar.go`) appends the
+  extension detected from the file's bytes (`web.Upload.Extension()`, the
+  mimetype sniff), the way the framework reads uploads.
+- **Why** — the framework's `Upload` exposes the content-detected extension
+  and the client-supplied one is untrusted: a file named `notes.txt` whose
+  bytes are a PNG passes the content-based mimes rule in both ports, but
+  PHP stores it `notes.txt` and the Go port `notes.png`. The stored name
+  matches the file's actual format; the slugified base name is the same.
+
+## 120. FileOrStringRule becomes an auth-package rule and the parent id rules become a handler lookup (task 101321)
+
+- **PHP** — `Admin\UserAvatarUploadRequest` carries the files package's
+  `Ulams\Files\Rules\FileOrStringRule` (the field accepts an uploaded file
+  or the path string of a file that exists on the disk under the
+  `avatars/<id>` prefix), and the parent FormRequest's id rules
+  (`required`, `exists:users`) run against the route's user id; the
+  request's `authorize()` throws `UserNotFoundException` for a missing user.
+- **Go** — the files package is not ported, so
+  `api-go/auth/handlers_avatar.go` reimplements the rule as `FileOrString`
+  (the file branch validates the avatar mimes; the string branch checks the
+  file exists on the tenant's disk under the prefix). The parent's id rules
+  become the handler's `PathInt` + repository lookup, and a missing user
+  answers the 422 `UserNotFoundError` the PHP `authorize()` throws.
+- **Why** — a ported package may not import an unported package (the import
+  rule); the rule is small and the handler-level lookup is the counterpart
+  of the `exists:users` rule plus the `authorize()` throw, answering the
+  same 422 "User Not Found".
+
+## 121. The resource's avatar field degrades to no avatar on the local fallback disk (task 101321)
+
+- **PHP** — the user resource's avatar is `$disk->url($path)`; the tenant's
+  disk is the platform's S3 bucket, whose `url()` always answers a public
+  URL.
+- **Go** — the local fallback disk has no public URL (`Disk.URL` answers
+  `errors.ErrUnsupported`), so `newUserResource`
+  (`api-go/auth/resources.go`) degrades the avatar field to nil — the field
+  is left out — instead of failing the request, the way the settings
+  package's theme logo degrades its url (port/packages/settings/deviations.md
+  entry 43).
+- **Why** — in production the tenant's disk is S3 and `url()` always
+  answers, so the port matches the PHP there. The local fallback is the
+  test and development disk; degrading keeps the request succeeding, and
+  the ported tests assert the stored file and `path_avatar` on the disk
+  instead of the URL.
+
+## 122. AuthError carries StatusCode(), so web.Fail renders the PHP status (task 101321)
+
+- **PHP** — `UserNotFoundException` extends the framework's
+  `UnprocessableEntityHttpException`; Laravel's exception handler renders
+  `{"message": "User Not Found"}` with 422. The other auth exceptions
+  render through their own `render()` methods or the framework's mapping.
+- **Go** — `auth.AuthError` (`api-go/auth/errors.go`) implements
+  `StatusCode() int`, which every concrete error promotes, so the
+  framework's `web.Fail` resolves the status the PHP exception renders
+  (`StatusOf` reads any error in the chain that implements
+  `StatusCode() int`). The admin avatar handlers'
+  `web.Fail(NewUserNotFoundError(""))` answers the 422
+  `{"message": "User Not Found"}` the PHP exception handler renders. This
+  refines deviation 51: the errors that carry a status now render it
+  through `web.Fail`; the handlers that answer a different message still
+  match the concrete subtype and render `compat.Error` (deviation 106).
+- **Why** — the framework's error rendering reads the status off the error
+  chain; `ServiceError` already carries `StatusCode()` the same way
+  (deviation 28), and the `AuthError` base does it for every exception the
+  package ports, so a handler that lets the error reach `web.Fail` answers
+  the PHP status without a per-handler mapping.

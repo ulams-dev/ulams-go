@@ -23,6 +23,13 @@ type AuthError struct {
 // Error answers the message, the Go counterpart of getMessage().
 func (e *AuthError) Error() string { return e.Message }
 
+// StatusCode answers the HTTP status the PHP exception renders, so the
+// framework's web.Fail answers the same status the PHP exception handler
+// does (the framework reads the status off any error in the chain that
+// implements StatusCode() int; the concrete errors below promote this
+// method). See the ServiceError status method in user_service.go.
+func (e *AuthError) StatusCode() int { return e.Status }
+
 // DeletionTokenExpiredError is the Go port of
 // Ulams\Auth\Exceptions\DeletionTokenExpiredException: the account deletion
 // token has expired. The PHP exception renders as a 401

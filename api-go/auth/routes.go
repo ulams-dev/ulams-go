@@ -323,4 +323,17 @@ func routes(route *routing.Router, cfg *config.Config) {
 	PublicRoute(route).Get("/profile/delete/{userId}/{token}", ConfirmDeletionProfile).
 		Where("userId", routing.Number).
 		Name("profile.delete.confirmation")
+
+	// The avatar routes the PHP routes.php registers behind the auth:api
+	// guard (task 101321): the signed-in user's avatar upload and deletion
+	// on the profile prefix, and the admin's upload and deletion of another
+	// user's avatar on the admin users prefix. The UserPolicy@update checks
+	// run inside the handlers (handlers_avatar.go), the PHP FormRequests'
+	// authorize() methods; the profile deletion carries no policy check,
+	// the PHP route's plain Request. None carries a route name or a
+	// throttle, the PHP routes' middleware.
+	AuthedRoute(route).Post("/profile/upload-avatar", UploadAvatar)
+	AuthedRoute(route).Delete("/profile/delete-avatar", DeleteAvatar)
+	AuthedRoute(route).Post("/admin/users/{id}/avatar", AdminUserAvatarUpload)
+	AuthedRoute(route).Delete("/admin/users/{id}/avatar", AdminUserAvatarDelete)
 }

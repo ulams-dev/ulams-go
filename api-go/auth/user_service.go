@@ -19,6 +19,7 @@ import (
 	"app/contracts"
 	"app/core"
 	"app/permissions"
+	"app/tenancy"
 )
 
 // This file ports Ulams\Auth\Services\UserService
@@ -326,19 +327,32 @@ func (s *UserService) Impersonate(ctx context.Context, id int64) (User, error) {
 }
 
 // UploadAvatar is the Go port of UserService::uploadAvatar: it stores the
-// avatar file and points the user's path_avatar at it. The PHP version
-// calls FileHelper::getFilePath, which stores the file publicly under
-// avatars/<user id> with a slugified name; the Go port computes the same
-// path but leaves the disk write and the avatar file processing to task
-// 101317 — the storage call is a stub until then (see
+// avatar on the tenant's disk and points the user's path_avatar at it. The
+// avatar is either an uploaded file — stored under avatars/<user id> with
+// the slugified client name and the file's detected extension, the
+// FileHelper::getFilePath behaviour — or the path string of a file already
+// on the tenant's disk, which the admin request's FileOrStringRule has
+// validated; the string is stored as the path as-is, the getFilePath string
+// branch. A value that is neither is stored as a null path, the null
+// getFilePath answers for it. A replacing upload removes the user's
+// previous avatar file; the PHP version leaves it (see
 // port/packages/auth/deviations.md).
-func (s *UserService) UploadAvatar(ctx context.Context, user *User, avatar *web.Upload) (User, error) {
-	// TODO(101317): store the file on the tenant's disk
-	// (tenancy.Disk(ctx)) under avatars/<user id> with the slugified
-	// client name, the FileHelper::getFilePath behaviour.
-	path := "avatars/" + strconv.FormatInt(user.ID, 10) + "/" + avatar.Name
+func (s *UserService) UploadAvatar(ctx context.Context, user *User, avatar any) (User, error) {
+	stored, err := avatarFilePath(ctx, user.ID, avatar)
+	if err != nil {
+		return User{}, err
+	}
 
-	updated, err := s.repo.Update(ctx, map[string]any{"path_avatar": path}, user.ID)
+	var value any
+	if stored != nil {
+		value = *stored
+	}
+
+	if stored != nil && user.PathAvatar != nil && *user.PathAvatar != "" && *user.PathAvatar != *stored {
+		s.forgetAvatarFile(ctx, *user.PathAvatar)
+	}
+
+	updated, err := s.repo.Update(ctx, map[string]any{"path_avatar": value}, user.ID)
 	if err != nil {
 		return User{}, err
 	}
@@ -346,18 +360,67 @@ func (s *UserService) UploadAvatar(ctx context.Context, user *User, avatar *web.
 	return updated, nil
 }
 
+// avatarFilePath is the Go counterpart of FileHelper::getFilePath
+// (api/packages/files/src/Helpers/FileHelper.php): the path the avatar is
+// stored at. An uploaded file is stored on the tenant's disk under
+// avatars/<userID> with the slugified client name and the file's detected
+// extension; a string is the path as-is — the request's FileOrStringRule
+// has validated that the file exists on the tenant's disk and that the path
+// carries the avatars/<userID> prefix; anything else answers nil, the null
+// the PHP getFilePath answers for a value that is neither.
+func avatarFilePath(ctx context.Context, userID int64, avatar any) (*string, error) {
+	switch a := avatar.(type) {
+	case *web.Upload:
+		disk, err := tenancy.Disk(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		stored, err := a.StoreAs(ctx, disk, avatarDirectory(userID), avatarFileName(a))
+		if err != nil {
+			return nil, err
+		}
+
+		return &stored, nil
+	case string:
+		return &a, nil
+	default:
+		return nil, nil
+	}
+}
+
+// forgetAvatarFile removes the user's previous avatar file from the tenant's
+// disk when an upload replaces it. A file that is already gone is left
+// alone — the disk's delete succeeds for it — and the deletion is
+// best-effort: the upload succeeded, and a failed cleanup does not fail the
+// request, the way the settings package's theme logo forget step works.
+func (s *UserService) forgetAvatarFile(ctx context.Context, oldPath string) {
+	disk, err := tenancy.Disk(ctx)
+	if err != nil {
+		return
+	}
+
+	_ = disk.Delete(ctx, oldPath)
+}
+
 // DeleteAvatar is the Go port of UserService::deleteAvatar: it deletes the
-// user's avatar file and clears path_avatar, answering whether a path was
-// deleted. The PHP version calls Storage::delete; the Go port leaves the
-// disk delete to task 101317 — the storage call is a stub until then (see
-// port/packages/auth/deviations.md).
+// user's avatar file from the tenant's disk — the Storage::delete call — and
+// clears path_avatar, answering whether a path was deleted. The PHP version
+// answers the Storage::delete result; the Go disk answers an error for a
+// failed deletion and succeeds for a file that is already gone.
 func (s *UserService) DeleteAvatar(ctx context.Context, user *User) (bool, error) {
 	if user.PathAvatar == nil || *user.PathAvatar == "" {
 		return false, nil
 	}
 
-	// TODO(101317): delete the file from the tenant's disk
-	// (tenancy.Disk(ctx)), the Storage::delete behaviour.
+	disk, err := tenancy.Disk(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	if err := disk.Delete(ctx, *user.PathAvatar); err != nil {
+		return false, err
+	}
 
 	if _, err := s.repo.Update(ctx, map[string]any{"path_avatar": nil}, user.ID); err != nil {
 		return false, err

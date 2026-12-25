@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"go.laravel.com/model"
@@ -114,10 +115,19 @@ func newUserResource(ctx context.Context, user User) (map[string]any, error) {
 	}
 
 	// The avatar and its path, the UserResource's avatar and the
-	// path_avatar extension.
+	// path_avatar extension. The tenant's disk has no public URL when the
+	// platform has no S3 configured and the tenant holds no bucket — the
+	// local fallback directory the tests run on — and the URL then degrades
+	// to no avatar instead of failing the resource, the way the settings
+	// package's theme logo degrades its URL (see
+	// port/packages/auth/deviations.md).
 	avatar, err := user.AvatarURL(ctx)
 	if err != nil {
-		return nil, err
+		if !errors.Is(err, errors.ErrUnsupported) {
+			return nil, err
+		}
+
+		avatar = nil
 	}
 	if avatar != nil {
 		fields["avatar"] = avatar
