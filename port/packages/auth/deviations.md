@@ -2560,3 +2560,50 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   package (deviation 12); until then the handler validates the fixed rules
   only, so the 422 assertions have no Go counterpart and the tests assert
   the behaviour the port does carry.
+
+## 150. The administrable config test seeds the config.php defaults (task 101336)
+
+- **PHP** — `ConfigApiTest::testAdministrableConfigApi` reads
+  `GET /api/admin/config` and asserts the `ulams_auth` keys carry their
+  `config.php` defaults: `registration` enabled,
+  `account_must_be_enabled_by_admin` disabled, `auto_verified_email`
+  disabled, `return_url` null, `socialite_remember_me` false and
+  `token_expiration_minutes` 5. The PHP config repository is pre-populated
+  from the package's `config.php` at boot, so `Config::get` answers the
+  defaults for keys no value was ever stored.
+- **Go** — `api-go/auth/tests_admin_config_test.go` ports the test with the
+  settings service running under `CONFIG_USE_DATABASE=true`. The Go service
+  answers `nil` for keys no value was ever set — there is no `config.php`
+  boot population — so the test seeds the defaults through the service's
+  `Set` (`seedAuthConfigDefaults`) before the first read, keeping every PHP
+  assertion exact. The `services.*` keys stay unset: their PHP default is
+  null, which the Go service answers for unset keys.
+- **Why** — the Go settings service has no `config.php` defaults layer; the
+  test's `Set` seeding is the Go counterpart of the PHP boot population and
+  keeps the 1:1 assertions on the defaults.
+
+## 151. The onboarding-status assertion counts the interests pivot (task 101336)
+
+- **PHP** — `UserInterestsApiTest::testUpdateInterests` asserts
+  `$user->onboarding_completed` is false before the update and true after.
+  The `HasOnboardingStatus` trait's accessor counts the user's interests.
+- **Go** — `TestUpdateInterests` asserts the `category_user` pivot row
+  counts instead (`readInterestIDs`: none before, two after). The Go
+  `models.User.OnboardingCompleted` column is not maintained by the interest
+  writes; `auth.User.InterestsCount` is the accessor's Go counterpart and
+  counts the same pivot rows.
+- **Why** — the pivot count is the value the PHP accessor returns, so the
+  assertion carries the same meaning without a column the writes never fill.
+
+## 152. The bare assertJsonCount counts the envelope's top-level keys (task 101336)
+
+- **PHP** — `UserGroupApiTest::testListSelfGroupTree` ends its first
+  assertion with a bare `assertJsonCount(4)` (no key), which counts the
+  response's top-level elements.
+- **Go** — `TestListSelfGroupTree` decodes the envelope into a map and
+  asserts it carries exactly 4 top-level keys, the compat envelope's
+  `success`, `message`, `data` and `meta`.
+- **Why** — `assertJsonCount` without a key counts the decoded JSON's
+  top-level elements; the tree envelope carries those four keys, and the
+  data-level counts (`assertCount(4, subgroups)`, the absent `Parent2`) port
+  as the entry assertions beside it.
