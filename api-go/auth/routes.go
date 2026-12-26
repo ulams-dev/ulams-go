@@ -421,4 +421,18 @@ func routes(route *routing.Router, cfg *config.Config) {
 	AuthedRoute(route).Get("/admin/users", ListUsers)
 	AuthedRoute(route).Post("/admin/users", AdminCreateUser)
 	AuthedRoute(route).Get("/admin/users/{id}", AdminGetUser)
+
+	// The admin user update and delete routes the PHP routes.php registers
+	// behind the auth:api guard on the admin users prefix (task 101327):
+	// the partial update (PATCH /admin/users/{id}), the full update (PUT
+	// /admin/users/{id}) and the delete (DELETE /admin/users/{id}, the soft
+	// delete plus the AccountDeleted event). None carries a route name or a
+	// throttle, the PHP routes' middleware. The UserPolicy@update and
+	// @delete checks run inside the handlers
+	// (handlers_admin_users_write.go), the PHP FormRequests' authorize()
+	// methods; the route user resolves before the policy check, the PHP
+	// AbstractUserIdInRouteRequest::getRouteUser does.
+	AuthedRoute(route).Patch("/admin/users/{id}", AdminPartialUpdateUser)
+	AuthedRoute(route).Put("/admin/users/{id}", AdminUpdateUser)
+	AuthedRoute(route).Delete("/admin/users/{id}", AdminDeleteUser)
 }

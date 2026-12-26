@@ -2164,3 +2164,38 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   (deviation 90); the model-fields rules land with the model-fields
   package, and the contracts stand in until then (deviation 12), the way
   the task requires.
+
+## 135. The admin user update's partial vs full semantics and the delete's dead 422 (task 101327)
+
+- **PHP** — `UserController@partialUpdateUser` builds both
+  `Admin\UserUpdateDto` and `Admin\UserUpdateKeysDto` and calls
+  `UserService::patchUsingDto`, which gates the roles sync on
+  `$keysDto->getRoles()` and writes only the columns the keys filter keeps;
+  `@updateUser` builds only the DTO and calls `putUsingDto`, which gates the
+  roles sync on `$dto->getRoles() !== null`. `UserUpdateRequest::rules`
+  carries `requiredIfPut()` (the first and last name required on PUT,
+  optional on PATCH) and the email and password `['sometimes', 'required',
+  ...]` pairs; `@deleteUser` answers `sendError("User not deleted", 422)`
+  when the repository delete answers falsy.
+- **Go** — `AdminPartialUpdateUser` builds `AdminUserUpdateDto` and
+  `AdminUserUpdateKeysDto` (`api-go/auth/user_service.go`) and calls
+  `PatchUsingDto`, which gates the roles sync on `dto.RolesSet &&
+  keys.Roles`; `AdminUpdateUser` calls `PutUsingDto`, which gates on
+  `dto.RolesSet`. `AdminUserUpdateRequest.Rules` models `requiredIfPut()`
+  with `rule.When(isPut, rule.Required)` on the plain `*string` name fields
+  and the `['sometimes', 'required', ...]` pairs with
+  `validation.Sometimes[*string]` plus `rule.Required` (required when sent,
+  skipped when absent); the roles `['sometimes', 'array']` pair carries no
+  rule — the `[]any` field's slice type rejects a non-array value at decode
+  time. `AdminDeleteUser` answers the soft-delete write's error instead of
+  the unreachable "User not deleted" 422.
+- **Why** — the keys DTO's `$request->has()` presence tracking and the
+  `requiredIfPut`/`sometimes` rule pairs have no single framework
+  counterpart, so the port models them with the framework's
+  `validation.Sometimes` (a field the request may leave out) and
+  `rule.When` (a method-conditional rule); the effective behaviour — the
+  partial update writes only the sent keys, the full update requires the
+  names, a present null email fails — matches the PHP. The delete's 422
+  branch is the same dead code as the profile delete's (deviation 116): the
+  repository delete runs `findOrFail` first and Eloquent's delete answers
+  true, so the branch never fires in PHP either.
