@@ -19,3 +19,6 @@
 /storage/framework/air
 /storage/framework/air-queue
 Thumbs.db
+
+# Files the tests write into local tenant storage (avatars and other uploads).
+/storage/app/tenants/
