@@ -2491,3 +2491,72 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   scopes, unlike the code endpoint's `@presets` (deviation 146): the PHP
   `ApproveDeviceRequestRequest` `in:` rule lists `TokenScopes::all()`, which
   carries no preset names, so a person approving types concrete scopes.
+
+## 148. The admin user API tests run through bearer tokens and Go fakes, not the PHP test base (task 101335)
+
+- **PHP** — `api/packages/auth/tests/TestCase.php` is the package test base:
+  it swaps the Passport client model for the string-id `Tests\Models\Client`,
+  seeds `AuthPermissionSeeder`, registers the Passport, Categories,
+  ModelFields and Templates providers, sets `passport.client_uuids = true`
+  and `ulams.core.security.trusted_origins = ['https://ulams.app']`.
+  `UserApiTest` runs with the `WithoutMiddleware` trait and `actingAs()`
+  session auth, so requests carry no token and the middleware stack is
+  bypassed; the permissions come from the seeded roles. The fakes are
+  Laravel's: `Event::fake()`, `Notification::fake()`, `Storage::fake()`
+  (Mockery-backed), and the categories and model-fields packages run for
+  real.
+- **Go** — `api-go/auth/tests_admin_users_test.go` ports the 37 methods
+  onto the auth package's existing test support, the files the handler
+  tasks started: `tests.New` (the committed test environment plus
+  `RefreshDatabase`, every test in a rolled-back transaction),
+  `tenancytest.TwoTenants` (two provisioned tenant databases),
+  `setupUserTokensTenant`/`newUserTokenUser` (the Passport key pair and the
+  personal access client per tenant) and `grantPolicyPermission` (the
+  permission the route's policy checks, in place of the seeded
+  AuthPermissionSeeder). The Go passport client id is a UUID from the start,
+  so the string-id `Client` model override has no counterpart. The
+  categories and model-fields packages are not ported (deviation 12), so the
+  tests fake them through the contracts registry: the new file adds
+  `dbModelFields`, a `contracts.ModelFields` fake that reads and writes the
+  `model_fields_values` table, so the additional-field steps store and
+  render values the way the PHP `ModelFields` trait does (the other tests'
+  `fakeModelFields` is a no-op); the interests relation goes through the
+  categories fake (`profileInterestsClient`). Every request carries an
+  explicit bearer token for a user holding the permission, because the Go
+  routes run the passport guard and the policy; the trusted origin is
+  localhost (trusted outside production), so the tests use
+  `http://localhost:3000` return URLs instead of `https://ulams.app`. The
+  event and notification fakes are `eventtest.New` and
+  `notificationtest.New`; the avatar tests write their fixtures onto the
+  real tenant disk (`withTenantDisk`) instead of `Storage::fake`.
+- **Why** — the Go framework's test harness provides the transaction
+  rollback, the tenant provisioning and the fakes natively; the Mockery
+  fakes and the middleware bypass have no counterpart, and the
+  bearer-token setup exercises the same policy gates the PHP tests rely on
+  the seeded roles to carry. The two-tenant coverage stays: every test
+  provisions both tenants and runs against tenant a, and the dedicated
+  cross-tenant invisibility tests live in the handler tasks' files
+  (`TestAdminUsersAreInvisibleAcrossTenants`,
+  `TestAdminUsersWriteAreInvisibleAcrossTenants`,
+  `TestAvatarTwoTenantIsolation`).
+
+## 149. The additional-field validation steps assert the stored values, not the 422 (task 101335)
+
+- **PHP** — `UserApiTest::testCreateUserWithAdditionalFields` first posts a
+  create missing the required `additional_field_a` and carrying a
+  wrong-typed `additional_field_visibility_for_admin`, and asserts the 422
+  with both fields in `errors`;
+  `testPutUserAdditionalFieldRequiredValidation` posts a PUT carrying a
+  six-character value for the `max:4` `additional_field_short` and asserts
+  the 422. Both come from `ModelFields::getFieldsMetadataRules`, the
+  model-fields package's metadata rules merged into the request.
+- **Go** — the port does not validate the additional-field rules
+  (deviation 134): `TestCreateUserWithAdditionalFields` skips the 422 step
+  and asserts the create and the stored values instead, and
+  `TestPutUserAdditionalFieldRequiredValidation` asserts the update
+  succeeds and stores the value. The remaining steps of both tests — the
+  create, the stored values and the rendered resource — match the PHP.
+- **Why** — the model-fields metadata rules land with the model-fields
+  package (deviation 12); until then the handler validates the fixed rules
+  only, so the 422 assertions have no Go counterpart and the tests assert
+  the behaviour the port does carry.
