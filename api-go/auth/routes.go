@@ -449,4 +449,20 @@ func routes(route *routing.Router, cfg *config.Config) {
 	AuthedRoute(route).Get("/admin/users/{id}/settings", AdminListUserSettings)
 	AuthedRoute(route).Patch("/admin/users/{id}/settings", AdminPatchUserSettings)
 	AuthedRoute(route).Put("/admin/users/{id}/settings", AdminPutUserSettings)
+
+	// The admin user interests routes the PHP routes.php registers behind
+	// the auth:api guard on the admin users prefix (task 101329): the
+	// interests list (GET /admin/users/{id}/interests), the interests
+	// replacement (PUT /admin/users/{id}/interests), the single interest
+	// add (POST /admin/users/{id}/interests) and the single interest
+	// delete (DELETE /admin/users/{id}/interests/{interest_id}). None
+	// carries a route name or a throttle, the PHP routes' middleware. The
+	// UserPolicy@view and @updateInterests checks run inside the handlers
+	// (handlers_admin_user_interests.go), the PHP FormRequests'
+	// authorize() methods; the route user resolves before the policy
+	// check, the PHP AbstractUserIdInRouteRequest::getRouteUser does.
+	AuthedRoute(route).Get("/admin/users/{id}/interests", AdminListUserInterests)
+	AuthedRoute(route).Put("/admin/users/{id}/interests", AdminUpdateUserInterests)
+	AuthedRoute(route).Post("/admin/users/{id}/interests", AdminAddUserInterest)
+	AuthedRoute(route).Delete("/admin/users/{id}/interests/{interest_id}", AdminDeleteUserInterest)
 }

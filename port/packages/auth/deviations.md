@@ -1742,7 +1742,7 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   branch carries; `newUserInterestResource` (`api-go/auth/resources.go`)
   renders the interest's id and name, the shape the task's JSON shapes
   name, from the `contracts.CategoryRef` data. The admin interests
-  endpoints (task 101322) use it through the `UserInterestCollection`.
+  endpoints (task 101329) use it through the `UserInterestCollection`.
 - **Why** — the message quirk is PHP behaviour the port reproduces; the
   resource shape is the task's spec, the categories package not being
   ported to carry the full model.
@@ -2254,3 +2254,61 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Go** — no annotations: the port has no OpenAPI layer yet.
 - **Why** — the operationIds are recorded here for a future OpenAPI
   task; the annotations are documentation-only and change no response.
+
+## 139. The admin user interests endpoints validate and render interests through contracts.Categories (task 101329)
+
+- **PHP** — the admin `UserInterestsUpdateRequest`,
+  `UserInterestAddRequest` and `UserInterestDeleteRequest` carry
+  `interests.*` / `interest_id` => `exists:categories,id`, a rule that
+  queries the categories package's `categories` table;
+  `UserInterestsController` answers the `UserInterestCollection` of the
+  user's interests relation, rendered by the categories package's
+  `CategoryResource`.
+- **Go** — the admin handlers
+  (`api-go/auth/handlers_admin_user_interests.go`) validate the ids
+  through the `CategoryExists` rule (contracts.Categories.Exists,
+  deviation 111) and answer the interests through
+  `newUserInterestCollection` (`api-go/auth/resources.go`), which reads
+  the category data through contracts.Categories.Data. The categories
+  package is not ported; the tests fake the contract (the
+  profileInterestsClient helper's categories fake confirming the ids 1
+  and 2) and create the categories rows the interests relation's eager
+  load reads.
+- **Why** — Go forbids import cycles and the categories package is not
+  ported yet; the contract is the boundary the later provider task
+  implements (deviation 12, port/CONTRACTS.md), the pattern deviation
+  111 records for the profile endpoints.
+
+## 140. The delete handler parses the route interest_id and swallows PathInt's 404 (task 101329)
+
+- **PHP** — `UserInterestDeleteRequest::prepareForValidation` merges the
+  route's interest_id into the input; its `exists:categories,id` rule
+  answers the 422 "The selected interest_id is invalid." for a value
+  that names no category row.
+- **Go** — `AdminDeleteUserInterest` fills the form from
+  `r.PathInt("interest_id")` and swallows PathInt's 404 error for a
+  non-numeric parameter, so the id stays zero and the `CategoryExists`
+  rule fails it with the 422 "The selected interest_id is invalid.";
+  the filled form validates through `validation.Validate` (deviation
+  104).
+- **Why** — the route parameter is an integer before validation; the
+  framework PathInt answers a 404 for a non-numeric parameter, the port
+  answers the 422 the PHP exists rule answers for an id that names no
+  category row, the status the PHP FormRequest carries.
+
+## 141. newUserInterestCollection keeps the relation's order and drops ids the contract does not confirm (task 101329)
+
+- **PHP** — `UserInterestCollection::make($user->interests)` renders the
+  relation's Category models in the relation's order; a pivot row whose
+  category row is gone never appears — the belongsToMany join excludes
+  it.
+- **Go** — `newUserInterestCollection` (`api-go/auth/resources.go`)
+  renders the relation's rows in order, looking each id up in the
+  contracts.Categories.Data answer; an id the contract does not confirm
+  drops from the answer rather than rendering with empty data, and a
+  user without interests answers the empty array the PHP
+  ResourceCollection answers for an empty collection.
+- **Why** — the contract is the resource's data source (deviation 113);
+  a contract whose view diverges from the categories table answers only
+  the confirmed ids, matching the PHP join's exclusion, and the order
+  follows the relation the PHP collection renders.

@@ -359,12 +359,60 @@ func newUserSettingCollection(settings []UserSetting) any {
 // JSON shape names, from the category data contracts.Categories answers
 // (the categories package is not ported; see
 // port/packages/auth/deviations.md). The admin interests endpoints
-// (task 101322) use it through the UserInterestCollection.
+// (task 101329) use it through the UserInterestCollection.
 func newUserInterestResource(ref contracts.CategoryRef) map[string]any {
 	return map[string]any{
 		"id":   ref.ID,
 		"name": ref.Name,
 	}
+}
+
+// newUserInterestCollection is the Go port of UserInterestCollection
+// (api/packages/auth/src/Http/Resources/UserInterestCollection.php) over
+// the UserInterestResource it wraps: the user's interests as a list of
+// {id, name} objects, the shape the task's JSON shapes name. The PHP
+// collection renders every Category model of the user's interests
+// relation through UserInterestResource (the category's toArray without
+// the users relation); the port reads the category ids off the relation's
+// answer and renders each through contracts.Categories (the categories
+// package is not ported; see port/packages/auth/deviations.md), keeping
+// the relation's order. An interest the contract does not confirm drops
+// from the answer: every interest names a category row, so the pair
+// matches in practice. A user without interests answers the empty array
+// the PHP ResourceCollection answers for an empty collection.
+func newUserInterestCollection(ctx context.Context, interests []CategoryInterest) ([]map[string]any, error) {
+	ids := make([]int64, 0, len(interests))
+	for _, interest := range interests {
+		ids = append(ids, interest.ID)
+	}
+
+	out := make([]map[string]any, 0, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+
+	categories, err := contracts.Use[contracts.Categories](ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	refs, err := categories.Data(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	byID := make(map[int64]contracts.CategoryRef, len(refs))
+	for _, ref := range refs {
+		byID[ref.ID] = ref
+	}
+
+	for _, id := range ids {
+		if ref, ok := byID[id]; ok {
+			out = append(out, newUserInterestResource(ref))
+		}
+	}
+
+	return out, nil
 }
 
 // newUserFullResource is the Go port of UserFullResource::toArray
