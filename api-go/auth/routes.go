@@ -435,4 +435,18 @@ func routes(route *routing.Router, cfg *config.Config) {
 	AuthedRoute(route).Patch("/admin/users/{id}", AdminPartialUpdateUser)
 	AuthedRoute(route).Put("/admin/users/{id}", AdminUpdateUser)
 	AuthedRoute(route).Delete("/admin/users/{id}", AdminDeleteUser)
+
+	// The admin user settings routes the PHP routes.php registers behind
+	// the auth:api guard on the admin users prefix (task 101328): the
+	// settings read (GET /admin/users/{id}/settings), the partial update
+	// (PATCH /admin/users/{id}/settings) and the replacement (PUT
+	// /admin/users/{id}/settings). None carries a route name or a
+	// throttle, the PHP routes' middleware. The UserPolicy@view and
+	// @updateSettings checks run inside the handlers
+	// (handlers_admin_user_settings.go), the PHP FormRequests'
+	// authorize() methods; the route user resolves before the policy
+	// check, the PHP AbstractUserIdInRouteRequest::getRouteUser does.
+	AuthedRoute(route).Get("/admin/users/{id}/settings", AdminListUserSettings)
+	AuthedRoute(route).Patch("/admin/users/{id}/settings", AdminPatchUserSettings)
+	AuthedRoute(route).Put("/admin/users/{id}/settings", AdminPutUserSettings)
 }

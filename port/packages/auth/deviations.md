@@ -2199,3 +2199,58 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   branch is the same dead code as the profile delete's (deviation 116): the
   repository delete runs `findOrFail` first and Eloquent's delete answers
   true, so the branch never fires in PHP either.
+
+## 136. The admin settings update's `settings.*.value` rule carries no Go counterpart (task 101328)
+
+- **PHP** — `Http\Requests\Admin\UserSettingsUpdateRequest::rules`
+  validates `settings` (required, array), `settings.*` (array),
+  `settings.*.key` (required, string) and `settings.*.value`
+  (required, nullable, string), and merges the parent
+  `AbstractUserIdInRouteRequest` rules (`id` required,
+  `exists:users,id`).
+- **Go** — `AdminUserSettingsUpdateRequest.Rules` carries the required
+  rule on the settings list and `adminUserSetting.Rules` validates only
+  the `key` (a required string); the `value` carries no rule, so any
+  value passes and `UserUpdateSettingsFromRequest` plucks it as it is
+  (deviations 90 and 134). The parent `id` rules are covered by the
+  handler's route-user lookup (`findAdminUser`), which answers the
+  UserNotFoundException's 422 "User Not Found" for a missing id — the
+  same answer the PHP `authorize()` gives, since `getRouteUser()` runs
+  before the validation and its exception pre-empts the `exists` rule
+  (deviation 120).
+- **Why** — the Go port reproduces the PHP `required+nullable+string`
+  pair's effective "optional value" by leaving the value unconstrained;
+  a non-string, non-null value fails the `*string` decode with the 422
+  the PHP `string` rule answers.
+
+## 137. The admin settings handlers apply the UserSettingValueCast through the collection resource (task 101328)
+
+- **PHP** — the `UserSetting` model casts the `value` column through
+  `UserSettingValueCast`: values of `option_` keys read as booleans
+  (`'1'`/`'true'`/`1`/`true` → true, everything else — including null —
+  false), every other key keeps its stored string.
+  `UserSettingResource`/`UserSettingCollection` render the cast values,
+  so `UserSettingsController`'s three answers carry booleans for the
+  `option_` keys.
+- **Go** — the framework has no model casts (deviation 4); the handlers
+  answer the settings through `newUserSettingCollection`
+  (`api-go/auth/resources.go`), which applies `UserSettingValue`
+  (`api-go/auth/casts.go`) to every value: an `option_` key's `"1"` or
+  `"true"` reads as true and everything else — the null value included,
+  matching the PHP cast's default branch — as false, every other key
+  keeps its stored string.
+- **Why** — the cast is a read-path function rather than a model hook;
+  the admin settings handlers use the same collection resource the
+  profile settings handler does (task 101319), so the cast applies to
+  both endpoints the same way.
+
+## 138. The user settings Swagger annotations have no Go counterpart (task 101328)
+
+- **PHP** — `Http\Controllers\Admin\Swagger\UserSettingsSwagger.php`
+  (132 lines) annotates the three operations with the operationIds
+  `admin.users.by-id.settings.get`,
+  `admin.users.by-id.settings.patch` and
+  `admin.users.by-id.settings.put`.
+- **Go** — no annotations: the port has no OpenAPI layer yet.
+- **Why** — the operationIds are recorded here for a future OpenAPI
+  task; the annotations are documentation-only and change no response.
