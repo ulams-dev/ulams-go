@@ -2360,3 +2360,27 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — the 404 is the behaviour the PHP test asserts (a deleted group
   reads as missing) and the MySQL branch of the PHP behaviour; the port
   answers it for every driver instead of the PostgreSQL error.
+
+## 144. The user group write handlers map PUT and PATCH to one handler and keep the dead delete branch (task 101331)
+
+- **PHP** — `routes.php` registers `Route::put('/{id}', ...updateGroup)` and
+  `Route::patch('/{id}', ...updateGroup)` on the same controller method, and
+  `UserGroupUpdateRequest` / `UserGroupDeleteRequest` inherit the
+  `AbstractGroupIdInRouteRequest` id rule (`required`, `exists:groups,id`)
+  whose `authorize()` runs `getGroupFromRoute()`'s `findOrFail` first, so the
+  rule never fires for a missing id. `UserGroupsController@deleteGroup`
+  answers `sendError("Group not deleted", 422)` when the service's delete
+  answers false — a branch the repository's `findOrFail` makes unreachable.
+- **Go** — `routes.go` registers `Put` and `Patch` on the one
+  `UpdateUserGroup` handler (`handlers_user_groups_write.go`); the
+  `UserGroupUpdateRequest` carries the body rules only (name, parent_id,
+  registerable) and the inherited id rule stays dead code —
+  `findUserGroupFromRoute` answers the 404 before the validation does, the
+  way the PHP `authorize()` does. `DeleteUserGroup` keeps the
+  `compat.Error(422, "Group not deleted", nil)` branch for the shape, but the
+  service's delete answers an error (the repository's `*db.NotFoundError`)
+  rather than false, so the branch is unreachable the way the PHP one is.
+- **Why** — the same routes, the same JSON and the same status codes as the
+  PHP; the two verbs share one handler exactly as the PHP routes share one
+  controller method, and the dead branches stay dead instead of being
+  re-shaped into reachable ones.

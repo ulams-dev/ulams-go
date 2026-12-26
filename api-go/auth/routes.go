@@ -483,4 +483,21 @@ func routes(route *routing.Router, cfg *config.Config) {
 	AuthedRoute(route).Get("/admin/user-groups/tree", ListUserGroupsTree)
 	AuthedRoute(route).Get("/admin/user-groups/users", ListUserGroupsWithUsers)
 	AuthedRoute(route).Get("/admin/user-groups/{id}", GetUserGroup)
+
+	// The admin user group write routes the PHP routes.php registers behind
+	// the auth:api guard on the admin user-groups prefix (task 101331): the
+	// group create (POST /admin/user-groups), the group update (PUT and
+	// PATCH /admin/user-groups/{id} — the PHP routes map both verbs to the
+	// same updateGroup handler and the port maps them to the same handler
+	// too) and the group delete (DELETE /admin/user-groups/{id}, the soft
+	// delete). None carries a route name or a throttle, the PHP routes'
+	// middleware. The GroupPolicy@create, @update and @delete checks run
+	// inside the handlers (handlers_user_groups_write.go), the PHP
+	// FormRequests' authorize() methods; the update and delete routes
+	// resolve the route group before the policy check, the PHP
+	// AbstractGroupIdInRouteRequest::getGroupFromRoute does.
+	AuthedRoute(route).Post("/admin/user-groups", CreateUserGroup)
+	AuthedRoute(route).Put("/admin/user-groups/{id}", UpdateUserGroup)
+	AuthedRoute(route).Patch("/admin/user-groups/{id}", UpdateUserGroup)
+	AuthedRoute(route).Delete("/admin/user-groups/{id}", DeleteUserGroup)
 }
