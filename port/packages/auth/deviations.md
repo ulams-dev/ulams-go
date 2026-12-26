@@ -2403,3 +2403,35 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   one: the Go kernel normalises it away on the request side, so the port
   registers the canonical slash-free path and the `TestUserGroupMemberAdd`
   test proves the slashed form still reaches the handler.
+
+## 146. The device login public handlers answer flat RFC 8628 JSON, not the compat envelope (task 101333)
+
+- **PHP** — `DeviceAuthController@code` and `@token` answer
+  `response()->json(…)`: the code endpoint the flat RFC 8628 authorization
+  response (`device_code`, `user_code`, `verification_uri`,
+  `verification_uri_complete`, `expires_in`, `interval`) with
+  `Cache-Control: no-store`; the token poll the flat token response
+  (`access_token`, `token_type`, `expires_at`, `scopes`, `token_id`) or the
+  RFC 8628 error `{"error": …, "error_description": …}` with 400 and
+  `Cache-Control: no-store` + `Pragma: no-cache`. Neither endpoint carries
+  the `{success, message, data}` envelope the package's other endpoints do.
+- **Go** — `handlers_device_public.go` answers the same flat shapes through
+  `web.JSON` (the framework's raw JSON response), the same headers and the
+  same status codes. The `error_description` texts are the Go port of
+  `DeviceAuthController::DESCRIPTIONS`. The service's `*ServiceError`
+  (invalid scope, platform scope on a tenant host — the PHP
+  `InvalidArgumentException` the controller catches) maps to the RFC 8628
+  `{"error": "invalid_scope", "error_description": …}` with 400; any other
+  service error propagates through `web.Fail`, the PHP's 500. The
+  verification URI is built from `core.ConfigFrom(ctx).Security.FrontendURL`
+  (the PHP `config('app.frontend_url')`) with `Security.AppURL` as the
+  fallback (the PHP `?: config('app.url')`), trailing slash trimmed.
+- **Why** — the compat envelope is the PHP `sendResponse` shape; these two
+  endpoints speak RFC 8628 directly, so the port answers the flat JSON the
+  PHP `response()->json` does. The route names `auth.device.code` and
+  `auth.device.token` register as the PHP routes carry them, so the meta
+  endpoint's `deviceLogin` flag (`urls.Has`, deviation 86) turns true. The
+  throttles are the named limiters of deviation 85: `DeviceCodeThrottle`
+  (ulams-device-code, 10/min per IP) on the code route and
+  `DeviceTokenThrottle` (ulams-device-token, 60/min per IP) on the token
+  route, the PHP `throttle:` middleware of the two routes.

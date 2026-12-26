@@ -517,4 +517,20 @@ func routes(route *routing.Router, cfg *config.Config) {
 	// port/packages/auth/deviations.md).
 	AuthedRoute(route).Post("/admin/user-groups/{id}/members", AddUserGroupMember)
 	AuthedRoute(route).Delete("/admin/user-groups/{id}/members/{user_id}", RemoveUserGroupMember)
+
+	// The RFC 8628 device login public routes the PHP routes.php registers
+	// without the auth:api guard (task 101333, ADR 0075): the device
+	// authorization start (POST /auth/device/code) behind the
+	// ulams-device-code limiter and the token poll (POST /auth/device/token)
+	// behind the ulams-device-token limiter. Both carry the PHP route names,
+	// auth.device.code and auth.device.token — the meta endpoint's deviceLogin
+	// flag reads auth.device.code through urls.Has. The handlers
+	// (handlers_device_public.go) answer the flat RFC 8628 JSON, not the
+	// compat envelope.
+	PublicRoute(route).Post("/auth/device/code", DeviceCode).
+		Name("auth.device.code").
+		Middleware(DeviceCodeThrottle())
+	PublicRoute(route).Post("/auth/device/token", DeviceToken).
+		Name("auth.device.token").
+		Middleware(DeviceTokenThrottle())
 }
