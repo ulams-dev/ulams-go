@@ -533,4 +533,29 @@ func routes(route *routing.Router, cfg *config.Config) {
 	PublicRoute(route).Post("/auth/device/token", DeviceToken).
 		Name("auth.device.token").
 		Middleware(DeviceTokenThrottle())
+
+	// The RFC 8628 device login approval routes the PHP routes.php
+	// registers behind the auth:api guard and the ulams-device-approve
+	// limiter (task 101334, ADR 0075): the pending request read (GET
+	// /auth/device/requests/{user_code}), the approval (POST …/approve) and
+	// the denial (POST …/deny). All three carry the PHP route names,
+	// auth.device.show, auth.device.approve and auth.device.deny, and the
+	// PHP route group's user_code constraint ([A-Za-z0-9-]{4,16}) through
+	// the Where constraint — a user code outside the constraint answers the
+	// 404 the route mismatch does, the PHP route's behaviour. The
+	// DeviceAuthorizationPolicy@view, @approve and @deny checks (the
+	// isPending gate) run inside the handlers
+	// (handlers_device_approval.go), the PHP FormRequests' authorize()
+	// methods; the pending request resolves before the policy check, the
+	// PHP DeviceRequestInRouteRequest::authorization() does.
+	deviceRequests := AuthedRoute(route).Where("user_code", routing.Matches("[A-Za-z0-9-]{4,16}"))
+	deviceRequests.Get("/auth/device/requests/{user_code}", ShowDeviceRequest).
+		Name("auth.device.show").
+		Middleware(DeviceApproveThrottle())
+	deviceRequests.Post("/auth/device/requests/{user_code}/approve", ApproveDeviceRequest).
+		Name("auth.device.approve").
+		Middleware(DeviceApproveThrottle())
+	deviceRequests.Post("/auth/device/requests/{user_code}/deny", DenyDeviceRequest).
+		Name("auth.device.deny").
+		Middleware(DeviceApproveThrottle())
 }

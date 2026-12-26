@@ -2435,3 +2435,59 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   (ulams-device-code, 10/min per IP) on the code route and
   `DeviceTokenThrottle` (ulams-device-token, 60/min per IP) on the token
   route, the PHP `throttle:` middleware of the two routes.
+
+## 147. The device approval handlers gate on isPending and intersect the approved scopes (task 101334)
+
+- **PHP** — the three `requests/{user_code}` endpoints (DeviceAuthController@
+  show, @approve, @deny) sit behind `auth:api` and `throttle:
+  ulams-device-approve`, and their FormRequests (Device/
+  DeviceRequestInRouteRequest and its three subclasses) carry the policy
+  checks in `authorize()`: `$this->user()->can($ability, $authorization)`
+  against DeviceAuthorizationPolicy@view/@approve/@deny, each of which
+  returns `$authorization->isPending()`. `authorization()` resolves the
+  pending, unexpired row for the user code as typed
+  (`findPendingByUserCode`) and throws `NotFoundHttpException('This code is
+  unknown or has expired.')` when none matches; `authorize()` runs before
+  the validation. `ApproveDeviceRequestRequest` validates `scopes` as
+  `required|array|min:1|max:40` with `scopes.*` `required|string|in:` +
+  `TokenScopes::all()` — the plain scopes, no `@presets` — and
+  `expires_in_days` `nullable|integer|min:1|max:` + `TokenScopes::
+  maxDays($this->getHost())`. The controller's `approve` intersects the
+  approved scopes with the requested ones (the service) and answers the
+  sendError 422 for the `InvalidArgumentException` the empty intersection or
+  an unknown scope throws; `deny` marks the row denied. The route group
+  carries `where(['user_code' => '[A-Za-z0-9-]{4,16}'])`.
+- **Go** — `handlers_device_approval.go` runs the same steps in the same
+  order: `deviceRequestInRoute` resolves the `{user_code}` route parameter to
+  the pending, unexpired authorization (the 404 `compat.Error` for an unknown
+  or expired code precedes the 403 and the 422), then runs the
+  DeviceAuthorizationPolicy check the PHP `authorize()` carries
+  (`DeviceAuthorizationCanView`/`CanApprove`/`CanDeny`, the isPending gate,
+  policies.go), answering the 403 `unauthorized()` when it fails; the caller
+  then validates. `ApproveDeviceRequestInput` carries the PHP rules — the
+  scopes a required list of 1 to 40 known scopes (`rule.In(AllScopes()...)`,
+  the plain scopes, no `@presets`, the PHP `in:` against `TokenScopes::all()`)
+  and the lifetime an integer within 1..maxDays — and the handler sets
+  `maxDays` from the request's host before the validation, the PHP
+  `TokenScopes::maxDays($this->getHost())`. The approved-scopes intersection
+  is the service's (`DeviceAuthorizationService::Approve`): the approved ∩
+  requested scopes, the empty intersection and an unknown scope the
+  `*ServiceError` the handler renders as the sendError 422. The route's
+  `user_code` constraint registers through `routing.Matches` on the route
+  group, the PHP `where`. The throttle is `DeviceApproveThrottle`
+  (ulams-device-approve, deviation 85). The show endpoint's expiry options
+  and the default lifetime read `MaxDays(r, host)` — the PHP
+  `TokenScopes::maxDays()` falls back to `request()->getHost()`.
+- **Why** — the isPending gate is the request's own state, not a role: any
+  signed-in user may answer a pending request for their own account, and the
+  policy functions take only the authorization (policies.go, task 101309).
+  The resolve-before-policy-before-validate order is the PHP FormRequest's
+  (`authorize()` runs before the validation and resolves the row first), so
+  an unknown code answers the 404 and a non-pending one the 403/404 before
+  the body is read. The approved-scopes intersection keeps the minted token
+  within the scopes the client asked for: a person approving a request cannot
+  widen it, and an approval that intersects nothing answers the 422 the PHP
+  `InvalidArgumentException` does. The approve endpoint accepts only the plain
+  scopes, unlike the code endpoint's `@presets` (deviation 146): the PHP
+  `ApproveDeviceRequestRequest` `in:` rule lists `TokenScopes::all()`, which
+  carries no preset names, so a person approving types concrete scopes.
