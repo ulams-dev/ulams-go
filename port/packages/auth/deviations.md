@@ -2312,3 +2312,51 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   a contract whose view diverges from the categories table answers only
   the confirmed ids, matching the PHP join's exclusion, and the order
   follows the relation the PHP collection renders.
+
+## 142. The group tree renders through the GroupTree walk and an in-memory tree (task 101330)
+
+- **PHP** — `UserGroupTreeResource::toArray` renders the children
+  recursively: a fresh `children()` query per group (the SoftDeletes scope
+  excludes the deleted rows), filtered to the groups the user belongs to
+  for a user holding `user-group_list_self` but not `user-group_list`, and
+  `self::collection` wraps every child in the tree resource again, so the
+  nesting follows the hierarchy with no depth limit and no cycle guard — a
+  corrupt cycle recurses until the stack ends. The children query carries
+  no order; the database's row order decides.
+- **Go** — `ListUserGroupsTree` fetches the page groups' descendants with
+  `GroupTreeDescendantsOfMany` (task 101304: breadth-first, one query per
+  level, `GroupTreeMaxDepth` 10, the soft-deleted rows included the way the
+  PHP `DB::table` walk reads them), drops the soft-deleted rows through the
+  scoped query and, for a list-self user, the groups the user does not
+  belong to through a pivot query — the PHP children query's membership
+  filter — and builds the tree in memory, the children indexed by parent
+  and ordered by id. `newUserGroupTreeResource` nests the indexed children
+  and carries a path set as the cycle guard, so a corrupt cycle ends
+  instead of overflowing the stack.
+- **Why** — the same JSON shape (every group carries its `subgroups`,
+  nested as deep as the hierarchy goes, the membership filter at every
+  level) with one breadth-first walk instead of a query per group. The
+  differences: the GroupTree walk stops at `GroupTreeMaxDepth` (10 levels)
+  where the PHP recursion has no limit — a hierarchy deeper than ten levels
+  truncates; the subgroups carry a deterministic id order where the PHP
+  order is the database's; and a cycle ends instead of recursing. The
+  soft-deleted rows match the PHP: the walk reads them, the scoped query
+  drops them, and a group whose parent is soft-deleted stays out of the
+  tree the way the PHP `children()` scope excludes it.
+
+## 143. The getGroup route answers the 404 for a non-numeric id (task 101330)
+
+- **PHP** — `AbstractGroupIdInRouteRequest::getGroupFromRoute` runs
+  `Group::query()->findOrFail($this->route('id'))`; the route carries no
+  numeric constraint, so a non-numeric id reaches the query and the
+  database answers: PostgreSQL raises the invalid-input error (the 500),
+  MySQL finds no row (the 404). The request's `exists:groups,id` rule never
+  fires for a missing id — `authorize()` runs first and the findOrFail
+  throws before the validation does.
+- **Go** — `GetUserGroup` fills the id from `r.PathInt("id")` and answers
+  the 404 (`db.NotFoundError`) for a non-numeric parameter, the same 404 a
+  missing or soft-deleted group answers; the `exists` rule stays dead code
+  the way the PHP one is.
+- **Why** — the 404 is the behaviour the PHP test asserts (a deleted group
+  reads as missing) and the MySQL branch of the PHP behaviour; the port
+  answers it for every driver instead of the PostgreSQL error.

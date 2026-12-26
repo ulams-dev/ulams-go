@@ -8,6 +8,7 @@ import (
 
 	"go.laravel.com/model"
 
+	"app/compat"
 	"app/contracts"
 	"app/passport"
 	"app/permissions"
@@ -568,4 +569,85 @@ func agentAuditResource(row AgentAuditLog) map[string]any {
 	}
 
 	return out
+}
+
+// --- UserGroupDetailedResource -------------------------------------------------
+
+// newUserGroupDetailedResource is the Go port of
+// UserGroupDetailedResource::toArray
+// (api/packages/auth/src/Http/Resources/UserGroupDetailedResource.php): the
+// group's id, name, its members' count and the members themselves (the
+// UserSimpleResource shape), the parent_id, the registerable flag and the
+// name_with_breadcrumbs accessor. The PHP reads the users relation, which
+// the User model's SoftDeletes trait keeps free of the deleted users; the
+// port carries the scope. The parent chain loads the way
+// newUserGroupResource does (loadParentChain).
+func newUserGroupDetailedResource(ctx context.Context, group Group) (map[string]any, error) {
+	users, err := model.Related[User](&group, "users").
+		Scope(compat.NotDeleted[User]()).
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	members := make([]map[string]any, 0, len(users))
+	for _, member := range users {
+		members = append(members, newUserSimpleResource(member))
+	}
+
+	if err := loadParentChain(ctx, &group); err != nil {
+		return nil, err
+	}
+
+	return map[string]any{
+		"id":                    group.ID,
+		"name":                  group.Name,
+		"users_count":           len(users),
+		"users":                 members,
+		"parent_id":             group.ParentID,
+		"registerable":          group.Registerable,
+		"name_with_breadcrumbs": group.NameWithBreadcrumbs(),
+	}, nil
+}
+
+// --- UserGroupTreeResource -----------------------------------------------------
+
+// newUserGroupTreeResource is the Go port of UserGroupTreeResource::toArray
+// (api/packages/auth/src/Http/Resources/UserGroupTreeResource.php): the
+// UserGroupResource's fields plus the subgroups — the group's children,
+// each rendered the same way, so the tree nests as deep as the hierarchy
+// goes. The PHP queries the children fresh per group and filters them to
+// the groups the user belongs to for a list-self user; the caller
+// (groupTreePaginator in handlers_user_groups_read.go) pre-filters the
+// rendered set the same way and indexes the children by parent in byParent.
+// The path set carries the groups on the current recursion branch, the
+// cycle guard the PHP recursion lacks — a corrupt cycle ends instead of
+// overflowing the stack (see port/packages/auth/deviations.md).
+func newUserGroupTreeResource(ctx context.Context, group Group, byParent map[int64][]Group, path map[int64]bool) (map[string]any, error) {
+	fields, err := newUserGroupResource(ctx, group)
+	if err != nil {
+		return nil, err
+	}
+
+	path[group.ID] = true
+
+	subgroups := make([]map[string]any, 0, len(byParent[group.ID]))
+	for _, child := range byParent[group.ID] {
+		if path[child.ID] {
+			continue
+		}
+
+		subgroup, err := newUserGroupTreeResource(ctx, child, byParent, path)
+		if err != nil {
+			return nil, err
+		}
+
+		subgroups = append(subgroups, subgroup)
+	}
+
+	delete(path, group.ID)
+
+	fields["subgroups"] = subgroups
+
+	return fields, nil
 }

@@ -465,4 +465,22 @@ func routes(route *routing.Router, cfg *config.Config) {
 	AuthedRoute(route).Put("/admin/users/{id}/interests", AdminUpdateUserInterests)
 	AuthedRoute(route).Post("/admin/users/{id}/interests", AdminAddUserInterest)
 	AuthedRoute(route).Delete("/admin/users/{id}/interests/{interest_id}", AdminDeleteUserInterest)
+
+	// The admin user group read routes the PHP routes.php registers behind
+	// the auth:api guard on the admin user-groups prefix (task 101330): the
+	// group list (GET /admin/user-groups), the group tree (GET
+	// /admin/user-groups/tree), the groups with their users (GET
+	// /admin/user-groups/users) and the single group read (GET
+	// /admin/user-groups/{id}). None carries a route name or a throttle,
+	// the PHP routes' middleware. The GroupPolicy@viewAny and @view checks
+	// run inside the handlers (handlers_user_groups_read.go), the PHP
+	// FormRequests' authorize() methods; the getGroup route resolves the
+	// route group before the policy check, the PHP
+	// AbstractGroupIdInRouteRequest::getGroupFromRoute does. The static
+	// tree and users segments register before the {id} segment so they
+	// never match it.
+	AuthedRoute(route).Get("/admin/user-groups", ListUserGroups)
+	AuthedRoute(route).Get("/admin/user-groups/tree", ListUserGroupsTree)
+	AuthedRoute(route).Get("/admin/user-groups/users", ListUserGroupsWithUsers)
+	AuthedRoute(route).Get("/admin/user-groups/{id}", GetUserGroup)
 }
