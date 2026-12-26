@@ -500,4 +500,21 @@ func routes(route *routing.Router, cfg *config.Config) {
 	AuthedRoute(route).Put("/admin/user-groups/{id}", UpdateUserGroup)
 	AuthedRoute(route).Patch("/admin/user-groups/{id}", UpdateUserGroup)
 	AuthedRoute(route).Delete("/admin/user-groups/{id}", DeleteUserGroup)
+
+	// The admin user group member routes the PHP routes.php registers
+	// behind the auth:api guard on the admin user-groups prefix (task
+	// 101332): the member add (POST /admin/user-groups/{id}/members/) and
+	// the member remove (DELETE /admin/user-groups/{id}/members/
+	// {user_id}). None carries a route name or a throttle, the PHP routes'
+	// middleware. The GroupPolicy@addMember and @removeMember checks run
+	// inside the handlers (handlers_user_groups_members.go), the PHP
+	// FormRequests' authorize() methods; the route group resolves before
+	// the policy check, the PHP
+	// AbstractGroupIdInRouteRequest::getGroupFromRoute does. The PHP add
+	// route carries the trailing slash; the Go kernel drops a trailing
+	// slash from the request path, so the route registers without it and
+	// both /members and /members/ reach the handler (see
+	// port/packages/auth/deviations.md).
+	AuthedRoute(route).Post("/admin/user-groups/{id}/members", AddUserGroupMember)
+	AuthedRoute(route).Delete("/admin/user-groups/{id}/members/{user_id}", RemoveUserGroupMember)
 }

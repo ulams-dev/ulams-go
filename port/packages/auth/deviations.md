@@ -2384,3 +2384,22 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   PHP; the two verbs share one handler exactly as the PHP routes share one
   controller method, and the dead branches stay dead instead of being
   re-shaped into reachable ones.
+
+## 145. The add-member route drops the PHP route's trailing slash (task 101332)
+
+- **PHP** — `routes.php` registers the member add as
+  `Route::post('/{id}/members/', [UserGroupsController::class, 'addMember'])`
+  — the URI carries a trailing slash — while the member remove is
+  `Route::delete('/{id}/members/{user_id}', ...removeMember)` with none.
+- **Go** — `routes.go` registers `Post("/admin/user-groups/{id}/members",
+  AddUserGroupMember)` without the trailing slash. The Go kernel drops a
+  trailing slash from every request path before it matches a route
+  (`docs/lifecycle.md`: "drops a trailing slash from the path, so `/users/`
+  reaches the route for `/users`"), so both `/members` and `/members/` reach
+  the handler; registering the slash on the route would make it unreachable,
+  since a request path never carries one.
+- **Why** — the same route, the same JSON and the same status codes as the
+  PHP. The PHP route's trailing slash is a definition detail, not a matching
+  one: the Go kernel normalises it away on the request side, so the port
+  registers the canonical slash-free path and the `TestUserGroupMemberAdd`
+  test proves the slashed form still reaches the handler.
