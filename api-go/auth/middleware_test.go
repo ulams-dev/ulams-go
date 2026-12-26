@@ -58,8 +58,12 @@ func withMiddlewareTestRoutes() laraveltest.Option {
 			}
 
 			// A route in the scope map: api/admin/users* needs the users
-			// area.
-			route.Get("/admin/users", scoped).
+			// area. The real GET /admin/users is the admin user list
+			// (task 101326), so the stand-in sits one segment deeper: the
+			// static "probe" is more specific than the /admin/users/{id}
+			// wildcard and the two coexist, and api/admin/users* still
+			// maps it to the users area.
+			route.Get("/admin/users/probe", scoped).
 				Name("admin.users.index").
 				Middleware(passport.Auth)
 
@@ -178,11 +182,11 @@ func TestStripTokenPrefixStripsThePrefix(t *testing.T) {
 	// The prefixed token is stripped and authenticates: the route carries no
 	// StripTokenPrefix of its own, so the global prepend is what let it
 	// through.
-	stripped := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+auth.Prefix+token, nil))
+	stripped := client.Do(apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostA, "Bearer "+auth.Prefix+token, nil))
 	stripped.AssertOK()
 
 	// A bare JWT authenticates unchanged.
-	bare := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+token, nil))
+	bare := client.Do(apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostA, "Bearer "+token, nil))
 	bare.AssertOK()
 
 	// The control: run a request carrying the prefixed token through
@@ -190,7 +194,7 @@ func TestStripTokenPrefixStripsThePrefix(t *testing.T) {
 	// ulams_pat_ prefix is gone, which is what lets the guard parse the
 	// token; without the strip the guard answers 401.
 	var downstream string
-	auth.StripTokenPrefix{}.Handle(web.NewRequest(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+auth.Prefix+token, nil)),
+	auth.StripTokenPrefix{}.Handle(web.NewRequest(apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostA, "Bearer "+auth.Prefix+token, nil)),
 		func(next *web.Request) *web.Response {
 			downstream = next.Header.Get("Authorization")
 
@@ -219,7 +223,7 @@ func TestStripTokenPrefixConvertsBasicOnOdata(t *testing.T) {
 
 	// Off the OData paths the Basic header is not converted: the guard sees
 	// no bearer token and answers 401.
-	offPath := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Basic "+credential, nil))
+	offPath := client.Do(apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostA, "Basic "+credential, nil))
 	offPath.AssertStatus(http.StatusUnauthorized)
 
 	// A Basic password without the prefix is left alone.
@@ -236,7 +240,7 @@ func TestEnforceTokenScopesAllowsACoveredScope(t *testing.T) {
 	user := setupScopedTenant(t, client, &a, "Alice")
 	token := issueScopedToken(t, client, a, &user, []string{"users:read"}, auth.ApiTokenKindAgent, nil, nil, nil)
 
-	res := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+token, nil))
+	res := client.Do(apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostA, "Bearer "+token, nil))
 	res.AssertOK()
 }
 
@@ -251,7 +255,7 @@ func TestEnforceTokenScopesDeniesAnUncoveredScope(t *testing.T) {
 	token := issueScopedToken(t, client, a, &user, []string{"courses:read"}, auth.ApiTokenKindAgent, nil, nil, nil)
 
 	// The users area needs users:read; the token carries courses:read.
-	denied := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+token, nil))
+	denied := client.Do(apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostA, "Bearer "+token, nil))
 	denied.AssertStatus(http.StatusForbidden)
 	denied.AssertJSONPath("success", false)
 	denied.AssertJSONPath("error", "scope_missing")
@@ -297,13 +301,13 @@ func TestEnforceTokenScopesRateLimit(t *testing.T) {
 	limit := int64(2)
 	token := issueScopedToken(t, client, a, &user, []string{"users:read"}, auth.ApiTokenKindAgent, nil, &limit, nil)
 
-	first := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+token, nil))
+	first := client.Do(apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostA, "Bearer "+token, nil))
 	first.AssertOK()
 
-	second := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+token, nil))
+	second := client.Do(apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostA, "Bearer "+token, nil))
 	second.AssertOK()
 
-	third := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+token, nil))
+	third := client.Do(apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostA, "Bearer "+token, nil))
 	third.AssertStatus(http.StatusTooManyRequests)
 	third.AssertJSONPath("success", false)
 	third.AssertJSONPath("error", "rate_limited")
@@ -322,7 +326,7 @@ func TestRecordAgentAuditWritesTheRowAndCounters(t *testing.T) {
 	agentName := "my-agent"
 	token := issueScopedToken(t, client, a, &user, []string{"users:read"}, auth.ApiTokenKindAgent, &agentName, nil, nil)
 
-	request := apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+token, nil)
+	request := apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostA, "Bearer "+token, nil)
 	request.Header.Set("X-Ulams-Client", "ulams-cli")
 	request.Header.Set("X-Ulams-Dry-Run", "true")
 	request.Header.Set("Idempotency-Key", "idem-1")
@@ -369,8 +373,8 @@ func TestRecordAgentAuditWritesTheRowAndCounters(t *testing.T) {
 	if row.Method != http.MethodGet {
 		t.Errorf("the audit row's method = %q, want GET", row.Method)
 	}
-	if row.Path != "/api/admin/users" {
-		t.Errorf("the audit row's path = %q, want /api/admin/users", row.Path)
+	if row.Path != "/api/admin/users/probe" {
+		t.Errorf("the audit row's path = %q, want /api/admin/users/probe", row.Path)
 	}
 	if row.RouteName == nil || *row.RouteName != "admin.users.index" {
 		t.Errorf("the audit row's route name = %v, want admin.users.index", row.RouteName)
@@ -509,7 +513,7 @@ func TestAuditRowsAndUsageStayPerTenant(t *testing.T) {
 	tokenB := issueScopedToken(t, client, b, &userB, []string{"users:read"}, auth.ApiTokenKindAgent, nil, nil, nil)
 
 	// Tenant a's request writes a's database.
-	resA := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "Bearer "+tokenA, nil))
+	resA := client.Do(apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostA, "Bearer "+tokenA, nil))
 	resA.AssertOK()
 
 	// Tenant b sees nothing of it yet.
@@ -523,7 +527,7 @@ func TestAuditRowsAndUsageStayPerTenant(t *testing.T) {
 	}
 
 	// Tenant b's request writes b's database; a's rows stay a's.
-	resB := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostB, "Bearer "+tokenB, nil))
+	resB := client.Do(apiRequest(http.MethodGet, "/api/admin/users/probe", tenancytest.HostB, "Bearer "+tokenB, nil))
 	resB.AssertOK()
 
 	if countA := auditCount(t, client, a); countA != 1 {

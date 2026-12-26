@@ -2087,3 +2087,80 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — the PHP controllers duplicate the bodies; the port keeps one
   implementation and registers it on both route groups, so the two groups
   cannot drift apart.
+
+## 131. The admin user handlers run the policy checks in-handler and validate the raw query parameters (task 101326)
+
+- **PHP** — `UsersListRequest::authorize()` checks `UserPolicy@viewAny`,
+  `UserCreateRequest::authorize()` checks `UserPolicy@create` and
+  `UserGetRequest::authorize()` resolves the route user (throwing
+  `UserNotFoundException` for a missing one) and then checks
+  `UserPolicy@view`; the FormRequest's `rules()` validate the query and
+  body and answer the 422 for an invalid value.
+- **Go** — `ListUsers`, `AdminCreateUser` and `AdminGetUser`
+  (`api-go/auth/handlers_admin_users_read.go`) run the same checks through
+  the package's policy functions (`UserCanViewAny`, `UserCanCreate`,
+  `UserCanView`) before the validation step, answering the same 403 the
+  PHP exception handler renders. `AdminGetUser` resolves the user with the
+  `compat.NotDeleted` scope first and answers the `UserNotFoundException`'s
+  422 "User Not Found" for a missing, soft-deleted or non-numeric id before
+  the policy check, the way the PHP `authorize()` does. The list handler
+  checks the raw query parameters against the `UsersListRequest` rules
+  first (`checkUsersListQuery`) and answers the same 422, because the
+  framework's `r.Query` is lenient for optional fields (deviation 125).
+- **Why** — the framework's `Validate` has no `authorize()` hook; the
+  in-handler check reproduces the FormRequest's policy gate and the 403
+  body. The raw query check keeps the 422 the PHP FormRequest answers for
+  an invalid filter (the same decision as deviations 125 and 129).
+
+## 132. The admin user list accepts the `user_list_course-authored` variant (task 101326)
+
+- **PHP** — `UserPolicy::viewAny` allows a user holding `USER_LIST`
+  (`user_list`) **or** `USER_LIST_OWNED` (`user_list_course-authored`).
+- **Go** — `UserCanViewAny` (`api-go/auth/policies.go`) checks both
+  `PermissionUserList` and `PermissionUserListOwned`, so a holder of
+  either permission lists the users. The permission is defined as
+  `user_list_course-authored` (deviation 8 records the inventory's
+  miscount of the enum).
+- **Why** — the task asks to record the variant: the list endpoint's
+  permission gate accepts either permission, matching the PHP policy's
+  `||`.
+
+## 133. The admin create fires only AccountRegistered, not the separate Registered event (task 101326)
+
+- **PHP** — `UserController@createUser` fires `event(new Registered($user))`
+  unconditionally and, for a user that must verify its email and has not
+  verified it, `event(new AccountRegistered($user, $returnUrl))`. The
+  framework's `Registered` listener and the package's `AccountRegistered`
+  listener (`SendEmailVerificationNotification`) each send the
+  verification notification.
+- **Go** — `AdminCreateUser` carries no separate `Registered` event: it
+  fires `AccountRegistered` for the unverified account alone, and the
+  package's `SendEmailVerificationNotification` listener (mapped to
+  `AccountRegistered`) sends the verification notification.
+- **Why** — the Go port's `AccountRegistered` listener is the counterpart
+  of the PHP `Registered` listener (both send the verification email for an
+  unverified account), so firing both would send the verification
+  notification twice; the port keeps the single `AccountRegistered`
+  dispatch the register handler already makes (handlers_public.go).
+
+## 134. The admin create's settings value and the model-fields and interests rules go through contracts (task 101326)
+
+- **PHP** — `UserCreateRequest` validates `settings.*.value` as
+  `['required', 'nullable', 'string']` and merges
+  `ModelFields::getFieldsMetadataRules(User::class)` into the rules; the
+  user's interests and additional fields live in the categories and
+  model-fields packages.
+- **Go** — `adminCreateSetting.Rules()` validates only the `key` (a
+  required string), following the register handler's `registerSetting`
+  (deviation 90): the `value` carries no rule, so any value passes and
+  `UserUpdateSettingsFromRequest` plucks it as it is. The model-fields
+  metadata rules are not ported (the model-fields package is not ported,
+  deviation 12); the handler validates the fixed rules only and the
+  additional-fields step is a no-op until the model-fields task lands. The
+  interests and model-fields go through the contracts registry, so the
+  tests fake them (`handlerClient`).
+- **Why** — the Go port reproduces the PHP `required+nullable+string`
+  pair's effective "optional value" by leaving the value unconstrained
+  (deviation 90); the model-fields rules land with the model-fields
+  package, and the contracts stand in until then (deviation 12), the way
+  the task requires.

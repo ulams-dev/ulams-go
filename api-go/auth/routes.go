@@ -408,4 +408,17 @@ func routes(route *routing.Router, cfg *config.Config) {
 		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
 	AuthedRoute(route).Get("/admin/agent-audit", AgentAudit).
 		Middleware(TenantThrottle{Bucket: "throttle:60,1", Limit: rate.PerMinute(60)})
+
+	// The admin user read and create routes the PHP routes.php registers
+	// behind the auth:api guard on the admin users prefix (task 101326):
+	// the user list (GET /admin/users), the user create (POST
+	// /admin/users) and the single user read (GET /admin/users/{id}).
+	// None carries a route name or a throttle, the PHP routes' middleware.
+	// The UserPolicy@viewAny, @create and @view checks run inside the
+	// handlers (handlers_admin_users_read.go), the PHP FormRequests'
+	// authorize() methods; the getUser route resolves the route user
+	// before the policy check, the PHP UserGetRequest::authorize() does.
+	AuthedRoute(route).Get("/admin/users", ListUsers)
+	AuthedRoute(route).Post("/admin/users", AdminCreateUser)
+	AuthedRoute(route).Get("/admin/users/{id}", AdminGetUser)
 }
