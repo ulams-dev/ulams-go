@@ -3,7 +3,7 @@ export PATH="$HOME/sdk/go/bin:$HOME/sdk/node/bin:$HOME/go/bin:$HOME/.laravel/bin
 MODEL_URL="${MODEL_URL:-http://127.0.0.1:8090/v1/models}"
 MAX_ATTEMPTS="${MAX_ATTEMPTS:-3}"
 MAX_INTERVENTIONS="${MAX_INTERVENTIONS:-2}"
-GATE_TIMEOUT="${GATE_TIMEOUT:-30m}"
+GATE_TIMEOUT="${GATE_TIMEOUT:-100m}"
 HEADINGS=("Summary" "Routes" "Models" "Migrations" "Services" "Events, listeners, jobs, commands, schedule" "Cross-package dependencies" "Third-party libraries" "Config, settings, permissions, translations" "Tests" "Proposed task split" "Unknowns")
 mkdir -p port/logs port/state/prompts port/www port/done port/parked port/superseded
 

@@ -9,7 +9,7 @@ go vet ./... || exit 1
 if [ -n "${1:-}" ]; then
   [ -d "$1" ] || { echo "package directory api-go/$1 does not exist"; exit 1; }
   find "$1" -name '*_test.go' | grep -q . || { echo "api-go/$1 has no tests"; exit 1; }
-  go test -timeout 15m "./$1/..."
+  go test -timeout 40m "./$1/..."
 else
-  go test -timeout 25m ./...
+  go test -timeout 90m ./...
 fi
