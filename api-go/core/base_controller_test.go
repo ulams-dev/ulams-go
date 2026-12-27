@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"go.laravel.com/date"
@@ -28,12 +29,26 @@ import (
 	"app/tests"
 )
 
-// assertGoldenBody fails the test unless got equals the golden JSON byte for
-// byte, the same pin the compat envelope tests use.
+// assertGoldenBody fails the test unless got parses to the same JSON value
+// as the golden, the same pin the compat envelope tests use. The comparison
+// is order-independent: the framework serializes maps through
+// encoding/json/v2, which does not sort map keys, so a map[string]any body's
+// key order varies per run (the flaky TestSendResponseForResource failure);
+// JSON object key order carries no meaning, so the pin is on the parsed
+// value, not the bytes.
 func assertGoldenBody(t *testing.T, got []byte, golden string) {
 	t.Helper()
 
-	if string(got) != golden {
+	var gotValue, goldenValue any
+	if err := json.Unmarshal(got, &gotValue); err != nil {
+		t.Errorf("body is not valid JSON: %v\n got: %s\nwant: %s", err, got, golden)
+		return
+	}
+	if err := json.Unmarshal([]byte(golden), &goldenValue); err != nil {
+		t.Fatalf("golden is not valid JSON: %v", err)
+	}
+
+	if !reflect.DeepEqual(gotValue, goldenValue) {
 		t.Errorf("body mismatch\n got: %s\nwant: %s", got, golden)
 	}
 }

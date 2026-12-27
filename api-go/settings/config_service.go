@@ -468,7 +468,14 @@ func (s *AdministrableConfigService) configDir(ctx context.Context) string {
 
 // configForMasterKey answers the tenant's whole config sub-array for one
 // master key, the PHP Config::get($master_key): every value the tenant's
-// repository holds under the key, registered or not, readonly or not.
+// repository holds under the key, registered or not, readonly or not — plus
+// the registered keys the repository does not hold, with their empty tenant
+// value. The PHP config repository carries the package config's keys from
+// the merge, so Config::get answers them; the Go service's repository only
+// holds the administrable values, and a published file that lacked the
+// registered keys would break the next storeConfig's in-place rewrite of
+// them (the missing-key error). Answering the registered keys with nil keeps
+// the published file complete. See port/packages/settings/deviations.md.
 func (s *AdministrableConfigService) configForMasterKey(ctx context.Context, masterKey string) map[string]any {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -482,6 +489,16 @@ func (s *AdministrableConfigService) configForMasterKey(ctx context.Context, mas
 		if strings.HasPrefix(key, prefix) {
 			setDotted(result, strings.TrimPrefix(key, prefix), value)
 		}
+	}
+
+	for key := range s.registrations {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		if _, ok := s.values[tenantID][key]; ok {
+			continue
+		}
+		setDotted(result, strings.TrimPrefix(key, prefix), nil)
 	}
 
 	return result

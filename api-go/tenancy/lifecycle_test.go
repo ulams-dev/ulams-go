@@ -22,10 +22,18 @@ func deadRedisEnv() laraveltest.Option {
 // boundedContext returns the client context with a deadline, so a Redis dial
 // that never answers cannot wedge the test: the go-redis pool retries dials
 // until the context's deadline (port/packages/tenancy/deviations.md).
+//
+// The deadline is generous (two minutes) because it is wall-clock from
+// creation while the test's slow `ulams:tenant:create`/`delete` commands run
+// on the unbounded client context: under the full suite's parallel load those
+// commands take tens of seconds, and a tight deadline expired before the
+// test's own queries ran (the TestDeletingATenantTakesItsChannelOffSale
+// context-deadline failure). Two minutes still bounds a hanging dial, the
+// purpose the deadline carries.
 func boundedContext(t *testing.T, ctx context.Context) context.Context {
 	t.Helper()
 
-	bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+	bounded, cancel := context.WithTimeout(ctx, 120*time.Second)
 	t.Cleanup(cancel)
 
 	return bounded

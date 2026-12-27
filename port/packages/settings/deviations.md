@@ -713,3 +713,24 @@ The `data` field of the settings responses is computed by the `Setting.Data`
 method, not a column or an accessor — deviation 1 above; the handlers
 (task 101206, the admin read handlers of task 101207 and the admin write
 handlers of task 101208) call it to build the `data` JSON field.
+## 46. The whole-file config write answers the registered keys with nil (task 101399)
+
+- **PHP** — `AdministrableConfigService::saveConfigToFiles` publishes an
+  unpublished config file from `Config::get($master_key)`: the config
+  repository carries every config value, the package `config.php` merges
+  included, so the published file holds the master key's registered keys
+  with their current values, and a later `storeConfig` rewrites them in
+  place.
+- **Go** — `configForMasterKey` answers the tenant's repository values plus
+  the registered keys the repository does not hold, with nil: the Go
+  service's repository only carries the administrable values (the package
+  config lives in the providing package's static config), and a published
+  file that lacked the registered keys would break the next `storeConfig`'s
+  in-place rewrite of them with the missing-key error — which is what the
+  auth package's `services.*` and `ulams_auth.*` registrations exposed in
+  `TestStoreToFiles` (its temp config dir has no published `services.php`).
+- **Why** — answering the registered keys with nil keeps the published file
+  complete, the way the PHP `Config::get` does; the values are the tenant's
+  (empty) ones, where PHP would answer the package config's defaults. The
+  admin write flow re-caches and rewrites the real values right after, so
+  the nil only ever lands in a file the next `storeConfig` rewrites.

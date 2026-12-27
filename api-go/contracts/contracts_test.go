@@ -85,10 +85,17 @@ func TestProvideAndUseRoundTrip(t *testing.T) {
 	}
 }
 
+// TestUseAnswersTheMissingProviderError ports the missing-provider check:
+// Use answers the *contracts.MissingError when no package provides the
+// interface. It probes contracts.Categories — the categories package is not
+// ported, so no package in the full test application provides it. The probe
+// was contracts.Users until the auth package started providing it
+// (contracts.Provide[contracts.Users] in auth's Register), which made the
+// full application answer a provider for Users.
 func TestUseAnswersTheMissingProviderError(t *testing.T) {
 	client := tests.New(t)
 
-	_, err := contracts.Use[contracts.Users](client.Context())
+	_, err := contracts.Use[contracts.Categories](client.Context())
 	if err == nil {
 		t.Fatal("Use: want an error, got nil")
 	}
@@ -98,8 +105,8 @@ func TestUseAnswersTheMissingProviderError(t *testing.T) {
 		t.Fatalf("Use error = %v, want *contracts.MissingError", err)
 	}
 
-	if !strings.Contains(missing.Error(), "contracts.Users") {
-		t.Errorf("error = %q, want it to name contracts.Users", missing.Error())
+	if !strings.Contains(missing.Error(), "contracts.Categories") {
+		t.Errorf("error = %q, want it to name contracts.Categories", missing.Error())
 	}
 }
 
