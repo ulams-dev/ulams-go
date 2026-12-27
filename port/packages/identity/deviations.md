@@ -104,11 +104,88 @@ is no `jobs.go` and no queued listener.
 - The migrations guard on the table's (or column's) absence, so running them
   against a database the PHP application already migrated is a no-op.
 
+## 7. The audit log, the exceptions, PKCE and the users helper are in-process (task 101402)
+
+Classification per `port/LARAVEL-GO-NOTES.md` §7. None of this work is
+queued in PHP, and the Go port keeps it synchronous — there is no `jobs.go`
+entry and no queued listener for any of it.
+
+- `Ulams\Identity\Services\IdentityAuditLog::record` — **in-process**: a
+  fast DB write inside the calling request's transaction. The row is the
+  audit trail itself; a crash before the response only costs the event that
+  triggered it, and the trail is append-only anyway.
+- `Ulams\Identity\Exceptions\OidcException`, `SamlException`,
+  `SsoRefusedException` — **in-process**: pure error types, no queue.
+- `Ulams\Identity\Support\Pkce` — **in-process**: pure functions.
+- `Ulams\Identity\Support\Users` — **in-process**: direct model lookups.
+
+## 8. The audit head row is locked with the database row lock (task 101402)
+
+- **PHP and Go agree** — `IdentityAuditLog::record` locks the one-row head
+  table (`identity_audit_head`, id 1) with `lockForUpdate` inside the
+  record transaction, which serialises writers. The Go port uses the
+  framework's `LockForUpdate` on the table builder
+  (`api-go/identity/audit.go`), the same lock on the same row.
+- **The PostgreSQL trigger dependency** — the append-only guarantee (the
+  triggers that refuse UPDATE, DELETE and TRUNCATE) is created by the
+  migration's PostgreSQL-only branch (deviation 2). The tamper evidence of
+  the chain rests on those triggers: on a driver without them the rows stay
+  editable, though `Verify` still detects an edit or a removal by
+  recomputing the chain. The audit-chain test edits and removes rows through
+  the triggers disabled and re-enabled around the statement, the way the
+  auth test helper does (deviation 5).
+- **Counts** — the task brief counted 26 action codes and 30 SAML reasons;
+  the PHP constants carry 28 (`IdentityAuditLog::ACTIONS`) and 32
+  (`SamlException`), and the port carries all of them — the PHP code is the
+  reference.
+
+## 9. The canonical hash normalises integer-valued floats (task 101402)
+
+- **PHP** — `IdentityAuditLog::hashOf` renders the row with
+  `json_encode(JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)`; a float
+  data value keeps its decimal point (1.0 renders "1.0").
+- **Go** — `api-go/identity/audit.go` normalises an integer-valued float to
+  integer form ("1"), because the database reads JSON numbers back as
+  `float64`: the hash must be identical for the value the row was written
+  with and the value `Verify` reads back, or every chain would break on the
+  first verify.
+- **Why** — self-consistency of the Go chain. A chain the PHP application
+  wrote with float data values would not verify under the Go port; integer,
+  string, boolean and nested-structure data values verify (PHP renders int 5
+  as "5", and the Go port renders both int64(5) and float64(5) as "5"). The
+  Go application writes and verifies its own chains.
+
+## 10. The users helper fixes the user model at compile time (task 101402)
+
+- **PHP** — `Users::model()` reads
+  `config('auth.providers.users.model', Ulams\Auth\Models\User::class)` and
+  resolves the class string at runtime; every lookup goes through it.
+- **Go** — the Go application has no config files and no runtime class
+  resolution; the user model is fixed at compile time — the auth package's
+  `User` (`app/auth.User`, the port of `Ulams\Auth\Models\User`).
+  `UserModel()` answers the name of that Go type, and `FindUser` /
+  `WithTrashedUsers` query it directly, through the `identity | app/auth`
+  import exception (deviation 1).
+- **Find semantics** — `FindUser` answers `nil, nil` for a missing id, the
+  PHP `?User` null, instead of the framework's `*db.NotFoundError`;
+  soft-deleted users are excluded (the PHP SoftDeletes global scope) and
+  `WithTrashedUsers` includes them.
+
+## 11. The exceptions are plain error types (task 101402)
+
+- **PHP** — the three exceptions extend `RuntimeException`; the handlers
+  catch them by class and map the reason to a response.
+- **Go** — `api-go/identity/exceptions.go` carries them as plain error
+  types with a `Reason` field (and `Detail` for `SsoRefusedException`) and
+  the PHP message. They carry no HTTP status: the handlers map the reason to
+  a status (a later task). `OidcException` carries the previous error and
+  unwraps to it, the PHP `$previous` / `getPrevious`.
+
 ## Not yet ported
 
-- The identity services (`ProviderService`, `AccountResolver`,
-  `IdentityAuditLog`, the SCIM services), the HTTP layer (providers, audit,
-  SCIM endpoints), the two console commands, the events and their listeners,
-  and the full PHPUnit port of the model behaviour (tasks 101422-101429).
+- The identity services (`ProviderService`, `AccountResolver`, the SCIM
+  services), the HTTP layer (providers, audit, SCIM endpoints), the two
+  console commands, the events and their listeners, and the full PHPUnit
+  port of the model behaviour (tasks 101422-101429).
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.
