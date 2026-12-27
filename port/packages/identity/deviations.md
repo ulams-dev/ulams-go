@@ -220,9 +220,63 @@ entry and no queued listener for any of it.
 - **Why** — the Go port has no config files; the environment is the native
   way to carry settings (port/LARAVEL-GO-NOTES.md section 8).
 
+## 15. The SAML library is crewjam/saml instead of onelogin/php-saml (task 101404)
+
+- **PHP** — `SamlService`, `IdpMetadata`, `SamlLogout` and `SamlContext` use
+  `onelogin/php-saml` ^4.3 (`OneLogin\Saml2\Auth`, `Settings`, `Response`,
+  `Utils`, `IdPMetadataParser`), which bundles `robrichards/xmlseclibs` for
+  the XML-DSig and XML encryption work.
+- **Go** — `api-go/identity/saml_service.go`, `idp_metadata.go` and
+  `saml_xml.go` use `github.com/crewjam/saml` v0.6.5 (BSD-3-Clause): its
+  `ServiceProvider` builds the AuthnRequest and validates the response,
+  `samlsp.ParseMetadataByEntityID` parses the IdP metadata, and the typed
+  sentinel errors map to the package's fixed `SamlException` reasons via
+  `errors.Is` / `errors.As` in `ReasonFor`. `xmlseclibs` has no direct Go
+  equivalent; crewjam/saml carries its own XML-DSig and encryption stack
+  (`goxmldsig`, `etree`), so the port does not re-implement signature
+  verification.
+- **Why** — the task brief names crewjam/saml as the replacement; it is the
+  maintained Go SAML library and covers the same surface the PHP code uses.
+  Recorded in `port/DEPENDENCIES.md`.
+- **Decryption keys** — the PHP `openResponse` tries the current key then the
+  "next" key; the Go port uses crewjam/saml's `Key` / `DecryptionKeys`
+  fields for the same rotation scenario.
+
+## 16. The settings are a typed struct, not a nested array (task 101404)
+
+- **PHP** — `SamlService::settings()` builds the onelogin settings as a
+  nested array (`sp.entityId`, `idp.x509certMulti.signing`, …) and passes it
+  to `new Settings($config)`; the tests assert on array keys.
+- **Go** — `api-go/identity/saml_service.go` carries the same values in a
+  typed `SamlSettings` struct (`SettingsArray` returns it, `Settings`
+  converts it to a crewjam/saml `ServiceProvider`), and the ported tests
+  assert on the struct fields.
+- **Why** — Go has no dynamic config array; the typed struct mirrors the
+  same field names and the same security posture, so the tests can assert
+  the same values the PHP tests assert on array keys.
+
+## 17. The current URL rides on the context, not on $_SERVER statics (task 101404)
+
+- **PHP** — `SamlContext::run()` swaps `$_SERVER['REQUEST_URI']` /
+  `QUERY_STRING` and the onelogin `Utils` statics (base URL, self protocol /
+  host / port, proxy vars) for the duration of the call and restores them
+  afterwards; the library reads "the current URL" from that process-wide
+  state.
+- **Go** — `api-go/identity/saml_context.go` carries the current URL on the
+  `context.Context` (`Run` derives a child context, `CurrentURL` reads it);
+  the caller's context is unchanged afterwards, and there are no process-wide
+  statics to restore.
+- **Why** — the Go port has no `$_SERVER` superglobal and crewjam/saml takes
+  the request URL as an argument, so the context value is the native way to
+  propagate "the current URL" into the call. The ported tests
+  (`TestSamlSettingsTheLibraryStateIsSetForOneCallAndRestored`,
+  `TestSamlSettingsTheContextRestoresTheStateWhenTheCallThrows`) assert the
+  same set-and-restore behaviour the PHP tests assert.
+
 ## Not yet ported
 
-- The identity services (`ProviderService`, `AccountResolver`, the SCIM
+- The SAML logout (`SamlLogout.php`), the identity services
+  (`ProviderService`, `AccountResolver`, the SCIM
   services), the HTTP layer (providers, audit, SCIM endpoints), the two
   console commands, the events and their listeners, and the full PHPUnit
   port of the model behaviour (tasks 101422-101429).
