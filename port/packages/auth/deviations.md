@@ -2843,3 +2843,67 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   coupling is recorded here because it is not visible from the pruner code
   alone: the per-tenant fan-out lives in the scheduler's deployment, not in
   the pruners.
+
+## 163. The unit and support tests consolidate into the three named test files (task 101340)
+
+- **PHP** — the six test files this task ports:
+  `tests/Console/DisarmLegacySocialPasswordsCommandTest.php`,
+  `tests/Support/GroupTreeTest.php`, `tests/Unit/EnforceKeyMicroTest.php`,
+  `tests/Unit/InvalidReturnUrlExceptionQwenTest.php`,
+  `tests/Unit/IssuedTokenQwenTest.php` and
+  `tests/Unit/LoginHandoffExceptionQwenTest.php`.
+- **Go** — the ports of these tests first landed with the implementation
+  tasks: the command tests in `commands_test.go` (101311), the GroupTree
+  tests in `group_service_test.go` (101304) and the unit tests in
+  `enforce_key_test.go`, `errors_test.go` and `issued_token_test.go`
+  (101305, 101306, 101307). Task 101340 consolidates them into the three
+  files the task names — `tests_commands_test.go`,
+  `tests_group_tree_test.go` and `tests_unit_test.go` — and removes the
+  three scattered files. The consolidated LoginHandoffException test (one
+  function covering eight reasons) splits into six tests, one per PHP
+  method; the two Go-only reason constants (`wrong_host`, `bad_verifier`)
+  keep their coverage in one extra test.
+- **Why** — the task names the three files; consolidating keeps every
+  assertion without duplication, and the split makes the 1:1 mapping to the
+  PHP test methods explicit.
+
+## 164. The command tests' Log::spy assertions capture the default slog logger (task 101340)
+
+- **PHP** — two tests spy on the Log facade: the real run asserts
+  `Log::info('auth.legacy_social_passwords', ['checked' => 1, 'disarmed' =>
+  1])` is received once; the dry run asserts no info call is received.
+- **Go** — the framework carries no log fake. The ported tests install a
+  capturing `slog.Handler` as `slog.Default()` around the command run (the
+  command writes its summary through `slog.InfoContext`) and assert one
+  captured `auth.legacy_social_passwords` record at info level carrying
+  `checked=1` and `disarmed=1`; the dry run asserts no such record. The
+  dry-run assertion filters on the summary's message instead of "no info
+  records at all": the framework's own logging does not run through the
+  default logger, and the PHP facade spy has no Go counterpart that would
+  capture framework lines.
+- **Why** — capturing the default logger is the straightforward counterpart
+  of the facade spy; filtering on the message keeps the assertion about the
+  command's own log line, which is what the PHP test asserts.
+
+## 165. The unit tests assert the PHP exception semantics on Go error values (task 101340)
+
+- **PHP** — `InvalidReturnUrlExceptionQwenTest` asserts the message, the
+  code 422, `instanceof RuntimeException`, a string form starting with
+  `Ulams\Auth\Exceptions\InvalidReturnUrlException: <message> in `, and
+  `getPrevious()` null. `IssuedTokenQwenTest` asserts the constructor
+  properties, a readonly property raising an `Error` on write, and the
+  meta's `toArray()`. `EnforceKeyMicroTest` passes a numeric id and casts
+  it.
+- **Go** — the ported tests assert the same values on the Go error values:
+  `Error()` is the message, the `Status` field is the code, `errors.As` on
+  the concrete `*auth.InvalidReturnUrlError` (whose embedded `AuthError`
+  carries the status) stands in for the class hierarchy, `fmt.Sprintf("%v")`
+  is the message (Go errors carry no class-name prefix), and
+  `errors.Unwrap` answering nil stands in for `getPrevious()` null. The
+  readonly write test has no Go counterpart (deviation 42); the meta
+  `toArray()` assertion becomes a field comparison on the `ApiTokenMeta`
+  columns; the numeric-id test passes the id as a string, the form the Go
+  key takes.
+- **Why** — Go has no exception classes, no readonly properties and no
+  toString; the assertions pin the same observable values the PHP tests
+  pin.

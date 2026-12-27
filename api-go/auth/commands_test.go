@@ -5,7 +5,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +14,6 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/console"
 	"go.laravel.com/db"
-	"go.laravel.com/hash"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
@@ -27,11 +25,12 @@ import (
 	"app/tests"
 )
 
-// This file ports the auth package's console command tests: the
+// This file ports the auth package's console command tests: the prune,
+// seeder, export and admin-creator commands; the
 // DisarmLegacySocialPasswordsCommandTest suite (six methods, the dry-run
-// included) and the prune, seeder, export and admin-creator commands. The
-// commands run on tenant-bound contexts through runAuthCommand, the Go
-// counterpart of the PHP artisan call inside a tenant.
+// included) lives in tests_commands_test.go. The commands run on
+// tenant-bound contexts through runAuthCommand, the Go counterpart of the
+// PHP artisan call inside a tenant.
 
 // --- helpers ---------------------------------------------------------------
 
@@ -80,215 +79,6 @@ func tokenRevoked(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenan
 	}
 
 	return revoked
-}
-
-// --- ulams:auth:disarm-legacy-social-passwords --------------------------------
-//
-// The port of DisarmLegacySocialPasswordsCommandTest
-// (api/packages/auth/tests/Console/DisarmLegacySocialPasswordsCommandTest.php).
-
-// TestDisarmDisarmsTheLegacyPasswordOfSocialAccountsAndRevokesTheirTokens
-// ports testDisarmsTheLegacyPasswordOfSocialAccountsAndRevokesTheirTokens.
-func TestDisarmDisarmsTheLegacyPasswordOfSocialAccountsAndRevokesTheirTokens(t *testing.T) {
-	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
-
-	legacy := newUserWithPassword(t, client, a, "legacy@a.test", "1", true)
-	tokenID := createAccessTokenRows(t, client, a, legacy.ID)
-	oldHash := legacy.Password
-
-	output := runAuthCommand(t, client, a, &auth.DisarmLegacySocialPasswordsCommand{}, "")
-	if !strings.Contains(output, "Disarmed 1 of 1 social login accounts") {
-		t.Errorf("the output is %q, want it to report the disarm", output)
-	}
-
-	fresh, err := tenancyRun2(t, client, a, func(ctx context.Context) (auth.User, error) {
-		return model.Find[auth.User](ctx, legacy.ID)
-	})
-	if err != nil {
-		t.Fatalf("reading the user: %v", err)
-	}
-
-	if fresh.Password == oldHash {
-		t.Error("the password did not change")
-	}
-	if hash.Check("1", fresh.Password) {
-		t.Error("the password still verifies against \"1\"")
-	}
-	if fresh.Password == "" {
-		t.Error("the password is empty")
-	}
-	if !tokenRevoked(t, client, a, tokenID) {
-		t.Error("the token is not revoked")
-	}
-}
-
-// TestDisarmLeavesRealPasswordsUntouched ports
-// testUsersWithARealPasswordAreUntouched.
-func TestDisarmLeavesRealPasswordsUntouched(t *testing.T) {
-	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
-
-	social := newUserWithPassword(t, client, a, "real@a.test", "zaq1@WSX-real", true)
-	local := newUserWithPassword(t, client, a, "local@a.test", "1", false) // a local account that chose "1" itself is not ours to change
-
-	socialToken := createAccessTokenRows(t, client, a, social.ID)
-	localToken := createAccessTokenRows(t, client, a, local.ID)
-	socialHash := social.Password
-	localHash := local.Password
-
-	output := runAuthCommand(t, client, a, &auth.DisarmLegacySocialPasswordsCommand{}, "")
-	if !strings.Contains(output, "Disarmed 0 of 1 social login accounts") {
-		t.Errorf("the output is %q, want it to report no disarm", output)
-	}
-
-	freshSocial, err := tenancyRun2(t, client, a, func(ctx context.Context) (auth.User, error) {
-		return model.Find[auth.User](ctx, social.ID)
-	})
-	if err != nil {
-		t.Fatalf("reading the social user: %v", err)
-	}
-	freshLocal, err := tenancyRun2(t, client, a, func(ctx context.Context) (auth.User, error) {
-		return model.Find[auth.User](ctx, local.ID)
-	})
-	if err != nil {
-		t.Fatalf("reading the local user: %v", err)
-	}
-
-	if freshSocial.Password != socialHash || freshLocal.Password != localHash {
-		t.Error("a password changed, want both untouched")
-	}
-	if tokenRevoked(t, client, a, socialToken) || tokenRevoked(t, client, a, localToken) {
-		t.Error("a token was revoked, want both untouched")
-	}
-}
-
-// TestDisarmRunningItAgainChangesNothing ports testRunningItAgainChangesNothing.
-func TestDisarmRunningItAgainChangesNothing(t *testing.T) {
-	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
-
-	legacy := newUserWithPassword(t, client, a, "again@a.test", "1", true)
-	runAuthCommand(t, client, a, &auth.DisarmLegacySocialPasswordsCommand{}, "")
-
-	fresh, err := tenancyRun2(t, client, a, func(ctx context.Context) (auth.User, error) {
-		return model.Find[auth.User](ctx, legacy.ID)
-	})
-	if err != nil {
-		t.Fatalf("reading the user: %v", err)
-	}
-	afterFirst := fresh.Password
-
-	tokenID := createAccessTokenRows(t, client, a, legacy.ID)
-
-	output := runAuthCommand(t, client, a, &auth.DisarmLegacySocialPasswordsCommand{}, "")
-	if !strings.Contains(output, "Disarmed 0 of 1 social login accounts") {
-		t.Errorf("the output is %q, want it to report no disarm", output)
-	}
-
-	freshAgain, err := tenancyRun2(t, client, a, func(ctx context.Context) (auth.User, error) {
-		return model.Find[auth.User](ctx, legacy.ID)
-	})
-	if err != nil {
-		t.Fatalf("reading the user: %v", err)
-	}
-
-	if freshAgain.Password != afterFirst {
-		t.Error("the password changed on the second run")
-	}
-	if tokenRevoked(t, client, a, tokenID) {
-		t.Error("a token issued after the first run was revoked, want it to survive the second")
-	}
-}
-
-// TestDisarmSkipsAccountsWithoutPassword ports testAnAccountWithoutPasswordIsSkipped.
-func TestDisarmSkipsAccountsWithoutPassword(t *testing.T) {
-	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
-
-	// The user carries no password: the column stays NULL, the PHP
-	// forceFill(['password' => null]).
-	var userID int64
-	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		email := "nopassword@a.test"
-		id, err := db.Table("users").InsertGetID(ctx, db.Values{
-			"name":       "No Password",
-			"first_name": "No",
-			"last_name":  "Password",
-			"email":      email,
-			"is_active":  true,
-			"created_at": time.Now(),
-			"updated_at": time.Now(),
-		})
-		userID = id
-		if err != nil {
-			return err
-		}
-
-		account := auth.SocialAccount{UserID: id, Provider: "google", ProviderID: "google-" + uuid.NewString()}
-
-		return model.Create(ctx, &account)
-	}); err != nil {
-		t.Fatalf("creating the passwordless user: %v", err)
-	}
-
-	output := runAuthCommand(t, client, a, &auth.DisarmLegacySocialPasswordsCommand{}, "")
-	if !strings.Contains(output, "Disarmed 0 of 0") {
-		t.Errorf("the output is %q, want it to report no account", output)
-	}
-
-	// The password column is nullable (a social-only account carries no
-	// password), so it is read as a *string: a NULL stays nil and the
-	// non-pointer models.User.Password would error scanning it.
-	password, err := tenancyRun2(t, client, a, func(ctx context.Context) (*string, error) {
-		return db.Table("users").WhereEq("id", userID).Value[*string](ctx, "password")
-	})
-	if err != nil {
-		t.Fatalf("reading the user: %v", err)
-	}
-	if password != nil {
-		t.Errorf("the password is %q, want it to stay NULL", *password)
-	}
-}
-
-// TestDisarmDryRunCountsAndChangesNothing ports testDryRunCountsAndChangesNothing.
-func TestDisarmDryRunCountsAndChangesNothing(t *testing.T) {
-	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
-
-	legacy := newUserWithPassword(t, client, a, "dry@a.test", "1", true)
-	oldHash := legacy.Password
-
-	output := runAuthCommand(t, client, a, &auth.DisarmLegacySocialPasswordsCommand{DryRun: true}, "")
-	if !strings.Contains(output, "Would disarm 1 of 1") {
-		t.Errorf("the output is %q, want it to report the dry run", output)
-	}
-
-	fresh, err := tenancyRun2(t, client, a, func(ctx context.Context) (auth.User, error) {
-		return model.Find[auth.User](ctx, legacy.ID)
-	})
-	if err != nil {
-		t.Fatalf("reading the user: %v", err)
-	}
-	if fresh.Password != oldHash {
-		t.Error("the dry run changed the password")
-	}
-}
-
-// TestDisarmOutputNamesNoUser ports testTheOutputNamesNoUser.
-func TestDisarmOutputNamesNoUser(t *testing.T) {
-	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
-
-	legacy := newUserWithPassword(t, client, a, "secret.person@example.test", "1", true)
-
-	output := runAuthCommand(t, client, a, &auth.DisarmLegacySocialPasswordsCommand{}, "")
-	if strings.Contains(output, "secret.person") {
-		t.Error("the output names the user's address")
-	}
-	if strings.Contains(output, strconv.FormatInt(legacy.ID, 10)+"@") {
-		t.Error("the output names the user's id")
-	}
 }
 
 // --- ulams:auth:prune-agent-audit ----------------------------------------------

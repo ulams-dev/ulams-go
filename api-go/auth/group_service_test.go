@@ -3,7 +3,6 @@ package auth_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,7 +10,6 @@ import (
 	fauth "go.laravel.com/auth"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
-	"go.laravel.com/db"
 	"go.laravel.com/eventtest"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -32,9 +30,9 @@ import (
 // This file proves the auth package's user-group layer: the group service's
 // CRUD, the member attach and detach with their events, the bulk variants,
 // the registration flows, the criteria-driven search and the registerable
-// groups; the GroupTree helper's descendants, cycle safety and depth limit
-// (the port of tests/Support/GroupTreeTest.php); the group filter DTO's
-// request constructor; and the two-tenant isolation of the group data. The
+// groups; the group filter DTO's request constructor; and the two-tenant
+// isolation of the group data. The GroupTree helper's tests (the port of
+// tests/Support/GroupTreeTest.php) live in tests_group_tree_test.go. The
 // services are called directly with the tenant-bound context; the dispatched
 // events are asserted with eventtest.
 
@@ -512,133 +510,6 @@ func TestUserGroupServiceGetRegisterableGroups(t *testing.T) {
 		if !group.Registerable {
 			t.Errorf("the group %q is not registerable, want it registerable", group.Name)
 		}
-	}
-}
-
-// --- GroupTree tests (the port of tests/Support/GroupTreeTest.php) ---------
-
-// TestGroupTreeDescendants proves the walk: a three-level tree answers every
-// descendant of the root, and a leaf answers none.
-func TestGroupTreeDescendants(t *testing.T) {
-	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
-
-	root := createGroup(t, client, a, "Root", false, nil)
-	child := createGroup(t, client, a, "Child", false, &root.ID)
-	otherChild := createGroup(t, client, a, "Other child", false, &root.ID)
-	grandChild := createGroup(t, client, a, "Grandchild", false, &child.ID)
-	greatGrandChild := createGroup(t, client, a, "Great grandchild", false, &grandChild.ID)
-	unrelated := createGroup(t, client, a, "Unrelated", false, nil)
-	createGroup(t, client, a, "Unrelated child", false, &unrelated.ID)
-
-	descendants, err := tenancyRun2(t, client, a, func(ctx context.Context) ([]int64, error) {
-		return auth.GroupTreeDescendants(ctx, root.ID)
-	})
-	if err != nil {
-		t.Fatalf("walking the tree: %v", err)
-	}
-	if !sameIDs(descendants, []int64{child.ID, otherChild.ID, grandChild.ID, greatGrandChild.ID}) {
-		t.Errorf("the descendants = %v, want the four below the root", descendants)
-	}
-
-	leaf, err := tenancyRun2(t, client, a, func(ctx context.Context) ([]int64, error) {
-		return auth.GroupTreeDescendants(ctx, greatGrandChild.ID)
-	})
-	if err != nil {
-		t.Fatalf("walking from the leaf: %v", err)
-	}
-	if len(leaf) != 0 {
-		t.Errorf("the leaf's descendants = %v, want none", leaf)
-	}
-}
-
-// TestGroupTreeCycleTerminates proves the cycle safety: a cycle (A -> B ->
-// A) ends, and each side answers the one group the other carries.
-func TestGroupTreeCycleTerminates(t *testing.T) {
-	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
-
-	first := createGroup(t, client, a, "A", false, nil)
-	second := createGroup(t, client, a, "B", false, &first.ID)
-
-	// Close the cycle: A becomes a child of B.
-	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		_, err := db.Exec(ctx, "update groups set parent_id = ? where id = ?", second.ID, first.ID)
-
-		return err
-	}); err != nil {
-		t.Fatalf("closing the cycle: %v", err)
-	}
-
-	fromFirst, err := tenancyRun2(t, client, a, func(ctx context.Context) ([]int64, error) {
-		return auth.GroupTreeDescendants(ctx, first.ID)
-	})
-	if err != nil {
-		t.Fatalf("walking from A: %v", err)
-	}
-	if !sameIDs(fromFirst, []int64{second.ID}) {
-		t.Errorf("A's descendants = %v, want [B]", fromFirst)
-	}
-
-	fromSecond, err := tenancyRun2(t, client, a, func(ctx context.Context) ([]int64, error) {
-		return auth.GroupTreeDescendants(ctx, second.ID)
-	})
-	if err != nil {
-		t.Fatalf("walking from B: %v", err)
-	}
-	if !sameIDs(fromSecond, []int64{first.ID}) {
-		t.Errorf("B's descendants = %v, want [A]", fromSecond)
-	}
-}
-
-// TestGroupTreeDepthIsLimited proves the depth cap: a chain deeper than the
-// limit answers only the first GroupTreeMaxDepth descendants.
-func TestGroupTreeDepthIsLimited(t *testing.T) {
-	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
-
-	root := createGroup(t, client, a, "Root", false, nil)
-	group := root
-	ids := []int64{}
-
-	for i := 0; i < auth.GroupTreeMaxDepth+3; i++ {
-		next := createGroup(t, client, a, fmt.Sprintf("Level %d", i+1), false, &group.ID)
-		ids = append(ids, next.ID)
-		group = next
-	}
-
-	descendants, err := tenancyRun2(t, client, a, func(ctx context.Context) ([]int64, error) {
-		return auth.GroupTreeDescendants(ctx, root.ID)
-	})
-	if err != nil {
-		t.Fatalf("walking the chain: %v", err)
-	}
-
-	want := ids[:auth.GroupTreeMaxDepth]
-	if !sameIDs(descendants, want) {
-		t.Errorf("the chain's descendants = %v, want the first %d", descendants, auth.GroupTreeMaxDepth)
-	}
-}
-
-// TestGroupTreeManyGroups proves the many-root walk: the descendants of
-// several groups come back together, without the groups themselves.
-func TestGroupTreeManyGroups(t *testing.T) {
-	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
-
-	first := createGroup(t, client, a, "First", false, nil)
-	second := createGroup(t, client, a, "Second", false, nil)
-	firstChild := createGroup(t, client, a, "First child", false, &first.ID)
-	secondChild := createGroup(t, client, a, "Second child", false, &second.ID)
-
-	descendants, err := tenancyRun2(t, client, a, func(ctx context.Context) ([]int64, error) {
-		return auth.GroupTreeDescendantsOfMany(ctx, []int64{first.ID, second.ID})
-	})
-	if err != nil {
-		t.Fatalf("walking the groups: %v", err)
-	}
-	if !sameIDs(descendants, []int64{firstChild.ID, secondChild.ID}) {
-		t.Errorf("the descendants = %v, want the two children", descendants)
 	}
 }
 
