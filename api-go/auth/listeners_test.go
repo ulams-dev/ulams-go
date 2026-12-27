@@ -19,7 +19,6 @@ import (
 	"app/compat"
 	"app/models"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -143,7 +142,7 @@ func createDeviceAuthorization(t *testing.T, client *laraveltest.Client, tenant 
 // is removed, the email is anonymised and the user data is masked.
 func TestAccountDeletedEventFiresOnSoftDelete(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := newListenerUser(t, client, a, "delete.me@a.test", "secret")
 	tokenID := createAccessTokenRows(t, client, a, user.ID)
@@ -223,7 +222,7 @@ func TestAccountDeletedEventFiresOnSoftDelete(t *testing.T) {
 // RevokeUserTokens listener revokes the user's tokens.
 func TestAccountBlockedEventFiresOnDeactivation(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := newListenerUser(t, client, a, "block.me@a.test", "secret")
 	tokenID := createAccessTokenRows(t, client, a, user.ID)
@@ -258,7 +257,7 @@ func TestAccountBlockedEventFiresOnDeactivation(t *testing.T) {
 // mail, and a verified user or a switched-off listener queues nothing.
 func TestSendEmailVerificationNotificationSendsTheMail(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	sent := notificationtest.New(client)
 
@@ -311,7 +310,7 @@ func TestSendEmailVerificationNotificationSendsTheMail(t *testing.T) {
 // URL, and the switch takes the listener over.
 func TestCreatePasswordResetTokenStoresTokenAndSendsTheMail(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	sent := notificationtest.New(client)
 
@@ -383,7 +382,7 @@ func TestCreatePasswordResetTokenStoresTokenAndSendsTheMail(t *testing.T) {
 // not appear in tenant b.
 func TestAuthListenerDataIsIsolatedBetweenTenants(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	userA := newListenerUser(t, client, a, "isolate.a@a.test", "secret")
 	tokenID := createAccessTokenRows(t, client, a, userA.ID)

@@ -14,7 +14,6 @@ import (
 	"app/auth"
 	"app/passport"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -56,7 +55,7 @@ func runValue[T any](client *laraveltest.Client, tenant tenancy.Tenant, fn func(
 // consumed; a second poll and an unknown code answer expired_token.
 func TestDeviceAuthorizationServiceRunsTheDeviceFlow(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createUser(t, client, a, "Alice")
@@ -253,7 +252,7 @@ func TestDeviceAuthorizationServiceRunsTheDeviceFlow(t *testing.T) {
 // not intersect the requested ones and an invalid approved scope answer 422.
 func TestDeviceAuthorizationServiceDeniesAndRejects(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createUser(t, client, a, "Alice")
@@ -354,7 +353,7 @@ func TestDeviceAuthorizationServiceDeniesAndRejects(t *testing.T) {
 // code finds nothing any more.
 func TestDeviceAuthorizationServiceExpiresPendingAuthorizations(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	svc := auth.NewDeviceAuthorizationService()
@@ -404,7 +403,7 @@ func TestDeviceAuthorizationServiceExpiresPendingAuthorizations(t *testing.T) {
 // ago are deleted and the fresh ones survive.
 func TestDeviceAuthorizationServicePrune(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createUser(t, client, a, "Alice")
@@ -551,7 +550,7 @@ func TestDeviceAuthorizationServicePrune(t *testing.T) {
 // client name is tag-stripped and truncated to 100 characters.
 func TestDeviceAuthorizationServiceValidatesStart(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	svc := auth.NewDeviceAuthorizationService()
@@ -607,7 +606,7 @@ func TestDeviceAuthorizationServiceValidatesStart(t *testing.T) {
 // way round.
 func TestDeviceAuthorizationsAndTokensAreInvisibleAcrossTenants(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	setupTokenTenant(t, client, &b)
 

@@ -15,7 +15,6 @@ import (
 
 	"app/auth"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -94,7 +93,7 @@ func errorsAsLoginHandoff(err error, target **auth.LoginHandoffError) bool {
 // state answer the PHP reasons.
 func TestLoginHandoffStateRoundTrip(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	state := startHandoffState(t, client, a, "A.Test")
 
@@ -210,7 +209,7 @@ func TestLoginHandoffStateRoundTrip(t *testing.T) {
 // verifies (the key is the shared application key) but the row is not there.
 func TestLoginHandoffStatesAreInvisibleAcrossTenants(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	state := startHandoffState(t, client, a, "a.test")
 
@@ -230,7 +229,7 @@ func TestLoginHandoffStatesAreInvisibleAcrossTenants(t *testing.T) {
 // a wrong host, an unknown code and a malformed code answer the PHP reasons.
 func TestLoginHandoffCodeIssueAndRedeem(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	svc := auth.NewLoginHandoffService()
 
 	state := startHandoffState(t, client, a, "a.test")
@@ -330,7 +329,7 @@ func TestLoginHandoffCodeIssueAndRedeem(t *testing.T) {
 // survives.
 func TestLoginHandoffPrune(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	svc := auth.NewLoginHandoffService()
 
 	state := startHandoffState(t, client, a, "a.test")

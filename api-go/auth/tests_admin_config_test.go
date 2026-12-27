@@ -174,7 +174,7 @@ func assertConfigValue(t *testing.T, fullKey string, got, want any) {
 // endpoint answers the new public values.
 func TestAdministrableConfigApi(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{"CONFIG_USE_DATABASE": "true"}))
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")

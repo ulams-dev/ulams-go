@@ -101,7 +101,7 @@ func denyDeviceRequest(t *testing.T, client *laraveltest.Client, host, userCode,
 // longer pending answers the 404.
 func TestShowDeviceRequestShowsThePendingRequest(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	_, token := newUserTokenUser(t, client, a, "Alice", "alice@test")
 
@@ -170,7 +170,7 @@ func TestShowDeviceRequestShowsThePendingRequest(t *testing.T) {
 // InvalidArgumentException does.
 func TestApproveDeviceRequestMintsTheToken(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	_, token := newUserTokenUser(t, client, a, "Alice", "alice@test")
 
@@ -230,7 +230,7 @@ func TestApproveDeviceRequestMintsTheToken(t *testing.T) {
 // approve answers the 404.
 func TestDenyDeviceRequestDeniesTheRequest(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	_, token := newUserTokenUser(t, client, a, "Alice", "alice@test")
 
@@ -273,7 +273,7 @@ func TestDenyDeviceRequestDeniesTheRequest(t *testing.T) {
 // rows.
 func TestDeviceApprovalTwoTenantIsolation(t *testing.T) {
 	client := deviceClient(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 	_, tokenA := newUserTokenUser(t, client, a, "Alice", "alice@a.test")

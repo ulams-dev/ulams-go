@@ -9,7 +9,6 @@ import (
 
 	"app/auth"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -27,7 +26,7 @@ import (
 // testThreeLevelTreeReturnsAllDescendants.
 func TestGroupTreeDescendants(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	root := createGroup(t, client, a, "Root", false, nil)
 	child := createGroup(t, client, a, "Child", false, &root.ID)
@@ -63,7 +62,7 @@ func TestGroupTreeDescendants(t *testing.T) {
 // testCycleTerminates.
 func TestGroupTreeCycleTerminates(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	first := createGroup(t, client, a, "A", false, nil)
 	second := createGroup(t, client, a, "B", false, &first.ID)
@@ -103,7 +102,7 @@ func TestGroupTreeCycleTerminates(t *testing.T) {
 // testDepthIsLimited.
 func TestGroupTreeDepthIsLimited(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	root := createGroup(t, client, a, "Root", false, nil)
 	group := root
@@ -133,7 +132,7 @@ func TestGroupTreeDepthIsLimited(t *testing.T) {
 // testManyGroupsAreWalkedTogether.
 func TestGroupTreeManyGroups(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	first := createGroup(t, client, a, "First", false, nil)
 	second := createGroup(t, client, a, "Second", false, nil)

@@ -21,7 +21,6 @@ import (
 	"app/models"
 	"app/permissions"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -88,7 +87,7 @@ func tokenRevoked(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenan
 // plus the margin go, the recent rows stay.
 func TestPruneAgentAuditDeletesOldRows(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	now := time.Now()
 	old := now.AddDate(0, 0, -400)
@@ -174,7 +173,7 @@ func TestPruneAgentAuditDeletesOldRows(t *testing.T) {
 // expired for over a day are deleted.
 func TestPruneDeviceAuthorizations(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	now := time.Now()
 
@@ -240,7 +239,7 @@ func TestPruneDeviceAuthorizations(t *testing.T) {
 // more than a day ago are deleted, the recent ones stay.
 func TestPruneLoginHandoff(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	now := time.Now()
 
@@ -323,7 +322,7 @@ func TestPruneLoginHandoff(t *testing.T) {
 // tutor 9 and the student 7, and running it twice changes nothing.
 func TestAuthPermissionSeederGrantsAndIsIdempotent(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		return auth.SeedAuthPermissions(ctx)
@@ -426,7 +425,7 @@ type countsType struct {
 // 5 groups and 5 members per group.
 func TestUserGroupsSeederFillsDemoData(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		return auth.SeedUserGroups(ctx)
@@ -472,7 +471,7 @@ func TestUserGroupsSeederFillsDemoData(t *testing.T) {
 // onboarding state, and the workbook writes.
 func TestUsersExportProducesTheRows(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	age := int64(34)
 	gender := int64(1)
@@ -583,7 +582,7 @@ func TestUsersExportProducesTheRows(t *testing.T) {
 // the admin role.
 func TestCreateAdminCreatesTheAdminAccount(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	output := runAuthCommand(t, client, a, &auth.CreateAdminCommand{}, "admin@ulams.test\nsecret123\n")
 	if !strings.Contains(output, "Admin account created and admin roles have been assigned.") {
@@ -621,7 +620,7 @@ func TestCreateAdminCreatesTheAdminAccount(t *testing.T) {
 // that does not comply is refused and the command asks again.
 func TestCreateAdminRejectsShortPasswords(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	// The first answer is too short ("abc"), the second complies.
 	output := runAuthCommand(t, client, a, &auth.CreateAdminCommand{}, "admin@ulams.test\nabc\nsecret123\n")
@@ -640,7 +639,7 @@ func TestCreateAdminRejectsShortPasswords(t *testing.T) {
 // is out of date.
 func TestExportTokenScopesWritesAndChecks(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	path := filepath.Join(t.TempDir(), "token-scopes.json")
 	original := auth.TokenScopesPath

@@ -19,7 +19,6 @@ import (
 	"app/models"
 	"app/passport"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -91,7 +90,7 @@ func createAccessToken(t *testing.T, client *laraveltest.Client, tenant tenancy.
 // databases the tenancytest helper provisions.
 func TestAuthMigrationsCreateThePHPTables(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	want := map[string][]string{
 		"category_user":         {"category_id", "created_at", "updated_at", "user_id"},
@@ -175,7 +174,7 @@ func TestAuthMigrationsCreateThePHPTables(t *testing.T) {
 // stored data survives the second run untouched.
 func TestAuthMigrationsAreIdempotent(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	var group auth.Group
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
@@ -231,7 +230,7 @@ func TestAuthMigrationsAreIdempotent(t *testing.T) {
 // primary keys address their rows, and the unique indexes reject duplicates.
 func TestTheAuthModelsRoundTrip(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	owner := createUser(t, client, a, "Alice")
 	tokenID := createAccessToken(t, client, a)
 
@@ -526,7 +525,7 @@ func TestTheAuthModelsRoundTrip(t *testing.T) {
 // the PHP model's updating(fn () => false).
 func TestAgentAuditLogRowsAreImmutable(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	var log auth.AgentAuditLog
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
@@ -552,7 +551,7 @@ func TestAgentAuditLogRowsAreImmutable(t *testing.T) {
 // table.
 func TestTheAuthUserEmbedsTheCoreUser(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	var group auth.Group
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
@@ -626,7 +625,7 @@ func TestTheAuthUserEmbedsTheCoreUser(t *testing.T) {
 // queries come back empty on b's database.
 func TestAuthDataIsInvisibleAcrossTenants(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	ownerA := createUser(t, client, a, "Alice")
 	var groupA auth.Group

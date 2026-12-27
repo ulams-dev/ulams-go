@@ -100,7 +100,7 @@ func countUsers(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant,
 // feature flags, behind the success envelope.
 func TestMetaAnswersTheCapabilityDocument(t *testing.T) {
 	client := tests.New(t)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 
 	res := client.Do(apiRequest(http.MethodGet, "/api/meta", tenancytest.HostA, "", nil))
 	res.AssertOK()
@@ -123,7 +123,7 @@ func TestMetaAnswersTheCapabilityDocument(t *testing.T) {
 // event fires and the response answers the PHP success envelope (no data).
 func TestRegisterCreatesTheUser(t *testing.T) {
 	client := handlerClient(t, map[string]any{"ulams_auth.registration": "enabled"})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client)
 
 	res := client.Do(apiRequest(http.MethodPost, "/api/auth/register", tenancytest.HostA, "", registerBody("alice@a.test")))
@@ -146,7 +146,7 @@ func TestRegisterCreatesTheUser(t *testing.T) {
 // ulams_auth.registration carries the disabled value.
 func TestRegisterRefusesWhenDisabled(t *testing.T) {
 	client := handlerClient(t, map[string]any{"ulams_auth.registration": "disabled"})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	res := client.Do(apiRequest(http.MethodPost, "/api/auth/register", tenancytest.HostA, "", registerBody("alice@a.test")))
 	res.AssertForbidden()
@@ -161,7 +161,7 @@ func TestRegisterRefusesWhenDisabled(t *testing.T) {
 // answers the Laravel validation 422.
 func TestRegisterValidationErrors(t *testing.T) {
 	client := handlerClient(t, map[string]any{"ulams_auth.registration": "enabled"})
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 
 	// A missing first_name and a malformed email.
 	invalid := client.Do(apiRequest(http.MethodPost, "/api/auth/register", tenancytest.HostA, "", map[string]any{
@@ -193,7 +193,7 @@ func TestRegisterValidationErrors(t *testing.T) {
 // fires.
 func TestLoginAnswersTheToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	createServiceUser(t, client, a, "Alice", "alice@a.test", "secret", true, true)
 	dispatched := eventtest.New(client)
@@ -218,7 +218,7 @@ func TestLoginAnswersTheToken(t *testing.T) {
 // for every Exception.
 func TestLoginWrongPassword(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	createServiceUser(t, client, a, "Alice", "alice@a.test", "secret", true, true)
 
@@ -237,7 +237,7 @@ func TestLoginWrongPassword(t *testing.T) {
 // the success message; the revoked token no longer authenticates.
 func TestLogoutRevokesTheToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	createServiceUser(t, client, a, "Alice", "alice@a.test", "secret", true, true)
 	dispatched := eventtest.New(client)
@@ -276,7 +276,7 @@ func TestTenantIsolationForPublicHandlers(t *testing.T) {
 		"ulams_auth.registration":        "enabled",
 		"ulams_auth.auto_verified_email": "enabled",
 	})
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	setupTokenTenant(t, client, &b)
 

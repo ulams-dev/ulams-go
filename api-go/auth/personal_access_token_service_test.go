@@ -21,7 +21,6 @@ import (
 	"app/auth"
 	"app/passport"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -129,7 +128,7 @@ func serviceError(t *testing.T, err error) (int, string) {
 // process-wide passport.PersonalAccessTokensExpireIn is restored afterwards.
 func TestPersonalAccessTokenServiceIssuesScopedTokens(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createUser(t, client, a, "Alice")
@@ -207,7 +206,7 @@ func TestPersonalAccessTokenServiceIssuesScopedTokens(t *testing.T) {
 // of them writes a row.
 func TestPersonalAccessTokenServiceValidatesItsArguments(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createUser(t, client, a, "Alice")
@@ -308,7 +307,7 @@ func TestPersonalAccessTokenServiceValidatesItsArguments(t *testing.T) {
 // active tokens per user; a revoked token frees a slot.
 func TestPersonalAccessTokenServiceEnforcesTheActiveTokenLimit(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createUser(t, client, a, "Alice")
@@ -368,7 +367,7 @@ func TestPersonalAccessTokenServiceEnforcesTheActiveTokenLimit(t *testing.T) {
 // and SetRateLimit sets and clears the per-minute limit.
 func TestPersonalAccessTokenServiceListsRevokesAndRateLimits(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	alice := createUser(t, client, a, "Alice")
@@ -490,7 +489,7 @@ func TestPersonalAccessTokenServiceListsRevokesAndRateLimits(t *testing.T) {
 // and the user agent of a device authorization to 255.
 func TestPersonalAccessTokenServiceTruncatesTheNames(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createUser(t, client, a, "Alice")

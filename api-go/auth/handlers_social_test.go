@@ -190,7 +190,7 @@ func findUserByEmail(t *testing.T, client *laraveltest.Client, tenant tenancy.Te
 // carrying the signed state, keeping the return URL server-side.
 func TestSocialRedirectSendsTheBrowserToTheProvider(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	state := startSocialLoginHTTP(t, client, tenancytest.HostA, "google", socialReturnURL)
@@ -229,7 +229,7 @@ func TestSocialRedirectSendsTheBrowserToTheProvider(t *testing.T) {
 // return URL each answer the 422 validation shape, and no state is started.
 func TestSocialRedirectRefusesBadInput(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	// An unknown provider.
@@ -282,7 +282,7 @@ func TestSocialRedirectRefusesBadInput(t *testing.T) {
 // resource; and the code works only once.
 func TestSocialCallbackNewUserExchangeMintsToken(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	auth.Socialite = &fakeSocialite{user: &auth.ProviderUser{
 		ID: "g-new", Email: socialPtr("newuser@gmail.com"), Name: "New User", Verified: true,
@@ -327,7 +327,7 @@ func TestSocialCallbackNewUserExchangeMintsToken(t *testing.T) {
 // the code without creating a second user.
 func TestSocialCallbackReusesAnExistingSocialAccount(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createSocialUser(t, client, a, "Jane Doe", "someone@gmail.com", true)
 	createSocialAccountRow(t, client, a, user.ID, "google", "g-existing")
 	auth.Socialite = &fakeSocialite{user: &auth.ProviderUser{
@@ -355,7 +355,7 @@ func TestSocialCallbackReusesAnExistingSocialAccount(t *testing.T) {
 // pre-user token, not a Passport token.
 func TestSocialCallbackPreUserFlow(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	auth.Socialite = &fakeSocialite{user: &auth.ProviderUser{ID: "g-pre", Name: "Pre User"}}
 
@@ -401,7 +401,7 @@ func TestSocialCallbackPreUserFlow(t *testing.T) {
 // for; an untrusted domain answers the link_required reason.
 func TestSocialCallbackLinksByTrustedDomainOnly(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	// The trusted domain: google vouches for a gmail.com address the owner
 	// already holds — the account is linked and the code answered.
@@ -445,7 +445,7 @@ func TestSocialCallbackLinksByTrustedDomainOnly(t *testing.T) {
 // the 400 the PHP controller maps the LoginHandoffException to.
 func TestSocialCallbackProviderErrorAndBadState(t *testing.T) {
 	client := socialClient(t)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 
 	// A denied consent: the callback carries the provider's error parameter.
 	auth.Socialite = &fakeSocialite{user: &auth.ProviderUser{ID: "g-denied", Name: "Denied"}}
@@ -482,7 +482,7 @@ func TestSocialCallbackProviderErrorAndBadState(t *testing.T) {
 // verifier cannot redeem it afterwards.
 func TestSocialExchangeRefusesAWrongVerifier(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	user := createSocialUser(t, client, a, "Jane Doe", "x@gmail.com", true)
 	createSocialAccountRow(t, client, a, user.ID, "google", "g-verifier")
@@ -505,7 +505,7 @@ func TestSocialExchangeRefusesAWrongVerifier(t *testing.T) {
 // missing code or a malformed verifier answers the 422 validation shape.
 func TestSocialExchangeValidation(t *testing.T) {
 	client := socialClient(t)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	res := client.Do(apiRequest(http.MethodPost, "/api/auth/social/exchange", tenancytest.HostA, "", map[string]any{
@@ -531,7 +531,7 @@ func TestSocialExchangeValidation(t *testing.T) {
 // carrying the pre-user's name.
 func TestCompleteSocialDataCreatesTheUser(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	preUser := createPreUserRow(t, client, a, "pre-token-abc", "google", "g-complete")
 
 	res := client.Do(apiRequest(http.MethodPost, "/api/auth/social/complete/"+preUser.Token, tenancytest.HostA, "", map[string]any{
@@ -575,7 +575,7 @@ func TestCompleteSocialDataCreatesTheUser(t *testing.T) {
 // maps the AuthException to, and no account is created.
 func TestCompleteSocialDataRefusesAnExpiredToken(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	preUser := createPreUserRow(t, client, a, "pre-token-old", "google", "g-expired")
 
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
@@ -605,7 +605,7 @@ func TestCompleteSocialDataRefusesAnExpiredToken(t *testing.T) {
 // un-allow-listed return URL each answer the 422 validation shape.
 func TestCompleteSocialDataValidation(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	preUser := createPreUserRow(t, client, a, "pre-token-val", "google", "g-val")
 	createSocialUser(t, client, a, "Taken User", "taken@example.test", true)
 
@@ -645,7 +645,7 @@ func TestCompleteSocialDataValidation(t *testing.T) {
 // tenant.
 func TestSocialHandlersTenantIsolation(t *testing.T) {
 	client := socialClient(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	setupTokenTenant(t, client, &b)
 

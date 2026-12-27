@@ -57,7 +57,7 @@ func adminListTokens(t *testing.T, client *laraveltest.Client, host, token, quer
 // non-admin is denied (403).
 func TestAdminTokensList(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	alice, aliceToken := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -112,7 +112,7 @@ func TestAdminTokensList(t *testing.T) {
 // token through the admin route.
 func TestAdminTokensRevoke(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	_, ownerToken := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -166,7 +166,7 @@ func TestAdminTokensRevoke(t *testing.T) {
 // the invalid limit answers the 422.
 func TestAdminTokensUpdate(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	_, ownerToken := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -217,7 +217,7 @@ func TestAdminTokensUpdate(t *testing.T) {
 // (404, the token does not exist in tenant b's database).
 func TestAdminTokensTwoTenantIsolation(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

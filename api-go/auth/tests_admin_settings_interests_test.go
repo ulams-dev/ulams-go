@@ -39,7 +39,7 @@ import (
 // object with both settings the test creates.
 func TestGetSettings(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -71,7 +71,7 @@ func TestGetSettings(t *testing.T) {
 // answers false.
 func TestGetBooleanSettings(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -104,7 +104,7 @@ func TestGetBooleanSettings(t *testing.T) {
 // carries the patch.
 func TestPatchSettings(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -163,7 +163,7 @@ func TestPatchSettings(t *testing.T) {
 // replaced ones are gone.
 func TestPutSettings(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -208,7 +208,7 @@ func TestPutSettings(t *testing.T) {
 // objects with both categories the student holds.
 func TestGetInterests(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken, student := setupAdminInterestsTenant(t, client, &a)
 
@@ -239,7 +239,7 @@ func TestGetInterests(t *testing.T) {
 // port/packages/auth/deviations.md.
 func TestAdminUpdateInterests(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken, student := setupAdminInterestsTenant(t, client, &a)
 
@@ -284,7 +284,7 @@ func TestAdminUpdateInterests(t *testing.T) {
 // interests carry the attach order.
 func TestAddInterest(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken, student := setupAdminInterestsTenant(t, client, &a)
 
@@ -331,7 +331,7 @@ func TestAddInterest(t *testing.T) {
 // interest after.
 func TestRemoveInterest(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken, student := setupAdminInterestsTenant(t, client, &a)
 
@@ -374,7 +374,7 @@ func TestRemoveInterest(t *testing.T) {
 // user without settings.
 func TestUserSettingsApiIsInvisibleAcrossTenants(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

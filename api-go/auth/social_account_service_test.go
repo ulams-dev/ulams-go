@@ -119,7 +119,7 @@ func createSocialUser(t *testing.T, client *laraveltest.Client, tenant tenancy.T
 // return URL answers the *auth.InvalidReturnUrlError.
 func TestSocialAccountServiceStartLogin(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	svc := auth.NewSocialAccountService(&fakeSocialite{})
 
@@ -179,7 +179,7 @@ func TestSocialAccountServiceStartLogin(t *testing.T) {
 // complete=true; the exchange then mints the Passport token.
 func TestSocialAccountServiceHandleCallbackCreatesAndLinksUser(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	email := "New.User@Example.COM"
@@ -258,7 +258,7 @@ func TestSocialAccountServiceHandleCallbackCreatesAndLinksUser(t *testing.T) {
 // the same user.
 func TestSocialAccountServiceHandleCallbackReusesSocialAccount(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	email := "known@example.com"
 	fake := &fakeSocialite{
@@ -314,7 +314,7 @@ func TestSocialAccountServiceHandleCallbackReusesSocialAccount(t *testing.T) {
 // and burns the pre-user.
 func TestSocialAccountServiceHandleCallbackPreUserFlow(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	svc := auth.NewSocialAccountService(&fakeSocialite{
 		user: &auth.ProviderUser{ID: "g-pre", Name: "Pre User", Verified: false},
@@ -423,7 +423,7 @@ func TestSocialAccountServiceHandleCallbackPreUserFlow(t *testing.T) {
 // (the password dropped, the email verified).
 func TestSocialAccountServiceTrustedDomainRule(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	createSocialUser(t, client, a, "Alice", "alice@gmail.com", false)
 	createSocialUser(t, client, a, "Bob", "bob@example.com", false)
@@ -507,7 +507,7 @@ func TestSocialAccountServiceTrustedDomainRule(t *testing.T) {
 // verifier is refused (bad_verifier).
 func TestSocialAccountServiceExchangeRefusals(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	email := "exchange@example.com"
@@ -563,7 +563,7 @@ func TestSocialAccountServiceExchangeRefusals(t *testing.T) {
 // the *auth.TokenExpiredError.
 func TestSocialAccountServiceCompleteDataTokenExpiry(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	svc := auth.NewSocialAccountService(&fakeSocialite{
 		user: &auth.ProviderUser{ID: "g-old", Name: "Old User", Verified: false},
@@ -611,7 +611,7 @@ func TestSocialAccountServiceCompleteDataTokenExpiry(t *testing.T) {
 // pre-user token is unknown to b.
 func TestSocialAccountServiceTenantIsolation(t *testing.T) {
 	client := socialClient(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	setupTokenTenant(t, client, &b)
 

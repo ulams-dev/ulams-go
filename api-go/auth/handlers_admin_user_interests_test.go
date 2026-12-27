@@ -122,7 +122,7 @@ func setupAdminInterestsTenant(t *testing.T, client *laraveltest.Client, tenant 
 // 422.
 func TestAdminUserInterestsList(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken, student := setupAdminInterestsTenant(t, client, &a)
 
@@ -163,7 +163,7 @@ func TestAdminUserInterestsList(t *testing.T) {
 // without user-interest_update is refused.
 func TestAdminUserInterestsUpdate(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken, student := setupAdminInterestsTenant(t, client, &a)
 
@@ -226,7 +226,7 @@ func TestAdminUserInterestsUpdate(t *testing.T) {
 // id the categories contract does not confirm answers the 422.
 func TestAdminUserInterestsAdd(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken, student := setupAdminInterestsTenant(t, client, &a)
 
@@ -267,7 +267,7 @@ func TestAdminUserInterestsAdd(t *testing.T) {
 // categories contract does not confirm answers the 422.
 func TestAdminUserInterestsDelete(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken, student := setupAdminInterestsTenant(t, client, &a)
 
@@ -306,7 +306,7 @@ func TestAdminUserInterestsDelete(t *testing.T) {
 // for a user without interests.
 func TestAdminUserInterestsAreInvisibleAcrossTenants(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	_, tokenA, studentA := setupAdminInterestsTenant(t, client, &a)
 

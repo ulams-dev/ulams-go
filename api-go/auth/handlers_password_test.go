@@ -106,7 +106,7 @@ func issueUserToken(t *testing.T, client interface{ Context() context.Context },
 // ResetPassword mail.
 func TestForgotPasswordSendsTheResetMail(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 	sent := notificationtest.New(client)
 
@@ -143,7 +143,7 @@ func TestForgotPasswordSendsTheResetMail(t *testing.T) {
 // whether the account exists, and no mail goes out.
 func TestForgotPasswordUnknownEmailAnswersTheSame(t *testing.T) {
 	client := handlerClient(t, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	sent := notificationtest.New(client)
 
 	res := client.Do(apiRequest(http.MethodPost, "/api/auth/password/forgot", tenancytest.HostA, "", map[string]any{
@@ -162,7 +162,7 @@ func TestForgotPasswordUnknownEmailAnswersTheSame(t *testing.T) {
 // replaced and the token cleared.
 func TestResetPasswordWithValidToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 	setResetToken(t, client, a, user.ID, "reset-token-123")
 
@@ -198,7 +198,7 @@ func TestResetPasswordWithValidToken(t *testing.T) {
 // maps the AuthorizationException to.
 func TestResetPasswordWithWrongToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 	setResetToken(t, client, a, user.ID, "reset-token-123")
 
@@ -217,7 +217,7 @@ func TestResetPasswordWithWrongToken(t *testing.T) {
 // user's email_verified_at.
 func TestVerifyEmailWithValidSignature(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 
 	path := "/api/auth/email/verify/" + strconv.FormatInt(user.ID, 10) + "/" + sha1Of("alice@a.test")
@@ -236,7 +236,7 @@ func TestVerifyEmailWithValidSignature(t *testing.T) {
 // endpoint still answers the success envelope the PHP controller does.
 func TestVerifyEmailWithBadSignature(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 
 	path := "/api/auth/email/verify/" + strconv.FormatInt(user.ID, 10) + "/" + sha1Of("other@a.test")
@@ -255,7 +255,7 @@ func TestVerifyEmailWithBadSignature(t *testing.T) {
 // listener queues the verification mail.
 func TestResendEmailVerificationQueuesTheMail(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	target := createAuthUser(t, client, a, "Alice", "alice@a.test")
 	token := issueUserToken(t, client, a, &target)
@@ -276,7 +276,7 @@ func TestResendEmailVerificationQueuesTheMail(t *testing.T) {
 // the seventh request within the minute answers 429.
 func TestResendEmailVerificationThrottle(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	target := createAuthUser(t, client, a, "Alice", "alice@a.test")
 	token := issueUserToken(t, client, a, &target)
@@ -305,7 +305,7 @@ func TestResendEmailVerificationThrottle(t *testing.T) {
 // address lives in both databases, each with its own reset token.
 func TestTenantIsolationForPasswordHandlers(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	userA := createAuthUser(t, client, a, "Alice", "same@example.com")
 	userB := createAuthUser(t, client, b, "Bob", "same@example.com")

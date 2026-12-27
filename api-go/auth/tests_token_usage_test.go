@@ -50,7 +50,7 @@ func mintUsage(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant, 
 // response, so it shows up in the next read.
 func TestEveryRequestWithAScopedTokenIsCountedPerDay(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	// Midday: the per-day bucket must not depend on a request crossing
@@ -97,7 +97,7 @@ func TestEveryRequestWithAScopedTokenIsCountedPerDay(t *testing.T) {
 // made with the plain login token counts in no token's bucket.
 func TestRequestsWithoutAScopedTokenAreNotCounted(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	_, loginUser := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")
@@ -123,7 +123,7 @@ func TestRequestsWithoutAScopedTokenAreNotCounted(t *testing.T) {
 // reports the limiter's current window.
 func TestRateLimitedRequestsAreCountedSeparatelyAndTheWindowIsReported(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, loginUser := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")
@@ -161,7 +161,7 @@ func TestRateLimitedRequestsAreCountedSeparatelyAndTheWindowIsReported(t *testin
 // the 404, an out-of-range days answers the 422 and a guest the 401.
 func TestOnlyTheOwnerOrAnAdminReadsUsage(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	owner, ownerLogin := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")
@@ -200,7 +200,7 @@ func TestOnlyTheOwnerOrAnAdminReadsUsage(t *testing.T) {
 // and the current pseudo-token answers the 404.
 func TestTheRateLimitCanBeChangedAndRemoved(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	owner, ownerLogin := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")
@@ -252,7 +252,7 @@ func TestTheRateLimitCanBeChangedAndRemoved(t *testing.T) {
 // limit; the missing scope is tokens:write.
 func TestATokenCannotRaiseItsOwnLimitWithoutTheTokensWriteScope(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, _ := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")

@@ -34,7 +34,7 @@ import (
 // user without the create permission is refused.
 func TestUserGroupCreate(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -121,7 +121,7 @@ func TestUserGroupCreate(t *testing.T) {
 // permission is refused.
 func TestUserGroupUpdate(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -210,7 +210,7 @@ func TestUserGroupUpdate(t *testing.T) {
 // permission is refused.
 func TestUserGroupDelete(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -295,7 +295,7 @@ func TestUserGroupDelete(t *testing.T) {
 // answers the 404 — and tenant b's create lands in its own database only.
 func TestUserGroupWriteHandlersAreInvisibleAcrossTenants(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

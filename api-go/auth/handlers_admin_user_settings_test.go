@@ -37,7 +37,7 @@ import (
 // and a missing user answers the UserNotFoundException's 422.
 func TestAdminUserSettingsList(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -95,7 +95,7 @@ func TestAdminUserSettingsList(t *testing.T) {
 // a user without user-setting_update is refused.
 func TestAdminUserSettingsPatch(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -166,7 +166,7 @@ func TestAdminUserSettingsPatch(t *testing.T) {
 // user without user-setting_update is refused.
 func TestAdminUserSettingsPut(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -229,7 +229,7 @@ func TestAdminUserSettingsPut(t *testing.T) {
 // for a user without settings.
 func TestAdminUserSettingsAreInvisibleAcrossTenants(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

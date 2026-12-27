@@ -188,7 +188,7 @@ func avatarPath(userID int64, fileName string) string {
 // avatar on the test's local fallback disk, which carries no public URL.
 func TestProfileUploadAvatarStoresTheFile(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupAvatarUser(t, client, a, "Alice", "alice@a.test", "secret",
 		string(auth.PermissionUserUpdateSelf))
@@ -223,7 +223,7 @@ func TestProfileUploadAvatarStoresTheFile(t *testing.T) {
 // "Avatar deleted" message.
 func TestProfileDeleteAvatarRemovesTheFile(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupAvatarUser(t, client, a, "Alice", "alice@a.test", "secret",
 		string(auth.PermissionUserUpdateSelf))
@@ -254,7 +254,7 @@ func TestProfileDeleteAvatarRemovesTheFile(t *testing.T) {
 // sendError carries.
 func TestProfileDeleteAvatarWithoutAnAvatar(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, token := setupAvatarUser(t, client, a, "Alice", "alice@a.test", "secret",
 		string(auth.PermissionUserUpdateSelf))
@@ -270,7 +270,7 @@ func TestProfileDeleteAvatarWithoutAnAvatar(t *testing.T) {
 // answers the 422 the PHP exception handler renders, and no file is stored.
 func TestProfileUploadAvatarRejectsANonImage(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupAvatarUser(t, client, a, "Alice", "alice@a.test", "secret",
 		string(auth.PermissionUserUpdateSelf))
@@ -295,7 +295,7 @@ func TestProfileUploadAvatarRejectsANonImage(t *testing.T) {
 // path_avatar; the deletion removes the file and clears the path.
 func TestAdminUploadsAndDeletesAnotherUserAvatar(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupAvatarTenant(t, client, &a)
 	admin, adminToken := newAvatarUser(t, client, a, "Audrey", "admin@a.test", "secret",
@@ -348,7 +348,7 @@ func TestAdminUploadsAndDeletesAnotherUserAvatar(t *testing.T) {
 // carries.
 func TestAdminAvatarStringPath(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupAvatarTenant(t, client, &a)
 	admin, adminToken := newAvatarUser(t, client, a, "Audrey", "admin@a.test", "secret",
@@ -409,7 +409,7 @@ func TestAdminAvatarStringPath(t *testing.T) {
 // carry answers the 422 UserNotFoundException the PHP authorize() throws.
 func TestAdminAvatarUnknownUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAvatarUser(t, client, a, "Audrey", "admin@a.test", "secret",
 		string(auth.PermissionUserUpdate))
@@ -431,7 +431,7 @@ func TestAdminAvatarUnknownUser(t *testing.T) {
 // disk, and tenant b's own upload lands on tenant b's disk.
 func TestAvatarTwoTenantIsolation(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	userA, tokenA := setupAvatarUser(t, client, a, "Alice", "alice@a.test", "secret",
 		string(auth.PermissionUserReadSelf), string(auth.PermissionUserUpdateSelf))

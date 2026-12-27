@@ -103,7 +103,7 @@ func findProfileUser(t *testing.T, client *laraveltest.Client, tenant tenancy.Te
 // the success envelope with the "My profile" message.
 func TestProfileMeReturnsTheSignedInUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupProfileUser(t, client, a, "Alice", "alice@a.test", "secret")
 
@@ -125,7 +125,7 @@ func TestProfileMeReturnsTheSignedInUser(t *testing.T) {
 // "Updated profile" message.
 func TestProfileUpdateChangesTheFields(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupProfileUser(t, client, a, "Alice", "alice@a.test", "secret")
 
@@ -172,7 +172,7 @@ func TestProfileUpdateAuthDataFiresAccountConfirmed(t *testing.T) {
 	client := handlerClient(t, map[string]any{
 		"ulams_auth.auto_verified_email": "enabled",
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupTokenTenant(t, client, &a)
 
@@ -210,7 +210,7 @@ func TestProfileUpdateAuthDataFiresAccountConfirmed(t *testing.T) {
 // is set on the user's row.
 func TestProfileUpdatePassword(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupProfileUser(t, client, a, "Alice", "alice@a.test", "secret")
 
@@ -252,7 +252,7 @@ func TestProfileUpdatePassword(t *testing.T) {
 // tenant b's token does not read tenant a's user.
 func TestTenantIsolationForProfileHandlers(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	userA, tokenA := setupProfileUser(t, client, a, "Alice", "alice@a.test", "secret")
 	userB, tokenB := setupProfileUser(t, client, b, "Bob", "bob@b.test", "secret")

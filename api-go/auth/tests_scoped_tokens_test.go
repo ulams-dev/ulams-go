@@ -186,7 +186,7 @@ func scopesEqual(got []any, want ...string) bool {
 // list answers the token without the secret.
 func TestCreateReturnsThePrefixedSecretOnceAndStoresNoSecret(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, loginUser := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -263,7 +263,7 @@ func TestCreateReturnsThePrefixedSecretOnceAndStoresNoSecret(t *testing.T) {
 // the '*' scope.
 func TestCreateValidation(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	_, loginUser := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -309,7 +309,7 @@ func TestTokenLimitPerUser(t *testing.T) {
 	t.Setenv("AUTH_MAX_TOKENS_PER_USER", "2")
 
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, loginUser := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -327,7 +327,7 @@ func TestTokenLimitPerUser(t *testing.T) {
 // middleware enforces the area and the read/write level per route.
 func TestScopesAreEnforcedPerAreaAndMethod(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	admin, _ := makeRoleUser(t, client, a, "Audrey", "admin@a.test", "admin")
@@ -363,7 +363,7 @@ func TestScopesAreEnforcedPerAreaAndMethod(t *testing.T) {
 // write scope covers the read of the same area.
 func TestWriteImpliesRead(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	admin, _ := makeRoleUser(t, client, a, "Audrey", "admin@a.test", "admin")
@@ -379,7 +379,7 @@ func TestWriteImpliesRead(t *testing.T) {
 // token list still needs its own scope.
 func TestIdentityEndpointsAreOpenToEveryScopedToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, _ := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -399,7 +399,7 @@ func TestIdentityEndpointsAreOpenToEveryScopedToken(t *testing.T) {
 // the kind, the agent name and the owner.
 func TestCurrentIsPublicAndDescribesTheToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, _ := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -421,7 +421,7 @@ func TestCurrentIsPublicAndDescribesTheToken(t *testing.T) {
 // scope map does not name is denied a scoped token (fail closed).
 func TestUnmappedRoutesAreDeniedFailClosed(t *testing.T) {
 	client := tests.New(t, withMiddlewareTestRoutes())
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, _ := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -439,7 +439,7 @@ func TestUnmappedRoutesAreDeniedFailClosed(t *testing.T) {
 // every scoped token, even a '*' one.
 func TestRoutesThatMintUnscopedCredentialsAreNeverAvailable(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, _ := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -461,7 +461,7 @@ func TestRoutesThatMintUnscopedCredentialsAreNeverAvailable(t *testing.T) {
 // unscoped with the '*' scopes.
 func TestUnscopedLoginTokensAreUnaffected(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, login := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -481,7 +481,7 @@ func TestUnscopedLoginTokensAreUnaffected(t *testing.T) {
 // prefixed secret and the bare JWT both authenticate.
 func TestBareJwtAndPrefixedTokensBothAuthenticate(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, _ := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -498,7 +498,7 @@ func TestBareJwtAndPrefixedTokensBothAuthenticate(t *testing.T) {
 // narrow, the user's permissions still apply.
 func TestScopesNeverWidenThePermissionsOfTheUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	student, _ := makeRoleUser(t, client, a, "Sam", "student@a.test", "student")
@@ -514,7 +514,7 @@ func TestScopesNeverWidenThePermissionsOfTheUser(t *testing.T) {
 // include_revoked list carries it as revoked.
 func TestRevokedTokensAreRefusedAndOwnersCanRevoke(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, loginUser := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -542,7 +542,7 @@ func TestRevokedTokensAreRefusedAndOwnersCanRevoke(t *testing.T) {
 // 404 and a malformed one the 404 too.
 func TestUsersCannotSeeOrRevokeEachOthersTokens(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	userA, _ := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -573,7 +573,7 @@ func TestUsersCannotSeeOrRevokeEachOthersTokens(t *testing.T) {
 // may revoke their own through the admin route; a guest is refused.
 func TestAdminListsAndRevokesEverythingStudentsAndGuestsCannot(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	student, loginStudent := makeRoleUser(t, client, a, "Sam", "student@a.test", "student")
@@ -618,7 +618,7 @@ func TestAdminListsAndRevokesEverythingStudentsAndGuestsCannot(t *testing.T) {
 // child token whose scopes it covers — an uncovered scope and '*' are refused.
 func TestATokenCannotGrantMoreThanItHas(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, _ := makeRoleUser(t, client, a, "Taylor", "taylor@a.test", "tutor")
@@ -646,7 +646,7 @@ func TestATokenCannotGrantMoreThanItHas(t *testing.T) {
 // duration, and never the request body.
 func TestMutationsAndPersonalDataReadsAreAudited(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	admin, _ := makeRoleUser(t, client, a, "Audrey", "admin@a.test", "admin")
@@ -744,7 +744,7 @@ func TestMutationsAndPersonalDataReadsAreAudited(t *testing.T) {
 // audited too.
 func TestScopeDenialsAreAuditedToo(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	admin, _ := makeRoleUser(t, client, a, "Audrey", "admin@a.test", "admin")
@@ -769,7 +769,7 @@ func TestScopeDenialsAreAuditedToo(t *testing.T) {
 // non-admin is refused; a bad date range is a 422.
 func TestAdminReadsTheAuditLogWithFilters(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	admin, loginAdmin := makeRoleUser(t, client, a, "Audrey", "admin@a.test", "admin")
@@ -808,7 +808,7 @@ func TestAdminReadsTheAuditLogWithFilters(t *testing.T) {
 // prune command deletes the audit rows older than the retention period.
 func TestAuditRowsArePrunedAfterTheRetentionPeriod(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	insertAuditRows(t, client, a,
@@ -836,7 +836,7 @@ func TestAuditRowsArePrunedAfterTheRetentionPeriod(t *testing.T) {
 // with the rate_limited envelope.
 func TestPerTokenRateLimit(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, _ := makeRoleUser(t, client, a, "Alice", "alice@a.test", "student")
@@ -858,7 +858,7 @@ func TestPerTokenRateLimit(t *testing.T) {
 // the feature flags; on a platform host the kind is platform.
 func TestMetaDescribesTheHost(t *testing.T) {
 	client := handlerClient(t, nil)
-	tenancytest.TwoTenants(t, client)
+	twoTenants(t, client)
 
 	res := client.Do(apiRequest(http.MethodGet, "/api/meta", tenancytest.HostA, "", nil))
 	res.AssertOK()
@@ -886,7 +886,7 @@ func TestMetaDescribesTheHost(t *testing.T) {
 // databases leaving the platform host no tenant to post into.
 func TestPlatformHostsCapLifetimeAtThirtyDays(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	admin, _ := makeRoleUser(t, client, a, "Audrey", "admin@a.test", "admin")
@@ -919,7 +919,7 @@ func TestPlatformHostsCapLifetimeAtThirtyDays(t *testing.T) {
 // echoed when it is a ULID, and replaced with a generated ULID otherwise.
 func TestRequestIdIsEchoedOrGenerated(t *testing.T) {
 	client := handlerClient(t, nil)
-	tenancytest.TwoTenants(t, client)
+	twoTenants(t, client)
 
 	id := "01JABCDEFGHJKMNPQRSTVWXYZ0"
 	echoed := client.Do(apiRequestWith(http.MethodGet, "/api/meta", tenancytest.HostA, "", map[string]string{"X-Request-Id": id}, nil))

@@ -48,7 +48,7 @@ func usageOf(t *testing.T, client *laraveltest.Client, host, token, tokenID, que
 // include_revoked list.
 func TestUserTokenManageRevoke(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	_, ownerToken := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -107,7 +107,7 @@ func TestUserTokenManageRevoke(t *testing.T) {
 // is denied (403).
 func TestUserTokenManageUpdate(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	_, ownerToken := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -186,7 +186,7 @@ func TestUserTokenManageUpdate(t *testing.T) {
 // as rate_limited, not as an error.
 func TestUserTokenManageUsage(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	owner, ownerToken := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -314,7 +314,7 @@ func TestUserTokenManageUsage(t *testing.T) {
 // token works on its own.
 func TestUserTokenManageTwoTenantIsolation(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

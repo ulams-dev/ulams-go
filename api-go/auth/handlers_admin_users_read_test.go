@@ -57,7 +57,7 @@ type userEnvelope struct {
 // and the invalid parameters answer the 422.
 func TestAdminUsersList(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -161,7 +161,7 @@ func TestAdminUsersList(t *testing.T) {
 // and a user without user_create is refused.
 func TestAdminUsersCreate(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -321,7 +321,7 @@ func TestAdminUsersCreate(t *testing.T) {
 // user_read is refused.
 func TestAdminUsersGet(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -381,7 +381,7 @@ func TestAdminUsersGet(t *testing.T) {
 // tenant a's user id answers the UserNotFoundException's 422.
 func TestAdminUsersAreInvisibleAcrossTenants(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

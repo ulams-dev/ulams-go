@@ -131,7 +131,7 @@ func rejectedReturnUrls() []string {
 // apps, answers 200 and dispatches the ForgotPassword event carrying it.
 func TestForgotPasswordAcceptsTheTenantsOwnApps(t *testing.T) {
 	client := returnUrlValidationClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.ForgotPasswordEvent{}))
 
 	user := createSocialUser(t, client, a, "Student", "student@a.test", true)
@@ -157,7 +157,7 @@ func TestForgotPasswordAcceptsTheTenantsOwnApps(t *testing.T) {
 // the 422 validation shape, dispatches no event and sends no notification.
 func TestForgotPasswordRefusesOtherUrls(t *testing.T) {
 	client := returnUrlValidationClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.ForgotPasswordEvent{}))
 	sent := notificationtest.New(client)
 
@@ -182,7 +182,7 @@ func TestForgotPasswordRefusesOtherUrls(t *testing.T) {
 // the 422 validation shape.
 func TestForgotPasswordRefusesAMissingUrl(t *testing.T) {
 	client := returnUrlValidationClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createSocialUser(t, client, a, "Student", "student@a.test", true)
 
@@ -201,7 +201,7 @@ func TestForgotPasswordRefusesAMissingUrl(t *testing.T) {
 // validation shape, creates no user and dispatches no event.
 func TestRegisterRefusesOtherUrls(t *testing.T) {
 	client := returnUrlValidationClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.AccountRegistered{}))
 
 	for _, url := range rejectedReturnUrls() {
@@ -229,7 +229,7 @@ func TestRegisterRefusesOtherUrls(t *testing.T) {
 // successfully and dispatches the AccountRegistered event carrying it.
 func TestRegisterAcceptsTheFrontEnd(t *testing.T) {
 	client := returnUrlValidationClient(t, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.AccountRegistered{}))
 
 	returnURL := returnUrlFront + "/email/verify"
@@ -258,7 +258,7 @@ func TestRegisterAcceptsTheFrontEnd(t *testing.T) {
 // throttle:6,1 limiter never sees more than one request per user.
 func TestResendVerificationRefusesOtherUrls(t *testing.T) {
 	client := returnUrlValidationClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.AccountRegistered{}))
 	setupTokenTenant(t, client, &a)
 
@@ -286,7 +286,7 @@ func TestResendVerificationRefusesOtherUrls(t *testing.T) {
 // than one request per user.
 func TestResendVerificationAcceptsTheTenantsOwnApps(t *testing.T) {
 	client := returnUrlValidationClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.AccountRegistered{}))
 	setupTokenTenant(t, client, &a)
 
@@ -316,7 +316,7 @@ func TestResendVerificationAcceptsTheTenantsOwnApps(t *testing.T) {
 // validation shape and dispatches no event.
 func TestAccountDeletionRefusesOtherUrls(t *testing.T) {
 	client := returnUrlValidationClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.AccountDeletionRequested{}))
 
 	_, token := returnUrlAuthUser(t, client, a, "Student", "student@a.test", true, string(auth.PermissionUserDeleteSelf))
@@ -338,7 +338,7 @@ func TestAccountDeletionRefusesOtherUrls(t *testing.T) {
 // and dispatches the AccountDeletionRequested event.
 func TestAccountDeletionAcceptsTheFrontEnd(t *testing.T) {
 	client := returnUrlValidationClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.AccountDeletionRequested{}))
 
 	_, token := returnUrlAuthUser(t, client, a, "Student", "student@a.test", true, string(auth.PermissionUserDeleteSelf))
@@ -373,7 +373,7 @@ func adminCreateBody(returnURL string) map[string]any {
 // validation shape, creates no user and dispatches no event.
 func TestAdminUserCreationRefusesOtherUrls(t *testing.T) {
 	client := returnUrlValidationClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.AccountRegistered{}))
 
 	_, token := returnUrlAuthUser(t, client, a, "Admin", "admin@a.test", true, string(auth.PermissionUserCreate))
@@ -396,7 +396,7 @@ func TestAdminUserCreationRefusesOtherUrls(t *testing.T) {
 // dispatches the AccountRegistered event carrying it.
 func TestAdminUserCreationAcceptsTheAdminApp(t *testing.T) {
 	client := returnUrlValidationClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.AccountRegistered{}))
 
 	_, token := returnUrlAuthUser(t, client, a, "Admin", "admin@a.test", true, string(auth.PermissionUserCreate))
@@ -431,7 +431,7 @@ func TestOneTenantsUrlsAreNotAcceptedByAnother(t *testing.T) {
 	// The tenant-a configuration: the tenant-a front end, admin app and the
 	// partner origin are accepted; the tenant-b front end is not.
 	client := returnUrlValidationClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	student := createSocialUser(t, client, a, "Student", "student@a.test", true)
 
 	send := func(url string) int {
@@ -472,7 +472,7 @@ func TestOneTenantsUrlsAreNotAcceptedByAnotherWithTheOtherConfiguration(t *testi
 			)
 		}),
 	)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	student := createSocialUser(t, client, a, "Student", "student@a.test", true)
 
 	send := func(url string) int {

@@ -81,7 +81,7 @@ func listGroupsQuery(t *testing.T, client *laraveltest.Client, host, token, quer
 // name.
 func TestGetGroup(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -125,7 +125,7 @@ func TestGetGroup(t *testing.T) {
 // the tenant's groups; the list carries at least the five the test creates.
 func TestListGroups(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -150,7 +150,7 @@ func TestListGroups(t *testing.T) {
 // registerable flags, parents and created_at values.
 func TestListGroupsWithSorts(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -250,7 +250,7 @@ func assertGroupNameOrder(t *testing.T, list groupListEnvelope, want []string) {
 // belongs to — the two it is a member of — and not the third.
 func TestListSelfGroups(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	instructor := newUserWithRole(t, client, a, "Instructor", "instructor@a.test", "tutor")
@@ -286,7 +286,7 @@ func TestListSelfGroups(t *testing.T) {
 // parameter narrows the list to the group whose name carries the text.
 func TestSearchGroups(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -315,7 +315,7 @@ func TestSearchGroups(t *testing.T) {
 // answers every group whose name or breadcrumb carries it.
 func TestSearchGroupsWithParents(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -385,7 +385,7 @@ func assertContainsGroup(t *testing.T, list groupListEnvelope, id int64) {
 // narrows the list to the groups the named user belongs to.
 func TestFilterListGroupsByUserId(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -417,7 +417,7 @@ func TestFilterListGroupsByUserId(t *testing.T) {
 // breadcrumb carries the parent's name.
 func TestListTree(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -485,7 +485,7 @@ func TestListTree(t *testing.T) {
 // keys (success, data, meta, message); the port asserts the same.
 func TestListSelfGroupTree(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	instructor := newUserWithRole(t, client, a, "Instructor", "instructor@a.test", "tutor")
@@ -551,7 +551,7 @@ func TestListSelfGroupTree(t *testing.T) {
 // top-level entry.
 func TestSearchTree(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -578,7 +578,7 @@ func TestSearchTree(t *testing.T) {
 // reads back with its name, registerable flag and a null parent.
 func TestCreateGroup(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -619,7 +619,7 @@ func TestCreateGroup(t *testing.T) {
 // registerable flag and the parent link.
 func TestCreateGroupWithParent(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -688,7 +688,7 @@ func TestCreateGroupWithParent(t *testing.T) {
 // in the database.
 func TestUpdateGroup(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -726,7 +726,7 @@ func TestUpdateGroup(t *testing.T) {
 // findOrFail answers for the soft-deleted row.
 func TestDeleteGroup(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -757,7 +757,7 @@ func TestDeleteGroup(t *testing.T) {
 // fires and the user is a member after.
 func TestAddMember(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	dispatched := eventtest.New(client)
 
@@ -818,7 +818,7 @@ func groupHasMember(envelope groupEnvelope, userID int64) bool {
 // UserRemovedFromGroup event fires and the user is absent after.
 func TestRemoveMember(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	dispatched := eventtest.New(client)
 
@@ -863,7 +863,7 @@ func TestRemoveMember(t *testing.T) {
 // two members — and the id parameter narrows the list to the named group.
 func TestListGroupsWithUsers(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -915,7 +915,7 @@ func TestListGroupsWithUsers(t *testing.T) {
 // 404 the PHP findOrFail does.
 func TestAdminGroupApiIsInvisibleAcrossTenants(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

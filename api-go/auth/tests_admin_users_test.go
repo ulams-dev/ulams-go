@@ -291,7 +291,7 @@ func setUserVerified(t *testing.T, client *laraveltest.Client, tenant tenancy.Te
 // per-column order assertions.
 func TestUsersList(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@example.com")
@@ -386,7 +386,7 @@ func TestUsersList(t *testing.T) {
 // first name.
 func TestGetUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -416,7 +416,7 @@ func TestGetUser(t *testing.T) {
 // soft-deleted user answers the UserNotFoundException's 422.
 func TestGetUserNotFound(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -438,7 +438,7 @@ func TestGetUserNotFound(t *testing.T) {
 // reads its own data through the admin endpoint.
 func TestGetSelf(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	tutor, token := newUserTokenUser(t, client, a, "Tutor", "tutor@a.test")
@@ -462,7 +462,7 @@ func TestGetSelf(t *testing.T) {
 // request without a bearer token answers the 401.
 func TestUnauthorizedIfNotUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	res := client.Do(apiRequest(http.MethodGet, "/api/admin/users", tenancytest.HostA, "", nil))
@@ -476,7 +476,7 @@ func TestUnauthorizedIfNotUser(t *testing.T) {
 // reading another user answers the 403.
 func TestForbiddenIfReadsNotItsOwnData(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, _ := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -496,7 +496,7 @@ func TestForbiddenIfReadsNotItsOwnData(t *testing.T) {
 // request's listeners back — sends the VerifyEmail mail.
 func TestCreateUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -571,7 +571,7 @@ func TestCreateUser(t *testing.T) {
 // return_url answers the 422.
 func TestCreateUserWithoutReturnUrl(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -591,7 +591,7 @@ func TestCreateUserWithoutReturnUrl(t *testing.T) {
 // email does not block a new account carrying the same email.
 func TestCreateUserWithDeletedUserEmail(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -649,7 +649,7 @@ func TestCreateUserWithDeletedUserEmail(t *testing.T) {
 // the tenant database.
 func TestCreateUserWithSettingsAndGroup(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -710,7 +710,7 @@ func TestCreateUserWithAdditionalFields(t *testing.T) {
 		"additional_field_a": {Name: "additional_field_a", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityPublic},
 		"additional_field_visibility_for_admin": {Name: "additional_field_visibility_for_admin", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityAdmin},
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -754,7 +754,7 @@ func TestCreateUserWithAdditionalFields(t *testing.T) {
 // carrying verified=true creates the user with its email verified.
 func TestCreateVerifiedUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -796,7 +796,7 @@ func TestCreateVerifiedUser(t *testing.T) {
 // field only; the other fields keep their values.
 func TestPatchUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -826,7 +826,7 @@ func TestPatchUserWithAdditionalFields(t *testing.T) {
 		"additional_field_a": {Name: "additional_field_a", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityPublic},
 		"additional_field_visibility_for_admin": {Name: "additional_field_visibility_for_admin", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityAdmin},
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -864,7 +864,7 @@ func TestPatchUserWithAdditionalFields(t *testing.T) {
 // fields; the email it omits keeps its value.
 func TestPutUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -900,7 +900,7 @@ func TestPutUserWithAdditionalFields(t *testing.T) {
 		"additional_field_a": {Name: "additional_field_a", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityPublic},
 		"additional_field_visibility_for_admin": {Name: "additional_field_visibility_for_admin", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityAdmin},
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -944,7 +944,7 @@ func TestPutUserAdditionalFieldRequiredValidation(t *testing.T) {
 	client := adminUsersClient(t, map[string]contracts.FieldMeta{
 		"additional_field_short": {Name: "additional_field_short", Type: auth.MetaFieldTypeVarchar},
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -964,7 +964,7 @@ func TestPutUserAdditionalFieldRequiredValidation(t *testing.T) {
 // email_verified=true verifies the user and dispatches AccountConfirmed.
 func TestVerifyUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -995,7 +995,7 @@ func TestVerifyUser(t *testing.T) {
 // AccountConfirmed.
 func TestPatchVerifyUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1023,7 +1023,7 @@ func TestPatchVerifyUser(t *testing.T) {
 // AccountConfirmed.
 func TestUnverifyUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1051,7 +1051,7 @@ func TestUnverifyUser(t *testing.T) {
 // AccountConfirmed.
 func TestPatchUnverifyUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1076,7 +1076,7 @@ func TestPatchUnverifyUser(t *testing.T) {
 // without the required last_name answers the 422.
 func TestFailValidationTryingToPutUserWithoutAllRequiredData(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1094,7 +1094,7 @@ func TestFailValidationTryingToPutUserWithoutAllRequiredData(t *testing.T) {
 // PUT and a PATCH carrying email=null answer the 422.
 func TestCanNotSetEmailToNull(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1120,7 +1120,7 @@ func TestCanNotSetEmailToNull(t *testing.T) {
 // hash and the old one no longer does.
 func TestUpdatePassword(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1163,7 +1163,7 @@ func TestUpdatePassword(t *testing.T) {
 // subsequent read answers the 422.
 func TestDeleteUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1213,7 +1213,7 @@ func TestDeleteUser(t *testing.T) {
 // deleting the avatar clears it.
 func TestUploadAndDeleteAvatar(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupAvatarTenant(t, client, &a)
 
@@ -1250,7 +1250,7 @@ func TestUploadAndDeleteAvatar(t *testing.T) {
 // the answered rows carry the user's fields.
 func TestSearchUsers(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1306,7 +1306,7 @@ func TestSearchUsers(t *testing.T) {
 // narrows the answered columns to the named fields only.
 func TestSearchUsersGetSpecificFields(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1345,7 +1345,7 @@ func TestSearchUsersGetSpecificFields(t *testing.T) {
 // is included and the other columns dropped.
 func TestSearchUsersGetSpecificFieldsWithRelations(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -1404,7 +1404,7 @@ func TestSearchUsersGetSpecificFieldsWithAdditionalFields(t *testing.T) {
 	client := adminUsersClient(t, map[string]contracts.FieldMeta{
 		"varchar_additional_field": {Name: "varchar_additional_field", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityAdmin},
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1453,7 +1453,7 @@ func TestSearchUsersWithAdditionalFields(t *testing.T) {
 		"boolean_additional_field": {Name: "boolean_additional_field", Type: auth.MetaFieldTypeBoolean},
 		"number_additional_field":  {Name: "number_additional_field", Type: auth.MetaFieldTypeNumber},
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	admin, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1534,7 +1534,7 @@ func emailsOf(rows []map[string]any) []string {
 // carrying the user's email.
 func TestDeleteUserDispatchEvent(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1557,7 +1557,7 @@ func TestDeleteUserDispatchEvent(t *testing.T) {
 // then to false fires AccountBlocked on the false transition only.
 func TestBlockedUserDispatchEvent(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1598,7 +1598,7 @@ func TestBlockedUserDispatchEvent(t *testing.T) {
 // the user's path_avatar is set to it.
 func TestUploadAvatarFileAsPath(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupAvatarTenant(t, client, &a)
 
@@ -1633,7 +1633,7 @@ func TestUploadAvatarFileAsPath(t *testing.T) {
 // wrong prefix answers the 422 and the user's path_avatar stays empty.
 func TestUploadAvatarFileAsWrongPath(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupAvatarTenant(t, client, &a)
 
@@ -1669,7 +1669,7 @@ func TestUploadAvatarFileAsWrongPath(t *testing.T) {
 // response's structure only.
 func TestSearchByLastLoginUsers(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
@@ -1695,7 +1695,7 @@ func TestSearchByLastLoginUsers(t *testing.T) {
 // deleting a user removes its social accounts.
 func TestUserAccountDeletionTriggersSocialAccountsRemoval(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 

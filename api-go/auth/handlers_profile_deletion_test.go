@@ -99,7 +99,7 @@ func countRevokedTokens(t *testing.T, client *laraveltest.Client, tenant tenancy
 // — the confirmation e-mail the templates-email package's listener sends.
 func TestInitProfileDeletionStoresTheTokenAndDispatchesTheEvent(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -132,7 +132,7 @@ func TestInitProfileDeletionStoresTheTokenAndDispatchesTheEvent(t *testing.T) {
 // request without it answers the 422 the PHP exception handler renders.
 func TestInitProfileDeletionValidatesTheReturnURL(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -157,7 +157,7 @@ func TestInitProfileDeletionValidatesTheReturnURL(t *testing.T) {
 // renders, and the deletion request is not created.
 func TestInitProfileDeletionForbiddenWithoutThePermission(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupTokenTenant(t, client, &a)
 
@@ -184,7 +184,7 @@ func TestInitProfileDeletionForbiddenWithoutThePermission(t *testing.T) {
 // explicit revocation.
 func TestDeleteProfileSoftDeletesTheUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -218,7 +218,7 @@ func TestDeleteProfileSoftDeletesTheUser(t *testing.T) {
 // permission is refused the 403 and the user stays.
 func TestDeleteProfileForbiddenWithoutThePermission(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupTokenTenant(t, client, &a)
 
@@ -242,7 +242,7 @@ func TestDeleteProfileForbiddenWithoutThePermission(t *testing.T) {
 // the URL are the credential — so the request carries no bearer token.
 func TestConfirmDeletionProfileWithAValidToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -276,7 +276,7 @@ func TestConfirmDeletionProfileWithAValidToken(t *testing.T) {
 // exception renders. The test client travels the clock past the expiry.
 func TestConfirmDeletionProfileWithAnExpiredToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -307,7 +307,7 @@ func TestConfirmDeletionProfileWithAnExpiredToken(t *testing.T) {
 // invalid" the PHP exception renders.
 func TestConfirmDeletionProfileWithAnInvalidToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -340,7 +340,7 @@ func TestConfirmDeletionProfileWithAnInvalidToken(t *testing.T) {
 // 101337); see port/packages/auth/deviations.md.
 func TestConfirmDeletionProfileRejectsANonNumericUserId(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -354,7 +354,7 @@ func TestConfirmDeletionProfileRejectsANonNumericUserId(t *testing.T) {
 // fails, and tenant b's user stays.
 func TestTenantIsolationForProfileDeletion(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	userA, tokenA := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 	userB, _ := setupDeletionUser(t, client, b, "Bob", "bob@b.test")

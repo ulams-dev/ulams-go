@@ -38,7 +38,7 @@ import (
 // user_update is refused.
 func TestAdminUsersPartialUpdate(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -118,7 +118,7 @@ func TestAdminUsersPartialUpdate(t *testing.T) {
 // a null email answers the 422 and a user without user_update is refused.
 func TestAdminUsersFullUpdate(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -184,7 +184,7 @@ func TestAdminUsersFullUpdate(t *testing.T) {
 // account and fires the AccountConfirmed event.
 func TestAdminUsersVerifyFiresAccountConfirmed(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -234,7 +234,7 @@ func TestAdminUsersVerifyFiresAccountConfirmed(t *testing.T) {
 // and leaves the user invisible to a subsequent read.
 func TestAdminUsersDelete(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -299,7 +299,7 @@ func TestAdminUsersDelete(t *testing.T) {
 // tenant b answers the UserNotFoundException's 422.
 func TestAdminUsersWriteAreInvisibleAcrossTenants(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

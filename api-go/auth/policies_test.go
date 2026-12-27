@@ -13,7 +13,6 @@ import (
 	"app/passport"
 	"app/permissions"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -92,7 +91,7 @@ func tenancyRun(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant,
 // isOwned stub that keeps answering false.
 func TestUserPolicies(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	// The actor and the target are auth.Users — the PHP UserPolicy's
 	// target is Ulams\Auth\Models\User. The policy functions check the
@@ -332,7 +331,7 @@ func TestUserPolicies(t *testing.T) {
 // delete, addMember and removeMember answer the same as the PHP policy.
 func TestGroupPolicies(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	actor := createPolicyUser(t, client, a, "Actor", "actor@a.test")
 	group := createPolicyGroup(t, client, a, "Study group")
@@ -430,7 +429,7 @@ func TestGroupPolicies(t *testing.T) {
 // token_manage; a token without its user answers false.
 func TestApiTokenPolicies(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	owner := createPolicyUser(t, client, a, "Owner", "owner@a.test")
 	other := createPolicyUser(t, client, a, "Other", "other@a.test")

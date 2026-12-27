@@ -44,7 +44,7 @@ type memberListEnvelope struct {
 // and a user without the permission is refused.
 func TestUserGroupMemberAdd(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	dispatched := eventtest.New(client)
 
@@ -131,7 +131,7 @@ func TestUserGroupMemberAdd(t *testing.T) {
 // without the permission is refused.
 func TestUserGroupMemberRemove(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	dispatched := eventtest.New(client)
 
@@ -201,7 +201,7 @@ func TestUserGroupMemberRemove(t *testing.T) {
 // group carries only its own members, never the members tenant a added.
 func TestUserGroupMemberHandlersAreInvisibleAcrossTenants(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

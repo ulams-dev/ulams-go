@@ -116,7 +116,7 @@ func searchGroups(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenan
 // SoftDeletes trait does.
 func TestUserGroupServiceCRUD(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	service := auth.NewUserGroupService()
 
 	parent := createGroup(t, client, a, "Parent group", false, nil)
@@ -198,7 +198,7 @@ func TestUserGroupServiceCRUD(t *testing.T) {
 // UserRemovedFromGroup and answers the remaining members.
 func TestUserGroupServiceAddRemoveMember(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client)
 	service := auth.NewUserGroupService()
 
@@ -245,7 +245,7 @@ func TestUserGroupServiceAddRemoveMember(t *testing.T) {
 // and answers how many were removed.
 func TestUserGroupServiceBulkMembers(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client)
 	service := auth.NewUserGroupService()
 
@@ -305,7 +305,7 @@ func TestUserGroupServiceBulkMembers(t *testing.T) {
 // registerable, and the answer says whether it was.
 func TestUserGroupServiceAddMemberIfGroupIsRegisterable(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	dispatched := eventtest.New(client)
 	service := auth.NewUserGroupService()
 
@@ -348,7 +348,7 @@ func TestUserGroupServiceAddMemberIfGroupIsRegisterable(t *testing.T) {
 // only.
 func TestUserGroupServiceMultipleGroups(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	service := auth.NewUserGroupService()
 
 	open := createGroup(t, client, a, "Open group", true, nil)
@@ -391,7 +391,7 @@ func TestUserGroupServiceMultipleGroups(t *testing.T) {
 // collection.
 func TestUserGroupServiceSearchAndPaginate(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	service := auth.NewUserGroupService()
 
 	root := createGroup(t, client, a, "Root group", false, nil)
@@ -490,7 +490,7 @@ func TestUserGroupServiceSearchAndPaginate(t *testing.T) {
 // only the groups carrying the registerable flag come back.
 func TestUserGroupServiceGetRegisterableGroups(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	service := auth.NewUserGroupService()
 
 	createGroup(t, client, a, "Open one", true, nil)
@@ -544,7 +544,7 @@ func TestUserGroupFilterCriteriaDtoFromRequest(t *testing.T) {
 		}),
 	)
 
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	getCriteria := func(query string) int {
 		t.Helper()
@@ -627,7 +627,7 @@ func TestUserGroupFilterCriteriaDtoFromRequest(t *testing.T) {
 // answers nil and the tree walk finds nothing on b's database.
 func TestUserGroupsAreInvisibleAcrossTenants(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	service := auth.NewUserGroupService()
 
 	group := createGroup(t, client, a, "A's group", false, nil)

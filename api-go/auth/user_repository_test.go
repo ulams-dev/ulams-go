@@ -181,7 +181,7 @@ func (p fakeModelFieldsPackage) Register(app *laravel.Registrar) error {
 // user excluded the way Eloquent's SoftDeletes trait excludes it.
 func TestUserRepositoryFindByEmail(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 
 	repo := auth.NewUserRepository()
@@ -250,7 +250,7 @@ func TestUserRepositoryFindByEmail(t *testing.T) {
 // find($id) ?? new $this->model().
 func TestUserRepositoryFindOrCreate(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 
 	repo := auth.NewUserRepository()
@@ -310,7 +310,7 @@ func tenancyRun2[T any](t *testing.T, client *laraveltest.Client, tenant tenancy
 // map names, and the row keeps its key.
 func TestUserRepositoryCreateAndUpdate(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	repo := auth.NewUserRepository()
 
@@ -344,7 +344,7 @@ func TestUserRepositoryCreateAndUpdate(t *testing.T) {
 // empty query.
 func TestUserRepositorySearch(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	createAuthUser(t, client, a, "Alice", "alice@a.test")
 	createAuthUser(t, client, a, "Bob", "bob@example.com")
 	createAuthUser(t, client, a, "Carol", "carol@a.test")
@@ -391,7 +391,7 @@ func TestUserRepositorySearch(t *testing.T) {
 // them, deleting the keys the DTO does not name.
 func TestUserRepositorySettings(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 
 	repo := auth.NewUserRepository()
@@ -454,7 +454,7 @@ func TestUserRepositorySettings(t *testing.T) {
 // syncs through the DTO.
 func TestUserRepositoryInterests(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	ensureTable(t, client, a, "categories", categoriesDDL)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 
@@ -550,7 +550,7 @@ func TestUserRepositoryInterests(t *testing.T) {
 // is hashed onto the row and the PasswordChanged event fires.
 func TestUserRepositoryUpdatePassword(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 
 	dispatched := eventtest.New(client)
@@ -593,7 +593,7 @@ func TestUserRepositoryUpdatePassword(t *testing.T) {
 // soft-deleted user excluded.
 func TestUserRepositoryFindByIdWithRelations(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	ensureTable(t, client, a, "categories", categoriesDDL)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 
@@ -645,7 +645,7 @@ func TestUserRepositoryFindByIdWithRelations(t *testing.T) {
 // login criterion on the notifications rows.
 func TestUserCriteria(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	ensureTable(t, client, a, "model_fields_values", modelFieldsValuesDDL)
 	ensureTable(t, client, a, "notifications", notificationsDDL)
 
@@ -988,7 +988,7 @@ func TestUserSaveDtoFromRequest(t *testing.T) {
 
 		return compat.OK(map[string]any{"dto": dto.ToArray(), "attributes": attributes}, "ok")
 	}))
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	_ = a
 
 	envelope := postDTO(t, client, "user-save", `{"first_name":"Alice","last_name":"Smith","password":"secret"}`)
@@ -1034,7 +1034,7 @@ func TestUserUpdateDtoFromRequest(t *testing.T) {
 
 		return compat.OK(dto.ToArray(), "ok")
 	}))
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 
 	envelope := postDTO(t, client, "user-update", `{"first_name":"Alice","city":"Berlin"}`)
 
@@ -1061,7 +1061,7 @@ func TestUserUpdateKeysDtoFromRequest(t *testing.T) {
 
 		return compat.OK(map[string]any{"toArray": dto.ToArray(), "keyList": dto.KeyList()}, "ok")
 	}))
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 
 	envelope := postDTO(t, client, "user-keys", `{"first_name":"Alice","age":null}`)
 
@@ -1094,7 +1094,7 @@ func TestUserUpdateSettingsDtoFromRequest(t *testing.T) {
 
 		return compat.OK(dto.ToArray(), "ok")
 	}))
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 
 	envelope := postDTO(t, client, "user-settings", `{"settings":[{"key":"theme","value":"dark"},{"key":"option_email","value":true}]}`)
 
@@ -1121,7 +1121,7 @@ func TestUserUpdateInterestsDtoFromRequest(t *testing.T) {
 
 		return compat.OK(dto.ToArray(), "ok")
 	}))
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 
 	envelope := postDTO(t, client, "user-interests", `{"interests":[1,2,2,3,1]}`)
 
@@ -1144,7 +1144,7 @@ func TestUserUpdateAuthDataDtoFromRequest(t *testing.T) {
 
 		return compat.OK(dto.ToArray(), "ok")
 	}))
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 
 	envelope := postDTO(t, client, "user-auth-data", `{"email":"new@a.test"}`)
 
@@ -1187,7 +1187,7 @@ func TestUserFilterCriteriaDtoFromRequest(t *testing.T) {
 			}
 		}),
 	)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	_ = a
 
 	// The base criteria: the hidden service users, always.
@@ -1290,7 +1290,7 @@ func TestCategoriesContractWiring(t *testing.T) {
 // empty on b's database.
 func TestUserRepositoryIsInvisibleAcrossTenants(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	userA := createAuthUser(t, client, a, "Alice", "alice@a.test")
 
 	repo := auth.NewUserRepository()

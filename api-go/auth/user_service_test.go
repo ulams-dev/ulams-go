@@ -16,7 +16,6 @@ import (
 	"app/contracts"
 	"app/models"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -96,7 +95,7 @@ func serviceErrorOf(err error) (*auth.ServiceError, bool) {
 // AccountConfirmed event, the way the PHP create marks the email verified.
 func TestUserServiceCreateVerifiesAndConfirms(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	dispatched := eventtest.New(client)
 	service := auth.NewUserService()
@@ -134,7 +133,7 @@ func TestUserServiceCreateVerifiesAndConfirms(t *testing.T) {
 // onto the user and the row keeps its key.
 func TestUserServiceUpdate(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 	service := auth.NewUserService()
@@ -166,7 +165,7 @@ func TestUserServiceUpdate(t *testing.T) {
 // AccountConfirmed event, the way the PHP patchUsingDto's admin branch does.
 func TestUserServicePatchUsingDtoVerifiesEmail(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 	dispatched := eventtest.New(client)
@@ -195,7 +194,7 @@ func TestUserServicePatchUsingDtoVerifiesEmail(t *testing.T) {
 // invalid-credentials error.
 func TestUserServiceLogin(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createServiceUser(t, client, a, "Alice", "alice@a.test", "secret", true, true)
 	dispatched := eventtest.New(client)
@@ -229,7 +228,7 @@ func TestUserServiceLogin(t *testing.T) {
 // deactivated one the deactivated error.
 func TestUserServiceLoginRejectsUnverifiedAndDeactivated(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	createServiceUser(t, client, a, "Unverified", "unverified@a.test", "secret", false, true)
 	createServiceUser(t, client, a, "Deactivated", "deactivated@a.test", "secret", true, false)
@@ -263,7 +262,7 @@ func TestUserServiceLoginAutoVerifiesSuperadmin(t *testing.T) {
 	// there rather than through a laraveltest.Env option.
 	t.Setenv("AUTH_SUPERADMIN_EMAIL", "super@a.test")
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createServiceUser(t, client, a, "Super", "super@a.test", "secret", false, true)
 	dispatched := eventtest.New(client)
@@ -289,7 +288,7 @@ func TestUserServiceLoginAutoVerifiesSuperadmin(t *testing.T) {
 // not-found error.
 func TestUserServiceImpersonate(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 	dispatched := eventtest.New(client)
@@ -322,7 +321,7 @@ func TestUserServiceImpersonate(t *testing.T) {
 // token and soft-deletes the user; a wrong token fails with the 401 error.
 func TestUserServiceProfileDeletion(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 	dispatched := eventtest.New(client)
@@ -386,7 +385,7 @@ func TestUserServiceProfileDeletion(t *testing.T) {
 // email answers no error (the timing equalisation).
 func TestAuthServiceForgotPassword(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 	dispatched := eventtest.New(client)
@@ -414,7 +413,7 @@ func TestAuthServiceForgotPassword(t *testing.T) {
 // ResetPassword event; a wrong token fails with the 401 error.
 func TestAuthServiceResetPassword(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 
@@ -472,7 +471,7 @@ func TestAuthServiceResetPassword(t *testing.T) {
 // in tenant b.
 func TestUserServiceTwoTenantIsolation(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 

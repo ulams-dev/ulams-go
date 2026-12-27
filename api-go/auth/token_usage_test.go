@@ -13,7 +13,6 @@ import (
 
 	"app/auth"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -42,7 +41,7 @@ func createApiTokenMeta(t *testing.T, client *laraveltest.Client, tenant tenancy
 
 func TestRecordUsageCountsTheDailyRow(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	tokenID := createAccessToken(t, client, a)
 
 	// The first request of the day creates the row...
@@ -98,7 +97,7 @@ func TestRecordUsageCountsTheDailyRow(t *testing.T) {
 
 func TestRecordUsageSurvivesTheCreateRace(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	tokenID := createAccessToken(t, client, a)
 
 	// Four requests race to create today's row: every one of them
@@ -146,7 +145,7 @@ func TestRecordUsageSurvivesTheCreateRace(t *testing.T) {
 
 func TestSummarizeUsageSumsTheWindow(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	tokenID := createAccessToken(t, client, a)
 
 	lastUsed := date.Now(client.Context()).Add(-time.Hour)
@@ -238,7 +237,7 @@ func TestSummarizeUsageSumsTheWindow(t *testing.T) {
 
 func TestSummarizeUsageClampsTheDayCount(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	tokenID := createAccessToken(t, client, a)
 	meta := createApiTokenMeta(t, client, a, tokenID, nil)
 
@@ -268,7 +267,7 @@ func TestSummarizeUsageClampsTheDayCount(t *testing.T) {
 
 func TestSummarizeUsageReadsTheRateWindow(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	tokenID := createAccessToken(t, client, a)
 
 	limit := int64(6)
@@ -317,7 +316,7 @@ func TestSummarizeUsageReadsTheRateWindow(t *testing.T) {
 
 func TestTokenUsageIsInvisibleAcrossTenants(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	tokenA := createAccessToken(t, client, a)
 	tokenB := createAccessToken(t, client, b)

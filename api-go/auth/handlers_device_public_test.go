@@ -105,7 +105,7 @@ func pollDeviceToken(t *testing.T, client *laraveltest.Client, host, deviceCode 
 // minutes carrying the client, agent, IP and user agent.
 func TestDeviceCodeEndpointStartsAnAuthorization(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	res := client.Do(apiRequest(http.MethodPost, "/api/auth/device/code", tenancytest.HostA, "", map[string]any{
 		"client_name": "ulams-cli",
@@ -170,7 +170,7 @@ func TestDeviceCodeEndpointStartsAnAuthorization(t *testing.T) {
 // error with 400.
 func TestDeviceCodeEndpointRejectsBadInput(t *testing.T) {
 	client := deviceClient(t)
-	tenancytest.TwoTenants(t, client)
+	twoTenants(t, client)
 
 	unknown := client.Do(apiRequest(http.MethodPost, "/api/auth/device/code", tenancytest.HostA, "", map[string]any{
 		"client_name": "ulams-cli",
@@ -214,7 +214,7 @@ func TestDeviceCodeEndpointRejectsBadInput(t *testing.T) {
 // after the collection answers expired_token.
 func TestDeviceTokenEndpointPollsTheFlow(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createUser(t, client, a, "Alice")
@@ -290,7 +290,7 @@ func TestDeviceTokenEndpointPollsTheFlow(t *testing.T) {
 // answers expired_token, each with its PHP description.
 func TestDeviceTokenEndpointDeniedAndExpired(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	// Denied: the approval page's deny turns the row denied and the poll
 	// answers access_denied.
@@ -354,7 +354,7 @@ func TestDeviceTokenEndpointDeniedAndExpired(t *testing.T) {
 // a missing device_code and a wrong grant_type answer the 422.
 func TestDeviceTokenEndpointRejectsBadInput(t *testing.T) {
 	client := deviceClient(t)
-	tenancytest.TwoTenants(t, client)
+	twoTenants(t, client)
 
 	missing := client.Do(apiRequest(http.MethodPost, "/api/auth/device/token", tenancytest.HostA, "", map[string]any{}))
 	missing.AssertStatus(http.StatusUnprocessableEntity)
@@ -383,7 +383,7 @@ func TestDeviceTokenEndpointRejectsBadInput(t *testing.T) {
 // only its own rows.
 func TestDeviceLoginTwoTenantIsolation(t *testing.T) {
 	client := deviceClient(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	startedA := startDeviceCode(t, client, tenancytest.HostA)
 	startedB := startDeviceCode(t, client, tenancytest.HostB)

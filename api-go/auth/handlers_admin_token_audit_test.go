@@ -102,7 +102,7 @@ func insertAuditRows(t *testing.T, client *laraveltest.Client, tenant tenancy.Te
 // 422) and the summary honours it (days=7).
 func TestAdminTokenUsage(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	owner, ownerToken := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -178,7 +178,7 @@ func TestAdminTokenUsage(t *testing.T) {
 // audit through the admin route.
 func TestAdminTokenAudit(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	owner, ownerToken := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -267,7 +267,7 @@ func TestAdminTokenAudit(t *testing.T) {
 // reversed window answers the 422; the non-admin is denied (403).
 func TestAdminAgentAudit(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	owner, ownerToken := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -343,7 +343,7 @@ func TestAdminAgentAudit(t *testing.T) {
 // usage (404, the token does not exist in tenant b's database).
 func TestAdminTokenAuditTwoTenantIsolation(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

@@ -114,7 +114,7 @@ func TestRegister(t *testing.T) {
 	client := handlerClient(t, map[string]any{
 		"ulams_auth.account_must_be_enabled_by_admin": string(auth.SettingDisabled),
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	sent := notificationtest.New(client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.AccountRegistered{}))
 
@@ -159,7 +159,7 @@ func TestRegisterWithAutoVerifiedEmail(t *testing.T) {
 		"ulams_auth.account_must_be_enabled_by_admin": string(auth.SettingDisabled),
 		"ulams_auth.auto_verified_email":              string(auth.SettingEnabled),
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	sent := notificationtest.New(client)
 	dispatched := eventtest.New(client)
 
@@ -195,7 +195,7 @@ func TestRegisterWithDeletedUserEmail(t *testing.T) {
 	client := handlerClient(t, map[string]any{
 		"ulams_auth.account_must_be_enabled_by_admin": string(auth.SettingDisabled),
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	deletedUser := createServiceUser(t, client, a, "Deleted", "test@test.test", "secret", true, true)
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
@@ -241,7 +241,7 @@ func TestRegisterWithSettingsAndGroup(t *testing.T) {
 	client := handlerClient(t, map[string]any{
 		"ulams_auth.account_must_be_enabled_by_admin": string(auth.SettingDisabled),
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	sent := notificationtest.New(client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.AccountRegistered{}))
 
@@ -305,7 +305,7 @@ func TestRegisterWithAdditionalFields(t *testing.T) {
 		"additional_field_b": {Name: "additional_field_b", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityPublic},
 	}
 	client := adminUsersClient(t, fieldTypes)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	ensureTable(t, client, a, "model_fields_values", modelFieldsValuesDDL)
 	sent := notificationtest.New(client)
 
@@ -351,7 +351,7 @@ func TestRegisterWithAdditionalFields(t *testing.T) {
 // Login event fires and the response carries the token and its expiry.
 func TestLogin(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	createServiceUser(t, client, a, "Test", "test@test.test", "testtest", true, true)
 
@@ -378,7 +378,7 @@ func TestLogin(t *testing.T) {
 // testCantLoginWithoutEmailVerified: the unverified user's login answers 422.
 func TestCantLoginWithoutEmailVerified(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	createServiceUser(t, client, a, "Test", "test@test.test", "testtest", false, true)
 
@@ -395,7 +395,7 @@ func TestCantLoginWithoutEmailVerified(t *testing.T) {
 func TestCanLoginWithoutEmailVerifiedIfSuperadmin(t *testing.T) {
 	t.Setenv("AUTH_SUPERADMIN_EMAIL", "test@test.test")
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	createServiceUser(t, client, a, "Test", "test@test.test", "testtest", false, true)
 
@@ -417,7 +417,7 @@ func TestCanLoginWithoutEmailVerifiedIfSuperadmin(t *testing.T) {
 // email both answer 422.
 func TestCantLoginWithInvalidCredentials(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	createServiceUser(t, client, a, "Test", "test@test.test", "testtest", true, true)
 
@@ -439,7 +439,7 @@ func TestCantLoginWithInvalidCredentials(t *testing.T) {
 // fires and the response carries a token for the impersonated user.
 func TestImpersonate(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	admin := createServiceUser(t, client, a, "Admin", "admin@a.test", "secret", true, true)
@@ -470,7 +470,7 @@ func TestImpersonate(t *testing.T) {
 // Logout event fires and the current token is revoked.
 func TestLogout(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	user := createServiceUser(t, client, a, "Test", "test@test.test", "testtest", true, true)
 
@@ -495,7 +495,7 @@ func TestLogout(t *testing.T) {
 // reset token and sends the ResetPassword mail.
 func TestForgotPassword(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createAuthUser(t, client, a, "Alice", "alice@a.test")
 	sent := notificationtest.New(client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.ForgotPasswordEvent{}))
@@ -525,7 +525,7 @@ func TestForgotPassword(t *testing.T) {
 // equalisation) and dispatches no ForgotPassword event.
 func TestForgotPasswordWithoutUser(t *testing.T) {
 	client := handlerClient(t, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	dispatched := eventtest.New(client, eventtest.Only(auth.ForgotPasswordEvent{}))
 
 	res := client.Do(apiRequest(http.MethodPost, "/api/auth/password/forgot", tenancytest.HostA, "", map[string]any{
@@ -542,7 +542,7 @@ func TestForgotPasswordWithoutUser(t *testing.T) {
 // answering false, the CreatePasswordResetToken listener sends no mail.
 func TestForgotPasswordTurnOffEvent(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	sent := notificationtest.New(client)
 
 	user := createServiceUser(t, client, a, "Test", "test@test.test", "testtest", true, true)
@@ -560,7 +560,7 @@ func TestForgotPasswordTurnOffEvent(t *testing.T) {
 // password.
 func TestResetPassword(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createServiceUser(t, client, a, "Test", "test@test.test", "testtest", true, true)
 	setResetToken(t, client, a, user.ID, "test")
 
@@ -605,7 +605,7 @@ func TestResetPassword(t *testing.T) {
 // password and dispatches both events.
 func TestForgotAndResetPassword(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	notificationtest.New(client)
 	dispatched := eventtest.New(client)
 
@@ -668,7 +668,7 @@ func TestForgotAndResetPassword(t *testing.T) {
 // lives a month.
 func TestTokenExpirationWhenRememberMeIsTrue(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	user := createServiceUser(t, client, a, "Test", "test@test.test", "testtest", true, true)
 
@@ -711,7 +711,7 @@ func TestTokenExpirationWhenRememberMeIsTrue(t *testing.T) {
 // token lives the configured token_expiration_minutes (5 by default).
 func TestTokenExpirationWhenRememberMeIsFalse(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	user := createServiceUser(t, client, a, "Test", "test@test.test", "testtest", true, true)
 
@@ -753,7 +753,7 @@ func TestTokenExpirationWhenRememberMeIsFalse(t *testing.T) {
 // refreshes their token and the response carries a new token and its expiry.
 func TestRefreshToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	createServiceUser(t, client, a, "Test", "test@test.test", "testtest", true, true)
 
@@ -780,7 +780,7 @@ func TestRefreshToken(t *testing.T) {
 // listener the test invokes by hand — sends the verification mail.
 func TestResendEmailVerification(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	user := createServiceUser(t, client, a, "Test", "test@test.test", "testtest", false, true)
 
@@ -811,7 +811,7 @@ func TestResendEmailVerification(t *testing.T) {
 // registerable-groups list answers the registerable groups only.
 func TestRegisterableGroups(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	createGroup(t, client, a, "Registerable 1", true, nil)
 	createGroup(t, client, a, "Registerable 2", true, nil)
@@ -846,7 +846,7 @@ func TestRegistrationFeatureDisabledOrEnabled(t *testing.T) {
 		"ulams_auth.registration": string(auth.SettingDisabled),
 	}
 	client := handlerClient(t, values)
-	tenancytest.TwoTenants(t, client)
+	twoTenants(t, client)
 
 	body := map[string]any{
 		"email":                 "test@test.test",
@@ -877,7 +877,7 @@ func TestRegisterWhenAccountMustBeEnabledByAdmin(t *testing.T) {
 	client := handlerClient(t, map[string]any{
 		"ulams_auth.account_must_be_enabled_by_admin": string(auth.SettingEnabled),
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	// An admin holding the user_verify_account permission.
 	admin := createServiceUser(t, client, a, "Admin", "admin@a.test", "secret", true, true)
@@ -910,7 +910,7 @@ func TestRegisterWhenAccountMustBeEnabledByAdmin(t *testing.T) {
 // endpoint with the valid id and sha1 hash verifies the user's email.
 func TestVerifyEmail(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createServiceUser(t, client, a, "Test", "test@test.test", "testtest", false, true)
 
 	res := client.Do(apiRequest(http.MethodGet,
@@ -930,7 +930,7 @@ func TestVerifyEmail(t *testing.T) {
 // HTML body the handler answers.
 func TestVerifyEmailAndReturnView(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := createServiceUser(t, client, a, "Test", "test@test.test", "testtest", false, true)
 
 	request := apiRequest(http.MethodGet,
@@ -953,7 +953,7 @@ func TestVerifyEmailAndReturnView(t *testing.T) {
 // mail; with it answering true it sends the verification mail.
 func TestEmailVerificationNotificationWhenDisabledAndEnabled(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	sent := notificationtest.New(client)
 
 	user := createServiceUser(t, client, a, "Test", "test@test.test", "testtest", false, true)

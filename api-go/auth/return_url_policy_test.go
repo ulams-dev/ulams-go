@@ -11,7 +11,6 @@ import (
 
 	"app/auth"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -37,7 +36,7 @@ func returnUrlClient(t *testing.T) *laraveltest.Client {
 // control character, a backslash, an empty URL and an over-long URL fail.
 func TestReturnUrlPolicyAllowList(t *testing.T) {
 	client := returnUrlClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	allowed := []string{
 		"https://front.test/callback",
@@ -84,7 +83,7 @@ func TestReturnUrlPolicyDefault(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{
 		"FRONTEND_URL": "https://front.test/",
 	}))
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		policy := auth.NewReturnUrlPolicy(ctx)
@@ -112,7 +111,7 @@ func (f *returnUrlForm) Rules() validation.Rules {
 // refused one fails with the PHP message.
 func TestAllowedReturnUrlRule(t *testing.T) {
 	client := returnUrlClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
 		// The allowed URL passes.

@@ -235,7 +235,7 @@ func socialAuthFindUser(t *testing.T, client *laraveltest.Client, tenant tenancy
 // unknown provider answers the 422 validation shape for the provider field.
 func TestSocialAuthIllegalProviderIsRefused(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 
 	res := client.Do(apiRequest(http.MethodGet, "/api/auth/social/test?challenge="+url.QueryEscape(handoffChallengeFor(t)), tenancytest.HostA, "", nil))
 	res.AssertStatus(http.StatusUnprocessableEntity)
@@ -249,7 +249,7 @@ func TestSocialAuthIllegalProviderIsRefused(t *testing.T) {
 // challenge each answer the 422 validation shape for the challenge field.
 func TestSocialAuthChallengeIsRequired(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 
 	res := client.Do(apiRequest(http.MethodGet, "/api/auth/social/google", tenancytest.HostA, "", nil))
 	res.AssertStatus(http.StatusUnprocessableEntity)
@@ -272,7 +272,7 @@ func TestSocialAuthChallengeIsRequired(t *testing.T) {
 // hash of the nonce is stored.
 func TestSocialAuthRedirectCarriesASignedStateAndKeepsTheReturnUrlServerSide(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	state := startSocialLoginHTTP(t, client, tenancytest.HostA, "google", socialAuthReturnURL)
@@ -309,7 +309,7 @@ func TestSocialAuthRedirectCarriesASignedStateAndKeepsTheReturnUrlServerSide(t *
 // page.
 func TestSocialAuthFallsBackToTheTenantFrontEndWithoutReturnUrl(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	startSocialLoginHTTP(t, client, tenancytest.HostA, "google", "")
@@ -325,7 +325,7 @@ func TestSocialAuthFallsBackToTheTenantFrontEndWithoutReturnUrl(t *testing.T) {
 // outside the allow-list answers 422 and starts no state.
 func TestSocialAuthRefusesReturnUrlsOutsideTheAllowList(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	for _, returnUrl := range []string{
@@ -360,7 +360,7 @@ func TestSocialAuthAcceptsTheTenantFrontAdminAndConfiguredOrigins(t *testing.T) 
 		"ADMIN_URL":       "https://admin.example.test",
 		"TRUSTED_ORIGINS": "https://partner.example.test",
 	}, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	for _, returnUrl := range []string{
@@ -377,7 +377,7 @@ func TestSocialAuthAcceptsTheTenantFrontAdminAndConfiguredOrigins(t *testing.T) 
 // not on the allow-list and answers 422.
 func TestSocialAuthContentOriginsAreNeverAllowed(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	res := client.Do(apiRequest(http.MethodGet, "/api/auth/social/google?challenge="+url.QueryEscape(handoffChallengeFor(t))+"&return_url="+url.QueryEscape("https://acme.content.example.test/"), tenancytest.HostA, "", nil))
@@ -391,7 +391,7 @@ func TestSocialAuthContentOriginsAreNeverAllowed(t *testing.T) {
 // state and one with an empty state each answer 400.
 func TestSocialAuthCallbackWithoutStateIsRefused(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	res := client.Do(apiRequest(http.MethodGet, "/api/auth/social/google/callback", tenancytest.HostA, "", nil))
@@ -406,7 +406,7 @@ func TestSocialAuthCallbackWithoutStateIsRefused(t *testing.T) {
 // state from before the signature answers 400.
 func TestSocialAuthLegacyUnsignedStateIsRefused(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	legacy := base64Local(`{"return_url":"https://evil.example"}`)
@@ -421,7 +421,7 @@ func TestSocialAuthLegacyUnsignedStateIsRefused(t *testing.T) {
 // 400.
 func TestSocialAuthTamperedStateIsRefused(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	state := startSocialLoginHTTP(t, client, tenancytest.HostA, "google", socialAuthReturnURL)
@@ -445,7 +445,7 @@ func TestSocialAuthTamperedStateIsRefused(t *testing.T) {
 // minute lifetime answers 400 and issues no code.
 func TestSocialAuthExpiredStateIsRefused(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{user: &auth.ProviderUser{ID: "1", Email: socialPtr("someone@gmail.com"), Name: "Jane Doe", Verified: true}}
 
 	state := startSocialLoginHTTP(t, client, tenancytest.HostA, "google", socialAuthReturnURL)
@@ -465,7 +465,7 @@ func TestSocialAuthExpiredStateIsRefused(t *testing.T) {
 // code, the second is refused, and exactly one code exists.
 func TestSocialAuthStateWorksOnlyOnce(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createSocialUser(t, client, a, "Jane Doe", "first@gmail.com", true)
 	createSocialAccountRow(t, client, a, user.ID, "google", "77")
@@ -492,7 +492,7 @@ func TestSocialAuthStateWorksOnlyOnce(t *testing.T) {
 // unconsumed.
 func TestSocialAuthStateStartedForAnotherProviderIsRefused(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	state := startSocialLoginHTTP(t, client, tenancytest.HostA, "google", socialAuthReturnURL)
@@ -512,7 +512,7 @@ func TestSocialAuthStateStartedForAnotherProviderIsRefused(t *testing.T) {
 // no code.
 func TestSocialAuthStateOfAnotherTenantHostIsRefused(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{user: &auth.ProviderUser{ID: "1", Email: socialPtr("someone@gmail.com"), Name: "Jane Doe", Verified: true}}
 
 	state := startSocialLoginHTTP(t, client, tenancytest.HostA, "google", socialAuthReturnURL)
@@ -531,7 +531,7 @@ func TestSocialAuthStateOfAnotherTenantHostIsRefused(t *testing.T) {
 // the browser back with the provider_denied reason and nothing else.
 func TestSocialAuthProviderErrorSendsTheBrowserBackWithAReasonOnly(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	state := startSocialLoginHTTP(t, client, tenancytest.HostA, "google", socialAuthReturnURL)
@@ -547,7 +547,7 @@ func TestSocialAuthProviderErrorSendsTheBrowserBackWithAReasonOnly(t *testing.T)
 // provider failure sends the browser back with the provider_failed reason.
 func TestSocialAuthProviderFailureSendsTheBrowserBackWithAReason(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{err: &auth.SocialiteError{Provider: "google", Reason: "invalid_grant"}}
 
 	state := startSocialLoginHTTP(t, client, tenancytest.HostA, "google", socialAuthReturnURL)
@@ -566,7 +566,7 @@ func TestSocialAuthProviderFailureSendsTheBrowserBackWithAReason(t *testing.T) {
 // token; the response is no-store and the code is stored hashed.
 func TestSocialAuthRedirectCarriesACodeAndNeverAToken(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createSocialUser(t, client, a, "Jane Doe", "someone@gmail.com", true)
 	createSocialAccountRow(t, client, a, user.ID, "google", "5")
@@ -632,7 +632,7 @@ func TestSocialAuthRedirectCarriesACodeAndNeverAToken(t *testing.T) {
 // hash-router fragment keeps it, the code landing in the query before it.
 func TestSocialAuthHashRoutersKeepTheirFragment(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createSocialUser(t, client, a, "Jane Doe", "hash-router@gmail.com", true)
 	createSocialAccountRow(t, client, a, user.ID, "google", "6")
@@ -654,7 +654,7 @@ func TestSocialAuthHashRoutersKeepTheirFragment(t *testing.T) {
 // the complete login with a token and an expiry, and the token authenticates.
 func TestSocialAuthExchangeReturnsATokenThatWorks(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createSocialUser(t, client, a, "Jane Doe", "someone@gmail.com", true)
@@ -692,7 +692,7 @@ func TestSocialAuthExchangeReturnsATokenThatWorks(t *testing.T) {
 // config on, the exchanged token lives a calendar month.
 func TestSocialAuthExchangeHonoursRememberMe(t *testing.T) {
 	client := socialAuthClient(t, nil, map[string]any{"ulams_auth.socialite_remember_me": true})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createSocialUser(t, client, a, "Jane Doe", "x@gmail.com", true)
@@ -734,7 +734,7 @@ func TestSocialAuthExchangeHonoursRememberMe(t *testing.T) {
 // token, the second is refused, and the user holds exactly one token.
 func TestSocialAuthCodeWorksOnlyOnce(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createSocialUser(t, client, a, "Jane Doe", "x@gmail.com", true)
@@ -759,7 +759,7 @@ func TestSocialAuthCodeWorksOnlyOnce(t *testing.T) {
 // cannot redeem it afterwards.
 func TestSocialAuthCodeWithoutOrWithTheWrongVerifierIsUselessAndBurned(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createSocialUser(t, client, a, "Jane Doe", "x@gmail.com", true)
@@ -789,7 +789,7 @@ func TestSocialAuthCodeWithoutOrWithTheWrongVerifierIsUselessAndBurned(t *testin
 // sixty-second lifetime answers 400.
 func TestSocialAuthCodeExpiresAfterSixtySeconds(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createSocialUser(t, client, a, "Jane Doe", "x@gmail.com", true)
@@ -810,7 +810,7 @@ func TestSocialAuthCodeExpiresAfterSixtySeconds(t *testing.T) {
 // and mints no token.
 func TestSocialAuthCodeCannotBeRedeemedOnAnotherTenantHost(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createSocialUser(t, client, a, "Jane Doe", "x@gmail.com", true)
@@ -833,7 +833,7 @@ func TestSocialAuthCodeCannotBeRedeemedOnAnotherTenantHost(t *testing.T) {
 // status.
 func TestSocialAuthMalformedAndUnknownCodesAreRefused(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	socialExchangeHTTP(t, client, tenancytest.HostA, "nope", handoffVerifier).AssertStatus(http.StatusBadRequest)
@@ -855,7 +855,7 @@ func TestSocialAuthMalformedAndUnknownCodesAreRefused(t *testing.T) {
 // between the callback and the exchange gets no token.
 func TestSocialAuthUserDeactivatedBetweenCallbackAndExchangeGetsNoToken(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createSocialUser(t, client, a, "Jane Doe", "x@gmail.com", true)
@@ -889,7 +889,7 @@ func TestSocialAuthUserDeactivatedBetweenCallbackAndExchangeGetsNoToken(t *testi
 // neither issues a code.
 func TestSocialAuthInactiveOrUnconfirmedLinkedUsersGetAReasonAndNoCode(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	// The inactive linked user.
 	inactive := createSocialUser(t, client, a, "Jane Doe", "inactive@gmail.com", true)
@@ -940,7 +940,7 @@ func TestSocialAuthInactiveOrUnconfirmedLinkedUsersGetAReasonAndNoCode(t *testin
 // address, and the exchange completes.
 func TestSocialAuthLinksAnExistingAccountWhenGoogleVouchesForATrustedDomain(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	user := createSocialUser(t, client, a, "Owner Account", "owner@gmail.com", true)
@@ -964,7 +964,7 @@ func TestSocialAuthLinksAnExistingAccountWhenGoogleVouchesForATrustedDomain(t *t
 // parses, so the string "true" arrives already as true here.
 func TestSocialAuthStringTrueFromTheProviderCountsAsVerified(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createSocialUser(t, client, a, "Owner Account", "owner@gmail.com", true)
 
@@ -987,7 +987,7 @@ func TestSocialAuthStringTrueFromTheProviderCountsAsVerified(t *testing.T) {
 // separate identity answering the same refusal.
 func TestSocialAuthDoesNotLinkWhenTheProviderDoesNotVouchForTheAddress(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createSocialUser(t, client, a, "Owner Account", "owner@gmail.com", true)
 
@@ -1021,7 +1021,7 @@ func TestSocialAuthDoesNotLinkWhenTheProviderDoesNotVouchForTheAddress(t *testin
 // configured-domain half lives in its own test.
 func TestSocialAuthDoesNotLinkForDomainsTheProviderIsNotAuthoritativeFor(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createSocialUser(t, client, a, "Owner Account", "owner@acme.example", true)
 
@@ -1055,7 +1055,7 @@ func TestSocialAuthDoesNotLinkForDomainsTheProviderIsNotAuthoritativeFor(t *test
 func TestSocialAuthLinksForAConfiguredTrustedDomain(t *testing.T) {
 	t.Setenv("AUTH_SOCIAL_GOOGLE_TRUSTED_DOMAINS", "acme.example")
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createSocialUser(t, client, a, "Owner Account", "owner@acme.example", true)
 
@@ -1090,7 +1090,7 @@ func TestSocialAuthNeverLinksAdminsTutorsOrSuperadminsByEmail(t *testing.T) {
 	// visible to the requests. See port/packages/auth/deviations.md.
 	t.Setenv("AUTH_SUPERADMIN_EMAIL", "boss@gmail.com")
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	admin := createSocialUser(t, client, a, "Admin Account", "admin@gmail.com", true)
 	socialAuthGrantRole(t, client, a, &admin, string(core.UserRoleAdmin))
@@ -1128,7 +1128,7 @@ func TestSocialAuthNeverLinksAdminsTutorsOrSuperadminsByEmail(t *testing.T) {
 // so even a verified gmail address is never linked by e-mail.
 func TestSocialAuthFacebookNeverLinksByEmail(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createSocialUser(t, client, a, "Owner Account", "owner@gmail.com", true)
 
@@ -1156,7 +1156,7 @@ func TestSocialAuthFacebookNeverLinksByEmail(t *testing.T) {
 // over.
 func TestSocialAuthClaimingAnUnconfirmedAccountDropsTheSquattersPasswordAndTokens(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	// The squatted account: unconfirmed, with a password of its own and a
@@ -1195,7 +1195,7 @@ func TestSocialAuthClaimingAnUnconfirmedAccountDropsTheSquattersPasswordAndToken
 // the provider does not vouch for the address, linking never marks it verified.
 func TestSocialAuthLinkingNeverMarksAnUnverifiedAddressVerified(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	createSocialUser(t, client, a, "Victim Account", "victim@gmail.com", false)
 
@@ -1224,7 +1224,7 @@ func TestSocialAuthLinkingNeverMarksAnUnverifiedAddressVerified(t *testing.T) {
 // password, and the exchange completes.
 func TestSocialAuthCreatesAnAccountWithoutAPasswordWhenGoogleVouchesForTheAddress(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	const email = "jane.doe@example.test"
@@ -1266,7 +1266,7 @@ func TestSocialAuthCreatesAnAccountWithoutAPasswordWhenGoogleVouchesForTheAddres
 // AccountRegistered event fires, and no code is issued.
 func TestSocialAuthCreatesAnUnconfirmedAccountAndMailsAConfirmationWhenTheProviderDoesNotVouch(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	const email = "newuser@example.test"
 
@@ -1306,7 +1306,7 @@ func TestSocialAuthCreatesAnUnconfirmedAccountAndMailsAConfirmationWhenTheProvid
 // token.
 func TestSocialAuthPreUserFlowUsesTheSameCodeExchange(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	auth.Socialite = &fakeSocialite{user: &auth.ProviderUser{ID: "83", Name: "Pre User"}}
 
@@ -1353,7 +1353,7 @@ func TestSocialAuthPreUserFlowUsesTheSameCodeExchange(t *testing.T) {
 // name, and fires AccountRegistered.
 func TestSocialAuthCreatesUserFromPreUserAsUnconfirmed(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	preUser := createPreUserRow(t, client, a, "pre-token-create", "google", "g-create")
 
@@ -1386,7 +1386,7 @@ func TestSocialAuthCreatesUserFromPreUserAsUnconfirmed(t *testing.T) {
 // the tenant front end.
 func TestSocialAuthCompleteRefusesAReturnUrlOutsideTheAllowList(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	preUser := createPreUserRow(t, client, a, "pre-token-return", "google", "g-return")
 
@@ -1411,7 +1411,7 @@ func TestSocialAuthCompleteRefusesAReturnUrlOutsideTheAllowList(t *testing.T) {
 // pre-user older than the token lifetime answers 400 and creates no account.
 func TestSocialAuthDoesNotCreateUserFromPreUserWhenTokenExpired(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	preUser := createPreUserRow(t, client, a, "pre-token-expired", "google", "g-expired-api")
 
@@ -1439,7 +1439,7 @@ func TestSocialAuthDoesNotCreateUserFromPreUserWhenTokenExpired(t *testing.T) {
 // account only.
 func TestSocialAuthAProviderIdentityCanBeLinkedToOneAccountOnly(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user := createSocialUser(t, client, a, "Jane Doe", "unique@gmail.com", true)
 	createSocialAccountRow(t, client, a, user.ID, "google", "99")
@@ -1459,7 +1459,7 @@ func TestSocialAuthAProviderIdentityCanBeLinkedToOneAccountOnly(t *testing.T) {
 // the hand-off rows that expired more than a day ago.
 func TestSocialAuthPruneRemovesOldHandoffRows(t *testing.T) {
 	client := socialAuthClient(t, nil, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	auth.Socialite = &fakeSocialite{}
 
 	startSocialLoginHTTP(t, client, tenancytest.HostA, "google", socialAuthReturnURL)

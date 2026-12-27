@@ -83,7 +83,7 @@ func issueTokenFor(t *testing.T, client *laraveltest.Client, tenant tenancy.Tena
 // only the groups it belongs to and the invalid parameters answer the 422.
 func TestUserGroupsList(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -234,7 +234,7 @@ func TestUserGroupsList(t *testing.T) {
 // it belongs to, its subgroups filtered the same way.
 func TestUserGroupsTree(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -362,7 +362,7 @@ func TestUserGroupsTree(t *testing.T) {
 // users of every group — and the id parameter filters them.
 func TestUserGroupsWithUsers(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -430,7 +430,7 @@ func TestUserGroupsWithUsers(t *testing.T) {
 // group only when it belongs to it.
 func TestUserGroupGet(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	admin, adminToken := newUserTokenUser(t, client, a, "Admin", "admin@a.test")
@@ -520,7 +520,7 @@ func TestUserGroupGet(t *testing.T) {
 // tree only its own roots and reading tenant a's group id answers the 404.
 func TestUserGroupReadHandlersAreInvisibleAcrossTenants(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

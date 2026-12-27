@@ -114,7 +114,7 @@ func burst(t *testing.T, client *laraveltest.Client, host, path, authorization s
 // touch it.
 func TestAuthRateLimitersAnswerThePHPLimits(t *testing.T) {
 	client := tests.New(t, withThrottleTestRoutes())
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	client.Freeze()
 
 	// ulams-device-code: 10 per minute per IP.
@@ -178,7 +178,7 @@ func TestAuthRateLimitersAnswerThePHPLimits(t *testing.T) {
 // $r->ip())) does.
 func TestAuthDeviceApproveThrottleCountsPerUser(t *testing.T) {
 	client := tests.New(t, withThrottleTestRoutes())
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	client.Freeze()
 
@@ -213,7 +213,7 @@ func TestAuthDeviceApproveThrottleCountsPerUser(t *testing.T) {
 // instead.
 func TestRateLimitCountersStayPerTenant(t *testing.T) {
 	client := tests.New(t, withThrottleTestRoutes())
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 	client.Freeze()
 
 	// Tenant a exhausts the device-code bucket: 10 through, the 11th refused.
@@ -294,7 +294,7 @@ func TestAuthScheduleListsThePruneEntries(t *testing.T) {
 // exactly once.
 func TestAuthPackageWiringIsIdempotent(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	// The contracts.Users provider: it resolves after the double
 	// registration and finds the user.

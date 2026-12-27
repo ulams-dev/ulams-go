@@ -40,7 +40,7 @@ import (
 // token and the scoped token alike — and leaves the other users' tokens live.
 func TestDeactivationRevokesEveryTokenOfTheUserAndOnlyHis(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	_, adminToken := setupAdminUsersTenant(t, client, &a)
 
 	target := createServiceUser(t, client, a, "Target", "target@a.test", "secret", true, true)
@@ -86,7 +86,7 @@ func TestDeactivationRevokesEveryTokenOfTheUserAndOnlyHis(t *testing.T) {
 // they stay revoked.
 func TestReactivatingDoesNotBringOldTokensBack(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	user := createServiceUser(t, client, a, "Sam", "sam@a.test", "secret", true, true)
@@ -112,7 +112,7 @@ func TestReactivatingDoesNotBringOldTokensBack(t *testing.T) {
 // deleting a user revokes their tokens and their session ends.
 func TestDeletingAUserRevokesTheirTokens(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	user := createServiceUser(t, client, a, "Sam", "sam@a.test", "secret", true, true)
@@ -138,7 +138,7 @@ func TestDeletingAUserRevokesTheirTokens(t *testing.T) {
 // encrypted credential goes and the row expires.
 func TestDeactivationClearsAnApprovedButUncollectedDeviceLogin(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	user := createServiceUser(t, client, a, "Sam", "sam@a.test", "secret", true, true)

@@ -418,7 +418,7 @@ func TestSocialiteClientUnreachableProvider(t *testing.T) {
 // handleCallback's catch around the Socialite call.
 func TestSocialiteServiceProviderFailureRedirects(t *testing.T) {
 	client := socialClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	// The tenant's google credentials through the real settings service.
 	tenancyRun(t, client, a, func(ctx context.Context) error {
@@ -457,7 +457,7 @@ func TestSocialiteServiceProviderFailureRedirects(t *testing.T) {
 // stay apart: a's state is unknown to b.
 func TestSocialiteClientTwoTenants(t *testing.T) {
 	client := socialClient(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	seed := func(tenant tenancy.Tenant, clientID, secret, redirect string) {
 		tenancyRun(t, client, tenant, func(ctx context.Context) error {

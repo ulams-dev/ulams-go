@@ -85,7 +85,7 @@ func TestMyProfile(t *testing.T) {
 		"additional_field_a":                       {Name: "additional_field_a", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityPublic},
 		"additional_field_visibility_for_admin":    {Name: "additional_field_visibility_for_admin", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityAdmin},
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	ensureTable(t, client, a, "model_fields_values", modelFieldsValuesDDL)
 
@@ -114,7 +114,7 @@ func TestMyProfile(t *testing.T) {
 // every field the request set.
 func TestUpdateProfile(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupProfileUser(t, client, a, "Alice", "alice@a.test", "secret")
 
@@ -167,7 +167,7 @@ func TestUpdateProfile(t *testing.T) {
 // phone is null.
 func TestUpdateProfileDeletePhone(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupProfileUser(t, client, a, "Alice", "alice@a.test", "secret")
 	setUserPhone(t, client, a, user.ID, "+48600600600")
@@ -196,7 +196,7 @@ func TestUpdateProfileWithAdditionalFields(t *testing.T) {
 		"additional_field_a":                    {Name: "additional_field_a", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityPublic},
 		"additional_field_visibility_for_admin": {Name: "additional_field_visibility_for_admin", Type: auth.MetaFieldTypeVarchar, Visibility: auth.MetaFieldVisibilityAdmin},
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	ensureTable(t, client, a, "model_fields_values", modelFieldsValuesDDL)
 
@@ -242,7 +242,7 @@ func TestUpdateProfileAdditionalFieldRequiredValidation(t *testing.T) {
 	client := adminUsersClient(t, map[string]contracts.FieldMeta{
 		"additional_field_short": {Name: "additional_field_short", Type: auth.MetaFieldTypeVarchar},
 	})
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	ensureTable(t, client, a, "model_fields_values", modelFieldsValuesDDL)
 
@@ -268,7 +268,7 @@ func TestUpdateProfileAdditionalFieldRequiredValidation(t *testing.T) {
 // carries the new e-mail.
 func TestUpdateProfileAuthData(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupProfileUser(t, client, a, "Alice", "alice@a.test", "secret")
 
@@ -293,7 +293,7 @@ func TestUpdateProfileAuthData(t *testing.T) {
 // answer succeeds and the new password verifies.
 func TestUpdateProfilePassword(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupProfileUser(t, client, a, "Alice", "alice@a.test", "testowehasło")
 
@@ -321,7 +321,7 @@ func TestUpdateProfilePassword(t *testing.T) {
 // and the password is unchanged.
 func TestUpdateProfileInvalidCurrentPassword(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupProfileUser(t, client, a, "Alice", "alice@a.test", "testowehasło")
 
@@ -350,7 +350,7 @@ func TestUpdateProfileInvalidCurrentPassword(t *testing.T) {
 // writes (see port/packages/auth/deviations.md).
 func TestUpdateInterests(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupInterestsUser(t, client, a, "Alice", "alice@a.test")
 
@@ -399,7 +399,7 @@ func TestUpdateInterests(t *testing.T) {
 // both settings the test creates.
 func TestSettingsIndex(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupInterestsUser(t, client, a, "Alice", "alice@a.test")
 
@@ -426,7 +426,7 @@ func TestSettingsIndex(t *testing.T) {
 // database carries them.
 func TestSettingsUpdate(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupInterestsUser(t, client, a, "Alice", "alice@a.test")
 
@@ -459,7 +459,7 @@ func TestSettingsUpdate(t *testing.T) {
 // uploads an avatar; the answer succeeds and the path_avatar is set.
 func TestUploadAvatar(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupAvatarUser(t, client, a, "Alice", "alice@a.test", "secret", string(auth.PermissionUserUpdateSelf))
 
@@ -482,7 +482,7 @@ func TestUploadAvatar(t *testing.T) {
 // uploads the avatar first, the PHP test's dependency.
 func TestDeleteAvatar(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupAvatarUser(t, client, a, "Alice", "alice@a.test", "secret", string(auth.PermissionUserUpdateSelf))
 
@@ -510,7 +510,7 @@ func TestDeleteAvatar(t *testing.T) {
 // anonymisation the deletion flow carries.
 func TestDeleteProfile(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -541,7 +541,7 @@ func TestDeleteProfile(t *testing.T) {
 // is refused the 403 and the user stays.
 func TestDeleteProfileForbidden(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupTokenTenant(t, client, &a)
 
@@ -565,7 +565,7 @@ func TestDeleteProfileForbidden(t *testing.T) {
 // token answers the 401.
 func TestDeleteProfileUnauthorized(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupTokenTenant(t, client, &a)
 
@@ -580,7 +580,7 @@ func TestDeleteProfileUnauthorized(t *testing.T) {
 // AccountDeletionRequested carrying the token.
 func TestInitProfileDeletion(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -612,7 +612,7 @@ func TestInitProfileDeletion(t *testing.T) {
 // required, and a request without it answers the 422 and dispatches nothing.
 func TestInitProfileDeletionValidation(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -639,7 +639,7 @@ func TestInitProfileDeletionValidation(t *testing.T) {
 // nothing is dispatched.
 func TestInitProfileDeletionForbidden(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupTokenTenant(t, client, &a)
 
@@ -671,7 +671,7 @@ func TestInitProfileDeletionForbidden(t *testing.T) {
 // bearer token answers the 401 and dispatches nothing.
 func TestInitProfileDeletionUnauthorized(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupTokenTenant(t, client, &a)
 
@@ -694,7 +694,7 @@ func TestInitProfileDeletionUnauthorized(t *testing.T) {
 // the user, firing the AccountDeleted event.
 func TestConfirmDeletionProfile(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -733,7 +733,7 @@ func TestConfirmDeletionProfile(t *testing.T) {
 // before the handler runs, and nothing is dispatched.
 func TestConfirmDeletionProfileStringUserId(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	dispatched := eventtest.New(client, eventtest.Only(auth.AccountDeleted{}))
 
@@ -757,7 +757,7 @@ func TestConfirmDeletionProfileStringUserId(t *testing.T) {
 // the user is left alone and nothing is dispatched.
 func TestConfirmDeletionProfileWithATokenThatIsNotEncryptedAnswers401(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, _ := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -785,7 +785,7 @@ func TestConfirmDeletionProfileWithATokenThatIsNotEncryptedAnswers401(t *testing
 // the 401 "Deletion token is invalid" and nothing is dispatched.
 func TestConfirmDeletionProfileInvalidToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -816,7 +816,7 @@ func TestConfirmDeletionProfileInvalidToken(t *testing.T) {
 // nothing is dispatched.
 func TestConfirmDeletionProfileUserNotFound(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 
@@ -847,7 +847,7 @@ func TestConfirmDeletionProfileUserNotFound(t *testing.T) {
 // expired" and nothing is dispatched.
 func TestConfirmDeletionProfileExpiredToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupDeletionUser(t, client, a, "Alice", "alice@a.test")
 

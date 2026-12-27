@@ -184,7 +184,7 @@ func containsID(ids []int64, id int64) bool {
 // interests rendered through the categories contract.
 func TestProfileInterestsReplacesTheInterests(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupInterestsUser(t, client, a, "Alice", "alice@a.test")
 
@@ -231,7 +231,7 @@ func TestProfileInterestsReplacesTheInterests(t *testing.T) {
 // exists:categories,id rule through contracts.Categories.
 func TestProfileInterestsValidatesAgainstCategories(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	_, token := setupInterestsUser(t, client, a, "Alice", "alice@a.test")
 
@@ -265,7 +265,7 @@ func TestProfileInterestsValidatesAgainstCategories(t *testing.T) {
 // carries: a user without the permission answers the 403.
 func TestProfileInterestsDeniedWithoutThePermission(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	setupTokenTenant(t, client, &a)
 	ensureTable(t, client, a, "categories", categoriesDDL)
@@ -286,7 +286,7 @@ func TestProfileInterestsDeniedWithoutThePermission(t *testing.T) {
 // the UserSettingValueCast.
 func TestProfileSettingsReadsTheSettings(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupInterestsUser(t, client, a, "Alice", "alice@a.test")
 
@@ -326,7 +326,7 @@ func TestProfileSettingsReadsTheSettings(t *testing.T) {
 // PHP settingsUpdate branch carries.
 func TestProfileSettingsUpdateWritesTheSettings(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	user, token := setupInterestsUser(t, client, a, "Alice", "alice@a.test")
 
@@ -375,7 +375,7 @@ func containsString(list []string, want string) bool {
 // does not authenticate on tenant a.
 func TestTenantIsolationForProfileInterestsAndSettings(t *testing.T) {
 	client := profileInterestsClient(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	userA, tokenA := setupInterestsUser(t, client, a, "Alice", "alice@a.test")
 	userB, tokenB := setupInterestsUser(t, client, b, "Bob", "bob@b.test")

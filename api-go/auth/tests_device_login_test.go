@@ -117,7 +117,7 @@ func deviceFirstRow(t *testing.T, client *laraveltest.Client, tenant tenancy.Ten
 // device code, and the response carries exactly the RFC 8628 keys.
 func TestCodeResponseFollowsRfc8628(t *testing.T) {
 	client := deviceClient(t)
-	tenancytest.TwoTenants(t, client)
+	twoTenants(t, client)
 
 	res := deviceCodePost(t, client, tenancytest.HostA, map[string]any{
 		"client_name": "ulams-cli on mateusz-mbp",
@@ -164,7 +164,7 @@ func TestCodeResponseFollowsRfc8628(t *testing.T) {
 // the pending row carries the normalized scopes and the ten-minute expiry.
 func TestCodesAreStoredOnlyAsKeyedHashes(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	res := deviceCodePost(t, client, tenancytest.HostA, map[string]any{
 		"client_name": "ulams-cli on mateusz-mbp",
@@ -220,7 +220,7 @@ func TestCodesAreStoredOnlyAsKeyedHashes(t *testing.T) {
 // tags from the client name while storing the agent name.
 func TestCodeValidation(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	deviceCodePost(t, client, tenancytest.HostA, map[string]any{
 		"scopes": []string{"courses:read"},
@@ -257,7 +257,7 @@ func TestCodeValidation(t *testing.T) {
 // per IP pass; the eleventh answers the 429.
 func TestCodeEndpointIsThrottledPerIp(t *testing.T) {
 	client := deviceClient(t)
-	tenancytest.TwoTenants(t, client)
+	twoTenants(t, client)
 
 	for i := 0; i < 10; i++ {
 		deviceCodePost(t, client, tenancytest.HostA, map[string]any{
@@ -276,7 +276,7 @@ func TestCodeEndpointIsThrottledPerIp(t *testing.T) {
 // untouched.
 func TestPollingDoesNotUseUpTheCodeBudget(t *testing.T) {
 	client := deviceClient(t)
-	tenancytest.TwoTenants(t, client)
+	twoTenants(t, client)
 
 	started := deviceStart(t, client, tenancytest.HostA, deviceStartScopes)
 
@@ -302,7 +302,7 @@ func TestPollingDoesNotUseUpTheCodeBudget(t *testing.T) {
 // malformed polls answer the 422.
 func TestPollingErrorsAreRfcErrorsWithHttp400(t *testing.T) {
 	client := deviceClient(t)
-	tenancytest.TwoTenants(t, client)
+	twoTenants(t, client)
 
 	started := deviceStart(t, client, tenancytest.HostA, deviceStartScopes)
 
@@ -343,7 +343,7 @@ func TestPollingErrorsAreRfcErrorsWithHttp400(t *testing.T) {
 // approver — visible in the token list under the client name.
 func TestFullFlowApproveThenOneShotToken(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, loginUser := makeRoleUser(t, client, a, "Morgan", "morgan@a.test", "tutor")
@@ -477,7 +477,7 @@ func TestFullFlowApproveThenOneShotToken(t *testing.T) {
 // intersection, and the @admin preset's expansion intersects like any other.
 func TestApprovedScopesAreIntersectedWithRequested(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	_, loginUser := makeRoleUser(t, client, a, "Morgan", "morgan@a.test", "tutor")
@@ -511,7 +511,7 @@ func TestApprovedScopesAreIntersectedWithRequested(t *testing.T) {
 // later approve answers the 404 and no token meta row was minted.
 func TestDenyAnswersAccessDenied(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	_, loginUser := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")
@@ -552,7 +552,7 @@ func TestDenyAnswersAccessDenied(t *testing.T) {
 // expired_token.
 func TestCodesExpireAfterTenMinutes(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	_, loginUser := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")
@@ -577,7 +577,7 @@ func TestCodesExpireAfterTenMinutes(t *testing.T) {
 // the row keeps no credential.
 func TestAnApprovedTokenThatIsNotCollectedInTimeIsRevoked(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	_, loginUser := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")
@@ -629,7 +629,7 @@ func TestAnApprovedTokenThatIsNotCollectedInTimeIsRevoked(t *testing.T) {
 // expired rows and, past the retention, deletes them.
 func TestPruneRevokesUncollectedTokensAndDeletesOldRows(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	_, loginUser := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")
@@ -707,7 +707,7 @@ func TestPruneRevokesUncollectedTokensAndDeletesOldRows(t *testing.T) {
 // route characters and the unknown code answers the 404.
 func TestUserCodesAreMatchedForgivingly(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	_, loginUser := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")
@@ -728,7 +728,7 @@ func TestUserCodesAreMatchedForgivingly(t *testing.T) {
 // with the 403 scope_forbidden; the row stays pending.
 func TestApprovalNeedsALoginAndNeverWorksWithAScopedToken(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	user, _ := makeRoleUser(t, client, a, "Morgan", "morgan@a.test", "tutor")
@@ -759,7 +759,7 @@ func TestApprovalNeedsALoginAndNeverWorksWithAScopedToken(t *testing.T) {
 // signed-in user, so another user's budget is untouched.
 func TestApprovalIsThrottledPerUser(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	_, loginA := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")
@@ -777,7 +777,7 @@ func TestApprovalIsThrottledPerUser(t *testing.T) {
 // scope lists answer the 422 — and the default lifetime is 90 days.
 func TestExpiryIsValidated(t *testing.T) {
 	client := deviceClient(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 
 	_, loginUser := makeRoleUser(t, client, a, "Sam", "sam@a.test", "student")
@@ -825,7 +825,7 @@ func TestExpiryIsValidated(t *testing.T) {
 // (see port/packages/auth/deviations.md).
 func TestACodeOfAnotherTenantIsUnknown(t *testing.T) {
 	client := deviceClient(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupScopedTokensTenant(t, client, &a)
 	setupScopedTokensTenant(t, client, &b)
 
@@ -854,7 +854,7 @@ func TestACodeOfAnotherTenantIsUnknown(t *testing.T) {
 // announces the device login feature.
 func TestMetaAnnouncesDeviceLogin(t *testing.T) {
 	client := deviceClient(t)
-	tenancytest.TwoTenants(t, client)
+	twoTenants(t, client)
 
 	res := client.Do(apiRequest(http.MethodGet, "/api/meta", tenancytest.HostA, "", nil))
 	res.AssertOK()

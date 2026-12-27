@@ -175,7 +175,7 @@ func apiRequest(method, path, host, authorization string, body any) *http.Reques
 // guard would receive "ulams_pat_<jwt>" and fail the JWT parse.
 func TestStripTokenPrefixStripsThePrefix(t *testing.T) {
 	client := tests.New(t, withMiddlewareTestRoutes())
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := setupScopedTenant(t, client, &a, "Alice")
 	token := issueScopedToken(t, client, a, &user, []string{"users:read"}, auth.ApiTokenKindAgent, nil, nil, nil)
 
@@ -211,7 +211,7 @@ func TestStripTokenPrefixStripsThePrefix(t *testing.T) {
 // alone and the guard refuses it.
 func TestStripTokenPrefixConvertsBasicOnOdata(t *testing.T) {
 	client := tests.New(t, withMiddlewareTestRoutes())
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := setupScopedTenant(t, client, &a, "Alice")
 	token := issueScopedToken(t, client, a, &user, []string{"reports:read"}, auth.ApiTokenKindAgent, nil, nil, nil)
 
@@ -236,7 +236,7 @@ func TestStripTokenPrefixConvertsBasicOnOdata(t *testing.T) {
 // route whose area it carries: users:read covers the GET of the users area.
 func TestEnforceTokenScopesAllowsACoveredScope(t *testing.T) {
 	client := tests.New(t, withMiddlewareTestRoutes())
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := setupScopedTenant(t, client, &a, "Alice")
 	token := issueScopedToken(t, client, a, &user, []string{"users:read"}, auth.ApiTokenKindAgent, nil, nil, nil)
 
@@ -250,7 +250,7 @@ func TestEnforceTokenScopesAllowsACoveredScope(t *testing.T) {
 // is denied with scope_unmapped.
 func TestEnforceTokenScopesDeniesAnUncoveredScope(t *testing.T) {
 	client := tests.New(t, withMiddlewareTestRoutes())
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := setupScopedTenant(t, client, &a, "Alice")
 	token := issueScopedToken(t, client, a, &user, []string{"courses:read"}, auth.ApiTokenKindAgent, nil, nil, nil)
 
@@ -277,7 +277,7 @@ func TestEnforceTokenScopesDeniesAnUncoveredScope(t *testing.T) {
 // holds passes, another one is denied resource_limited.
 func TestEnforceTokenScopesResourceLimit(t *testing.T) {
 	client := tests.New(t, withMiddlewareTestRoutes())
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := setupScopedTenant(t, client, &a, "Alice")
 	token := issueScopedToken(t, client, a, &user, []string{"reports:read"}, auth.ApiTokenKindAgent, nil, nil, []string{"5"})
 
@@ -296,7 +296,7 @@ func TestEnforceTokenScopesResourceLimit(t *testing.T) {
 // the rate_limited envelope and a Retry-After header.
 func TestEnforceTokenScopesRateLimit(t *testing.T) {
 	client := tests.New(t, withMiddlewareTestRoutes())
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := setupScopedTenant(t, client, &a, "Alice")
 	limit := int64(2)
 	token := issueScopedToken(t, client, a, &user, []string{"users:read"}, auth.ApiTokenKindAgent, nil, &limit, nil)
@@ -321,7 +321,7 @@ func TestEnforceTokenScopesRateLimit(t *testing.T) {
 // the token's last-used fields fresh.
 func TestRecordAgentAuditWritesTheRowAndCounters(t *testing.T) {
 	client := tests.New(t, withMiddlewareTestRoutes())
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := setupScopedTenant(t, client, &a, "Alice")
 	agentName := "my-agent"
 	token := issueScopedToken(t, client, a, &user, []string{"users:read"}, auth.ApiTokenKindAgent, &agentName, nil, nil)
@@ -435,7 +435,7 @@ func TestRecordAgentAuditWritesTheRowAndCounters(t *testing.T) {
 // the usage row.
 func TestRecordAgentAuditSkipsUnauditedReads(t *testing.T) {
 	client := tests.New(t, withMiddlewareTestRoutes())
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	user := setupScopedTenant(t, client, &a, "Alice")
 	token := issueScopedToken(t, client, a, &user, []string{"courses:read"}, auth.ApiTokenKindAgent, nil, nil, nil)
 
@@ -487,7 +487,7 @@ func TestRegistrationEnabledRefusesWhenDisabled(t *testing.T) {
 			options.Packages = append(options.Packages, fakeAdministrableConfigPackage{values: values})
 		}),
 	)
-	_, _ = tenancytest.TwoTenants(t, client)
+	_, _ = twoTenants(t, client)
 
 	refused := client.Do(apiRequest(http.MethodPost, "/api/auth/register-mw", tenancytest.HostA, "", nil))
 	refused.AssertStatus(http.StatusForbidden)
@@ -504,7 +504,7 @@ func TestRegistrationEnabledRefusesWhenDisabled(t *testing.T) {
 // each tenant's database holds only its own token's rows.
 func TestAuditRowsAndUsageStayPerTenant(t *testing.T) {
 	client := tests.New(t, withMiddlewareTestRoutes())
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	userA := setupScopedTenant(t, client, &a, "Alice")
 	tokenA := issueScopedToken(t, client, a, &userA, []string{"users:read"}, auth.ApiTokenKindAgent, nil, nil, nil)

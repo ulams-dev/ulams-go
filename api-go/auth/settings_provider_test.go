@@ -10,7 +10,6 @@ import (
 	"app/auth"
 	"app/settings"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -55,7 +54,7 @@ var expectedRegistrations = []struct {
 // idempotency.
 func TestAuthSettingsProviderRegistersKeys(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	tenancyRun(t, client, a, func(ctx context.Context) error {
 		service := laravel.ServicesOf[*settings.AdministrableConfigService](ctx)
@@ -103,7 +102,7 @@ func TestAuthSettingsProviderRegistersKeys(t *testing.T) {
 // registrations — answer in both.
 func TestAuthSettingsProviderTwoTenants(t *testing.T) {
 	client := tests.New(t)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 
 	// Write the registration setting for tenant a through the settings
 	// service's Set (the test seed the PHP config repository's set does).

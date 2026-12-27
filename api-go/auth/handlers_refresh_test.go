@@ -53,7 +53,7 @@ func loginHTTP(t *testing.T, client *laraveltest.Client, host, email, password s
 // short lifetime.
 func TestRefreshAnswersANewToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	createServiceUser(t, client, a, "Alice", "alice@a.test", "secret", true, true)
 
@@ -93,7 +93,7 @@ func TestRefreshAnswersANewToken(t *testing.T) {
 // carries the remember-me lifetime (a month) instead of the short one.
 func TestRefreshInfersRememberMeFromTheTokenLifetime(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	createServiceUser(t, client, a, "Alice", "alice@a.test", "secret", true, true)
 
@@ -121,7 +121,7 @@ func TestRefreshInfersRememberMeFromTheTokenLifetime(t *testing.T) {
 // name_with_breadcrumbs accessor — and drops the closed ones.
 func TestRegisterableGroupsListsTheRegisterableGroups(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	open := createGroup(t, client, a, "Open group", true, nil)
@@ -161,7 +161,7 @@ func TestRegisterableGroupsListsTheRegisterableGroups(t *testing.T) {
 // data array — the PHP sendResponse keeps the data key for an empty array.
 func TestRegisterableGroupsAnswersEmptyWhenNone(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 
 	// A non-registerable group does not appear.
@@ -183,7 +183,7 @@ func TestRegisterableGroupsAnswersEmptyWhenNone(t *testing.T) {
 // tenant do not authenticate on the other.
 func TestTenantIsolationForRefreshHandlers(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupTokenTenant(t, client, &a)
 	setupTokenTenant(t, client, &b)
 

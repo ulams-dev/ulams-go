@@ -16,7 +16,6 @@ import (
 
 	"app/auth"
 	"app/tenancy"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -123,7 +122,7 @@ func logAttrPair(attrs map[string]any, first, second string) (a, b int64, ok boo
 // ports testDisarmsTheLegacyPasswordOfSocialAccountsAndRevokesTheirTokens.
 func TestDisarmDisarmsTheLegacyPasswordOfSocialAccountsAndRevokesTheirTokens(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	legacy := newUserWithPassword(t, client, a, "legacy@a.test", "1", true)
 	tokenID := createAccessTokenRows(t, client, a, legacy.ID)
@@ -174,7 +173,7 @@ func TestDisarmDisarmsTheLegacyPasswordOfSocialAccountsAndRevokesTheirTokens(t *
 // testUsersWithARealPasswordAreUntouched.
 func TestDisarmLeavesRealPasswordsUntouched(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	social := newUserWithPassword(t, client, a, "real@a.test", "zaq1@WSX-real", true)
 	local := newUserWithPassword(t, client, a, "local@a.test", "1", false) // a local account that chose "1" itself is not ours to change
@@ -213,7 +212,7 @@ func TestDisarmLeavesRealPasswordsUntouched(t *testing.T) {
 // TestDisarmRunningItAgainChangesNothing ports testRunningItAgainChangesNothing.
 func TestDisarmRunningItAgainChangesNothing(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	legacy := newUserWithPassword(t, client, a, "again@a.test", "1", true)
 	runAuthCommand(t, client, a, &auth.DisarmLegacySocialPasswordsCommand{}, "")
@@ -251,7 +250,7 @@ func TestDisarmRunningItAgainChangesNothing(t *testing.T) {
 // TestDisarmSkipsAccountsWithoutPassword ports testAnAccountWithoutPasswordIsSkipped.
 func TestDisarmSkipsAccountsWithoutPassword(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	// The user carries no password: the column stays NULL, the PHP
 	// forceFill(['password' => null]).
@@ -301,7 +300,7 @@ func TestDisarmSkipsAccountsWithoutPassword(t *testing.T) {
 // TestDisarmDryRunCountsAndChangesNothing ports testDryRunCountsAndChangesNothing.
 func TestDisarmDryRunCountsAndChangesNothing(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	legacy := newUserWithPassword(t, client, a, "dry@a.test", "1", true)
 	oldHash := legacy.Password
@@ -333,7 +332,7 @@ func TestDisarmDryRunCountsAndChangesNothing(t *testing.T) {
 // TestDisarmOutputNamesNoUser ports testTheOutputNamesNoUser.
 func TestDisarmOutputNamesNoUser(t *testing.T) {
 	client := tests.New(t)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	legacy := newUserWithPassword(t, client, a, "secret.person@example.test", "1", true)
 

@@ -135,7 +135,7 @@ func revokeTokenById(t *testing.T, client *laraveltest.Client, tenant tenancy.Te
 // the token without it.
 func TestUserTokensCreateShowsTheSecretOnce(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	user, token := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -200,7 +200,7 @@ func TestUserTokensCreateShowsTheSecretOnce(t *testing.T) {
 // admits the revoked ones.
 func TestUserTokensListShowsTheUsersTokens(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	_, token := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -257,7 +257,7 @@ func TestUserTokensListShowsTheUsersTokens(t *testing.T) {
 // handler renders, and no token is issued.
 func TestUserTokensCreateValidatesItsInput(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	_, token := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -316,7 +316,7 @@ func TestUserTokensCreateValidatesItsInput(t *testing.T) {
 // 422 the PHP sendError carries.
 func TestUserTokensCreateRejectsEscalation(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	user, _ := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -350,7 +350,7 @@ func TestUserTokensCreateRejectsEscalation(t *testing.T) {
 // token is unscoped; a scoped token carries its metadata.
 func TestUserTokensCurrentDescribesTheToken(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 
 	user, token := newUserTokenUser(t, client, a, "Alice", "alice@a.test")
@@ -436,7 +436,7 @@ func TestUserTokensCurrentDescribesTheToken(t *testing.T) {
 // tenant a's token does not appear in tenant b's list.
 func TestUserTokensTwoTenantIsolation(t *testing.T) {
 	client := handlerClient(t, nil)
-	a, b := tenancytest.TwoTenants(t, client)
+	a, b := twoTenants(t, client)
 	setupUserTokensTenant(t, client, &a)
 	setupUserTokensTenant(t, client, &b)
 

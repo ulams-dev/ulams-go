@@ -9,7 +9,6 @@ import (
 
 	"app/auth"
 	"app/contracts"
-	"app/tenancy/tenancytest"
 	"app/tests"
 )
 
@@ -151,7 +150,7 @@ func TestAuthConfigAdminEditableDefaults(t *testing.T) {
 			options.Packages = append(options.Packages, fakeAdministrableConfigPackage{})
 		}),
 	)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	tenancyRun(t, client, a, func(ctx context.Context) error {
 		if got := auth.Registration(ctx); got != auth.SettingEnabled {
@@ -197,7 +196,7 @@ func TestAuthConfigAdminEditableReads(t *testing.T) {
 			})
 		}),
 	)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	tenancyRun(t, client, a, func(ctx context.Context) error {
 		if got := auth.Registration(ctx); got != auth.SettingDisabled {
@@ -239,7 +238,7 @@ func TestAuthConfigAdminEditableConversions(t *testing.T) {
 			})
 		}),
 	)
-	a, _ := tenancytest.TwoTenants(t, client)
+	a, _ := twoTenants(t, client)
 
 	tenancyRun(t, client, a, func(ctx context.Context) error {
 		// An invalid setting-status value answers the PHP default.
