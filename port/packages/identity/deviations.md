@@ -181,6 +181,45 @@ entry and no queued listener for any of it.
   a status (a later task). `OidcException` carries the previous error and
   unwraps to it, the PHP `$previous` / `getPrevious`.
 
+## 12. The OIDC client uses golang-jwt instead of firebase/php-jwt (task 101403)
+
+- **PHP** — `OidcClient` uses `firebase/php-jwt` (^7.0) for JWT decoding and
+  JWKS key parsing (`Firebase\JWT\JWT::decode`, `Firebase\JWT\JWK::parseKey`).
+- **Go** — `api-go/identity/oidc_client.go` uses `github.com/golang-jwt/jwt/v5`
+  (MIT, already listed in `port/DEPENDENCIES.md` via the passport package) for
+  JWT signature validation. JWKS key parsing is done manually (RSA and EC keys
+  are constructed from the JWK fields), because golang-jwt has no built-in
+  JWKS parser.
+- **Why** — the task brief names golang-jwt/jwt/v5 as the replacement and
+  says to reuse it rather than add a new dependency. The library is already
+  in `go.mod` through the passport package.
+- **EC coordinate padding** — the PHP `padEcCoordinates` method left-pads EC
+  coordinates to the curve size because some providers strip leading zero
+  bytes. The Go port does the same in `parseEcJwk`.
+
+## 13. The identity.http_handler test seam is a SafeHttp fake (task 101403)
+
+- **PHP** — `OidcClient::http()` checks `app()->bound('identity.http_handler')`
+  and uses the bound handler if present; tests bind a Guzzle handler mock.
+- **Go** — `api-go/identity/oidc_client.go` exposes
+  `SetHttpClientFactory(func(ctx) *http.Client)` which tests use to inject a
+  fake HTTP client. The factory defaults to the core SafeHttp client.
+- **Why** — the Go port has no container binding mechanism; a package-level
+  factory variable is the native way to make the HTTP client injectable in
+  tests. The PHP test seam and the Go factory serve the same purpose.
+
+## 14. The OIDC client config is read from the environment (task 101403)
+
+- **PHP** — `config('ulams_identity.oidc.discovery_ttl')` and friends read
+  from the published config file `api/packages/identity/src/config.php`.
+- **Go** — `api-go/identity/config.go` reads the settings from the environment
+  at registration (`readConfig(app.Env())`) and registers them as a service
+  (`ConfigFrom(ctx)`). The oidc.* values are fixed constants (the PHP config
+  carries no env for them); only `allow_insecure_urls` reads an environment
+  variable (`IDENTITY_ALLOW_INSECURE_URLS`).
+- **Why** — the Go port has no config files; the environment is the native
+  way to carry settings (port/LARAVEL-GO-NOTES.md section 8).
+
 ## Not yet ported
 
 - The identity services (`ProviderService`, `AccountResolver`, the SCIM

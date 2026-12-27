@@ -35,9 +35,11 @@ func AdminPermissions() []string {
 	return []string{PermissionProviderManage, PermissionAuditRead, PermissionScimManage}
 }
 
-// Package installs the identity package: its migrations, its seeders and
-// its permission declarations.
-type Package struct{}
+// Package installs the identity package: its migrations, its seeders, its
+// permission declarations and its configuration.
+type Package struct {
+	config Config
+}
 
 // New returns the package.
 func New() *Package {
@@ -46,12 +48,20 @@ func New() *Package {
 
 // Register installs the package's components. Laravel may call it more than
 // once; every call produces the same registrations: the migration list is
-// fixed, the seeder list is fixed and the seeder is idempotent, and
-// permissions.Define deduplicates the names it is given.
+// fixed, the seeder list is fixed and the seeder is idempotent,
+// permissions.Define deduplicates the names it is given, and the config is
+// read from the environment once and registered as a service so ConfigFrom
+// reads it.
 func (p *Package) Register(app *laravel.Registrar) error {
 	app.Migrations(migrations.All...)
 	app.Seeders(seeders...)
 	permissions.Define(PermissionProviderManage, PermissionAuditRead, PermissionScimManage)
+
+	// Read the ulams_identity settings from the environment once, the way the
+	// PHP config file is read at boot, and register them as a service so
+	// ConfigFrom reads them.
+	p.config = readConfig(app.Env())
+	app.Services(&p.config)
 
 	return nil
 }
