@@ -74,6 +74,9 @@ type Config struct {
 	OIDC OIDCConfig
 	// SAML holds ulams_identity.saml.
 	SAML SAMLConfig
+	// MaxProviders is ulams_identity.max_providers (env IDENTITY_MAX_PROVIDERS,
+	// default 10): the identity providers one tenant may configure.
+	MaxProviders int
 	// AllowInsecureURLs is ulams_identity.allow_insecure_urls (env
 	// IDENTITY_ALLOW_INSECURE_URLS, default false): lifts the SSRF guard for
 	// provider URLs in development.
@@ -103,6 +106,7 @@ func readConfig(env *config.Env) Config {
 			SPCertYears:      5,
 			SLOTTl:           600 * time.Second,
 		},
+		MaxProviders:      env.Int("IDENTITY_MAX_PROVIDERS", 10),
 		AllowInsecureURLs: env.Bool("IDENTITY_ALLOW_INSECURE_URLS", false),
 	}
 }

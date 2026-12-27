@@ -273,10 +273,24 @@ entry and no queued listener for any of it.
   `TestSamlSettingsTheContextRestoresTheStateWhenTheCallThrows`) assert the
   same set-and-restore behaviour the PHP tests assert.
 
+## 18. SamlMetadataNeedsAttention is dispatched in-process with no listener (task 101405)
+
+- **PHP** — `ProviderService::refreshMetadata` raises
+  `new SamlMetadataNeedsAttention(...)` synchronously via `event(new …)`;
+  a listener (if registered) handles it inline.
+- **Go** — `api-go/identity/provider_service.go` dispatches the event with
+  `event.Dispatch` and no listener is registered yet. The event type
+  (`SamlMetadataNeedsAttention`) carries the provider ID, slug and reason.
+- **Why** — the PHP synchronous `event(new …)` has no Go equivalent; the
+  Go port uses the framework's `event.Dispatch` which is also synchronous
+  in-process. No listener exists yet, so the dispatch is a no-op; the
+  change is also recorded in the audit trail and the provider's `last_error`,
+  so a lost dispatch loses nothing durable. Classification: **in-process**
+  (per `port/LARAVEL-GO-NOTES.md` §7 and deviation 3 above).
+
 ## Not yet ported
 
-- The SAML logout (`SamlLogout.php`), the identity services
-  (`ProviderService`, `AccountResolver`, the SCIM
+- The identity services (`AccountResolver`, the SCIM
   services), the HTTP layer (providers, audit, SCIM endpoints), the two
   console commands, the events and their listeners, and the full PHPUnit
   port of the model behaviour (tasks 101422-101429).
