@@ -2660,3 +2660,87 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   model keeps the `bool` that many call sites read; the explicit update is the
   established workaround and keeps the PHP behaviour (the registered account
   is inactive, and the `AccountMustBeEnableByAdmin` event dispatches) exact.
+
+## 156. The social API tests swap the Socialite seam for a Go fake (task 101338)
+
+- **PHP** — `SocialAuthApiTest::setUp` Mockery-mocks the
+  `Laravel\Socialite\SocialiteManager` (`Socialite::shouldReceive('driver')`,
+  `stateless()`, `with()` capturing the state, `user()` answering a mocked
+  `Laravel\Socialite\Two\User` whose `getId`/`getEmail`/`getName`/`user`
+  array the test re-stubs per case) and throws a `RuntimeException` when the
+  provider fails.
+- **Go** — `tests_social_test.go` assigns the package-level `auth.Socialite`
+  seam (deviation 105) the existing `fakeSocialite`
+  (`social_account_service_test.go`), which implements the `SocialiteClient`
+  interface and answers a fixed `auth.ProviderUser` (or an error) for every
+  callback; the PHP `Two\User` mock becomes the `auth.ProviderUser` struct
+  literal, and the PHP `providerFails` flag becomes a fake carrying an error.
+  The PHP `travel()` clock helper becomes `client.Travel`.
+- **Why** — Go has no Mockery; the exported `Socialite` seam is the port's
+  injection point (deviation 105), so the feature tests drive the same
+  handlers through the same interface the service tests already fake, and the
+  assertions match the PHP one for one.
+
+## 157. The social API tests set the static config through the environment and the administrable-config fake (task 101338)
+
+- **PHP** — `SocialAuthApiTest` and `ReturnUrlValidationTest` call
+  `Config::set` mid-test: `app.frontend_url`,
+  `ulams_auth.socialite_remember_me`,
+  `ulams_auth.social_login.trusted_domains.google`, `ulams_auth.superadmins`,
+  `ulams.core.security.admin_url` and `ulams.core.security.trusted_origins`.
+- **Go** — the ported tests reach those values two ways, by how the Go code
+  reads them:
+  - `FRONTEND_URL`, `ADMIN_URL` and `TRUSTED_ORIGINS` travel through
+    `laraveltest.Env` (`socialAuthClient`/`returnUrlValidationClient` take the
+    extra environment): the return-URL policy builds its allow-list from
+    `core.ConfigFrom(ctx)`/`config.From(ctx).App.Env` at request time, so the
+    client's own environment is what the request reads and the throwaway
+    registration below does not touch it.
+  - `AUTH_SUPERADMIN_EMAIL` and `AUTH_SOCIAL_GOOGLE_TRUSTED_DOMAINS` are the
+    auth package's static config: `loadStaticConfig` reads them into the
+    package globals (`superadminEmails`, `socialTrustedDomains`) at
+    registration, and the linking service reads those globals. The
+    `tenancytest.TwoTenants` throwaway registration
+    (`laravel.Migrations(bootstrap.Options())`) re-registers the package from
+    the process environment and so re-reads the globals. The two tests that
+    set them (`TestSocialAuthLinksForAConfiguredTrustedDomain`,
+    `TestSocialAuthNeverLinksAdminsTutorsOrSuperadminsByEmail`) therefore use
+    `t.Setenv` — the process environment — so the test client's registration
+    and the throwaway registration load the same value, and they build one
+    client (provisioning the tenants and sending the requests through it) so
+    the tenant rows stay visible (deviation 158).
+  - `ulams_auth.socialite_remember_me` and the other admin-editable keys
+    travel through `fakeAdministrableConfigPackage`.
+- **Why** — the Go package reads its static configuration at registration
+  (deviations 100 and 96) and there is no `Config::set` to rewrite mid-test.
+  A value the request reads from the request's own config travels through
+  `laraveltest.Env`; a value the package reads from a registration-time global
+  must travel through the process environment (`t.Setenv`), because the
+  `TwoTenants` throwaway registration re-reads the globals from the process
+  environment and would otherwise reset it to the default. This is the
+  established pattern the passing `TestCanLoginWithoutEmailVerifiedIfSuperadmin`
+  (`tests_auth_test.go`) already uses for `AUTH_SUPERADMIN_EMAIL`.
+
+## 158. The data-provider and mid-test-config PHP tests become Go table loops and split tests (task 101338)
+
+- **PHP** — `ReturnUrlValidationTest` runs its allow-list cases through
+  `#[DataProvider('allowed')]`/`#[DataProvider('rejected')]` (one method, ten
+  cases each) and rewrites the global config mid-test in
+  `testOneTenantsUrlsAreNotAcceptedByAnother`;
+  `SocialAuthApiTest::testDoesNotLinkForDomainsTheProviderIsNotAuthoritativeFor`
+  asserts the refusal and then the configured-domain link in one method.
+- **Go** — the data providers become table loops inside one Go test per PHP
+  method (`allowedReturnUrls`/`rejectedReturnUrls`), keeping the PHP case
+  names as comments. `testDoesNotLinkForDomainsTheProviderIsNotAuthoritativeFor`
+  splits into `TestSocialAuthDoesNotLinkForDomainsTheProviderIsNotAuthoritativeFor`
+  and `TestSocialAuthLinksForAConfiguredTrustedDomain` (the second half needs
+  its own environment, deviation 157). `testOneTenantsUrlsAreNotAcceptedByAnother`
+  splits into `TestOneTenantsUrlsAreNotAcceptedByAnother` and
+  `TestOneTenantsUrlsAreNotAcceptedByAnotherWithTheOtherConfiguration`, one
+  client per configuration: two clients in one Go test share the
+  `RefreshDatabase` platform copy and their overlapping transactions make the
+  second client's tenant registration wait on the first client's open
+  transaction.
+- **Why** — Go has no data providers and no mid-test `Config::set`; the
+  table loop keeps every PHP case and assertion, and the split tests keep the
+  two configurations' allow-lists exact without the transaction deadlock.
