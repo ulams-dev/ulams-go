@@ -2744,3 +2744,102 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **Why** — Go has no data providers and no mid-test `Config::set`; the
   table loop keeps every PHP case and assertion, and the split tests keep the
   two configurations' allow-lists exact without the transaction deadlock.
+
+## 159. The four API test files run through bearer tokens, the Go test support and the tenant databases, not the PHP test base (task 101339)
+
+- **PHP** — `ScopedTokensApiTest`, `DeviceLoginApiTest`,
+  `TokenUsageApiTest` and `DeactivationRevokesTokensTest` run on the
+  package `TestCase` base (deviation 148): `actingAs($user, 'api')` for the
+  signed-in requests, `$this->app['auth']->forgetGuards()` to reset the guard
+  between requests, `CreatesUsers`' `makeStudent`/`makeAdmin`/`makeInstructor`
+  for the role users, and a `setUp` that rewrites `app.frontend_url` to
+  `https://coffee.app.example`. `testACodeOfAnotherTenantIsUnknown` rewrites
+  the application key so a code's keyed hash made under another key never
+  resolves. `DeactivationRevokesTokensTest` triggers the deactivation through
+  direct Eloquent operations (`$user->update(['is_active' => false])`,
+  `$user->delete()`).
+- **Go** — the four files port onto the auth package's existing test support
+  (deviation 148): `tests.New`, `tenancytest.TwoTenants`,
+  `setupScopedTokensTenant`/`setupUserTokensTenant` (the Passport key pair,
+  the personal access client and the seeded auth permissions) and
+  `makeRoleUser` (the student, admin and tutor roles the PHP helpers carry).
+  Every signed-in request carries the user's login token as a bearer token —
+  the Go port has no `actingAs` for the API guard — and the `forgetGuards()`
+  calls drop, the Go requests being independent. The device tests'
+  `deviceClient` carries `FRONTEND_URL=https://front.test`, so the
+  verification-URI assertions name that host instead of the PHP
+  `coffee.app.example`. The cross-tenant code isolation shows across the two
+  provisioned tenant databases instead of an application-key rewrite. The
+  deactivation goes through `model.Update` and `compat.SoftDelete`, the
+  framework's model-event bridge firing the `RevokeUserTokens` listener the
+  way the Eloquent `updated`/`deleting` hooks fire it.
+- **Why** — the Go framework's test harness provides the transaction rollback,
+  the tenant provisioning and the role seeding natively; `actingAs`,
+  `forgetGuards` and the Mockery-backed base have no counterpart. The
+  bearer-token setup exercises the same passport guard and policy gates the
+  PHP tests rely on the seeded roles to carry. The per-tenant databases are
+  the port's tenant-isolation boundary and the model-event bridge the
+  counterpart of the Eloquent hooks, so the same behaviour is proved.
+
+## 160. The device-login expiry tests move the stored expiry, not the clock (task 101339)
+
+- **PHP** — `DeviceLoginApiTest`'s `later()` helper moves the Carbon test
+  clock (`Carbon::setTestNow(now()->addSeconds(…))`);
+  `testCodesExpireAfterTenMinutes` and
+  `testAnApprovedTokenThatIsNotCollectedInTimeIsRevoked` move it past the
+  ten-minute lifetime. `DeviceAuthorization::isExpired` reads the test clock,
+  so moving the clock expires the row.
+- **Go** — `DeviceAuthorization.IsExpired` (`models.go`) reads the wall clock
+  (`time.Now()`); the framework's test clock (`client.Travel`) does not reach
+  it. The port's `deviceExpire` helper moves every device-authorization row's
+  stored `expires_at` of the tenant into the past instead of moving the clock:
+  the service's queries read `date.Now(ctx)` (the framework's clock) and the
+  model's `IsExpired` reads the stored value, so both agree the row is
+  expired. The non-expiry `later()` cases use `client.Travel`, which
+  accumulates the way the PHP helper does.
+- **Why** — the model's `IsExpired` takes no context and reads the wall clock;
+  moving the stored expiry is the direct counterpart that expires the row on
+  both the service's query path and the model's gate. The client-visible
+  result — the show and the approve answering the 404 and the poll answering
+  `expired_token` — matches the PHP.
+
+## 161. The Passport JWT parser validates exp against the framework's clock (task 101339)
+
+- **PHP** — Passport signs the access-token JWT with `iat`, `nbf` and `exp`
+  and the framework's token guard validates `exp` against the Carbon test
+  clock, the same clock `createToken` stamps it with, so a moved clock moves
+  both together.
+- **Go** — `passport.Issue` stamps the JWT `exp` from `date.Now(ctx)` (the
+  framework's clock); `passport.Verify`'s JWT parser now validates `exp`
+  against `date.Now(ctx)` too (`jwt.WithTimeFunc` in `verify.go`), where it
+  read the wall clock before. The two now share one clock, so a test that
+  moves the clock with `client.Travel`/`TravelTo` moves the issue and the
+  validation together.
+- **Why** — the issuer and the validator must read the same clock or a moved
+  test clock desynchronises them (a token issued under a moved clock would be
+  judged against the wall clock). In production `date.Now(ctx)` is the wall
+  clock, so the change is invisible to a client; it is the counterpart of the
+  framework stamping and validating both from the test clock.
+
+## 162. The three retention pruners rely on the scheduler running them per tenant (task 101339)
+
+- **PHP** — the three retention pruners (`prune-agent-audit`,
+  `prune-device-authorizations`, `prune-login-handoff`) run per domain: the
+  scheduler loop is started once per domain (workers.sh), so each pruner runs
+  in that domain's tenant context and prunes that tenant's rows.
+- **Go** — the three pruners are registered with plain `s.Command(...)`
+  (`package.go`) and their `Run` methods query the current context's database
+  directly (`model.Query[...]`, no `tenancy.Each` fan-out). They rely on the
+  scheduler running them per tenant: the `ScheduleLoopCommand`'s per-domain
+  model, which the deployment runs per tenant (the mydevil `default` cron line
+  processes "platform and every tenant", each tenant in its own process). The
+  `ScheduleLoopCommand`'s tick runs `schedule:run` and relies on tenant-bound
+  entries to fan out via `tenancy.Schedule`; the pruners are not tenant-bound,
+  so each prunes the rows of whichever tenant the scheduler tick runs in.
+- **Why** — the pruners' `Run` methods take the tenant from the context, the
+  counterpart of the PHP pruners taking the tenant from the current domain.
+  The per-tenant scheduler is what makes them prune every tenant's rows; a
+  single platform-only tick would prune only the platform's (empty) rows. The
+  coupling is recorded here because it is not visible from the pruner code
+  alone: the per-tenant fan-out lives in the scheduler's deployment, not in
+  the pruners.

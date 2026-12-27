@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
@@ -60,6 +62,7 @@ func Verify(ctx context.Context, tokenString string) (userID int64, scopes []str
 	parser := jwt.NewParser(
 		jwt.WithValidMethods([]string{"RS256"}),
 		jwt.WithExpirationRequired(),
+		jwt.WithTimeFunc(func() time.Time { return date.Now(ctx) }),
 	)
 
 	claims := &passportClaims{}
