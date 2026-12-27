@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 
@@ -54,9 +55,9 @@ type sharedTenant struct {
 
 // speedTenants holds the two shared tenant databases, built once per package.
 var speedTenants struct {
-	once    sync.Once
-	err     error
-	a, b    *sharedTenant
+	once     sync.Once
+	err      error
+	a, b     *sharedTenant
 	platform *url.URL
 }
 
@@ -197,6 +198,16 @@ func (s *sharedTenant) truncate() error {
 		return nil
 	}
 
+	// The identity_audit table is append-only: its PostgreSQL triggers
+	// refuse TRUNCATE (and UPDATE and DELETE), so the truncate would fail
+	// on it. Disable the two triggers for the truncate and re-enable them
+	// after; the shared database then resets the way the PHP application's
+	// migrate:fresh does, which drops the tables instead of truncating them.
+	if _, err := s.conn.Exec(context.Background(),
+		`alter table "identity_audit" disable trigger identity_audit_no_change, disable trigger identity_audit_no_truncate`); err != nil {
+		return err
+	}
+
 	stmt := "truncate table "
 	for i, table := range tables {
 		if i > 0 {
@@ -207,6 +218,19 @@ func (s *sharedTenant) truncate() error {
 	stmt += " restart identity cascade"
 
 	if _, err := s.conn.Exec(context.Background(), stmt); err != nil {
+		return err
+	}
+
+	if _, err := s.conn.Exec(context.Background(),
+		`alter table "identity_audit" enable trigger identity_audit_no_change, enable trigger identity_audit_no_truncate`); err != nil {
+		return err
+	}
+
+	// The audit migration seeds the head row; the truncate removed it, so
+	// re-seed it to leave the shared database as a fresh migration does.
+	if _, err := s.conn.Exec(context.Background(),
+		`insert into "identity_audit_head" (id, last_id, last_hash) values (?, ?, ?)`,
+		1, 0, strings.Repeat("0", 64)); err != nil {
 		return err
 	}
 

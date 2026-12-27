@@ -48,6 +48,7 @@ and wire everything together as they need.
 | --- | --- | --- |
 | `app/core` | `app/models` | The core package carries the BaseRepository, criteria and morph registry that operate on the app's `models.User`, so it imports `app/models`, which ported packages may not otherwise import. |
 | `core` | `app/core` | Foundation package every ported package extends (MorphMap, BaseRepository, DTOs, criteria, enums, SafeHttp, EventStream, LocalCopy, SchemaColumns); the auth package imports it and `app/models` for its embedded `models.User`, as tags, bookmarksnotes and settings do, and core imports no ported package, so no cycle. |
+| `identity` | `app/auth` | The identity package calls the auth user, group and token services directly instead of a contracts interface: the auth surface it calls is large and acyclic (auth imports no identity code), so no cycle. |
 
 Add a row when a task needs one; keep the reason to one sentence.
 
