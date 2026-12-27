@@ -277,6 +277,14 @@ func routes(route *routing.Router, cfg *config.Config) {
 	PublicRoute(route).Get("/auth/registerable-groups", RegisterableGroups)
 	AuthedRoute(route).Get("/auth/refresh", Refresh)
 
+	// The impersonate endpoint the PHP routes.php registers on the
+	// admin/auth prefix behind the auth:api guard (task 101337): the
+	// signed-in user's impersonation of another user. The UserPolicy@
+	// impersonate check runs inside the handler (handlers_public.go), the
+	// PHP ImpersonateRequest::authorize() does.
+	AuthedRoute(route).Post("/admin/auth/impersonate", Impersonate).
+		Name("impersonate")
+
 	// The profile self-management routes the PHP routes.php registers behind
 	// the auth:api guard on the profile prefix (task 101318): the signed-in
 	// user's profile (GET and PUT /profile/me), the auth data update

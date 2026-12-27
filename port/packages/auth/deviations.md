@@ -2587,11 +2587,13 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
 - **PHP** — `UserInterestsApiTest::testUpdateInterests` asserts
   `$user->onboarding_completed` is false before the update and true after.
   The `HasOnboardingStatus` trait's accessor counts the user's interests.
-- **Go** — `TestUpdateInterests` asserts the `category_user` pivot row
+- **Go** — `TestAdminUpdateInterests` asserts the `category_user` pivot row
   counts instead (`readInterestIDs`: none before, two after). The Go
   `models.User.OnboardingCompleted` column is not maintained by the interest
   writes; `auth.User.InterestsCount` is the accessor's Go counterpart and
-  counts the same pivot rows.
+  counts the same pivot rows. The profile route's `ProfileApiTest::
+  testUpdateInterests` port (`TestUpdateInterests` in
+  `tests_profile_test.go`) asserts the same pivot counts for the same reason.
 - **Why** — the pivot count is the value the PHP accessor returns, so the
   assertion carries the same meaning without a column the writes never fill.
 
@@ -2607,3 +2609,54 @@ in-process by `port/LARAVEL-GO-NOTES.md` §7; the decision is made once here so
   top-level elements; the tree envelope carries those four keys, and the
   data-level counts (`assertCount(4, subgroups)`, the absent `Parent2`) port
   as the entry assertions beside it.
+
+## 153. The deletion-token expiry test travels the clock with the test harness (task 101337)
+
+- **PHP** — `ProfileApiTest::testConfirmDeletionProfileExpiredToken` advances
+  the clock past the deletion token's one-hour expiry with
+  `$this->travel(2)->hours()` before confirming, and asserts the 401
+  "Deletion token has expired" with `AccountDeleted` not dispatched.
+- **Go** — `TestConfirmDeletionProfileExpiredToken` in
+  `api-go/auth/tests_profile_test.go` advances the clock with
+  `client.Travel(2 * time.Hour)`, the test harness's native clock helper, and
+  asserts the same 401 and the same `Event::assertNotDispatched` outcome.
+- **Why** — the Go test harness provides `Travel` as the counterpart of
+  Laravel's `travel()` helper; the clock advances the same way and the
+  assertions match the PHP, so the translation is a test-harness mapping, not
+  a behaviour change.
+
+## 154. The avatar upload tests fake the file with a multipart fixture (task 101337)
+
+- **PHP** — `ProfileApiTest::testUploadAvatar` and `testDeleteAvatar` create
+  the avatar with `UploadedFile::fake()->image('mj.png')` and post it to the
+  upload route; `testDeleteAvatar` carries `#[Depends('testUploadAvatar')]`.
+- **Go** — the `uploadAvatar` helper in `api-go/auth/handlers_avatar_test.go`
+  posts a multipart request carrying a 1x1 PNG fixture (`avatarPNG()`), the
+  counterpart of `UploadedFile::fake()->image()`; the handler's `*web.Upload`
+  field and its image/file validation see the same file.
+  `TestUploadAvatar`/`TestDeleteAvatar` in `tests_profile_test.go` upload
+  first (the PHP `#[Depends]`) and assert the same `path_avatar` outcomes.
+- **Why** — the Go test harness has no `UploadedFile::fake`; a multipart
+  request with a small PNG fixture is the native counterpart and exercises the
+  same upload path and the same assertions.
+
+## 155. The registration's inactive account needs an explicit update past the column default (task 101337)
+
+- **PHP** — `RegisterApiController@register` sets the save DTO's `is_active`
+  to false when `account_must_be_enabled_by_admin` is enabled and
+  `UserService::create` writes it in the single Eloquent insert;
+  `AuthApiTest::testRegisterWhenAccountMustBeEnabledByAdmin` asserts
+  `$newUser->is_active` is false.
+- **Go** — the shared `models.User.IsActive` column carries `db:",default"`
+  (it reproduces the PHP column's `default(true)` for an insert that omits
+  it), and the framework's `model.Create` omits a column whose field holds its
+  zero value, so an explicit `false` is dropped in favour of the database
+  default — Go cannot tell an explicit zero value from an omitted field. The
+  port's `UserService.Create` follows the repository's create with an explicit
+  `update users set is_active = false` when the DTO marks the user inactive,
+  the same workaround the `createServiceUser` test helper carries.
+- **Why** — the framework's models documentation recommends a pointer
+  (`*bool`) for writing a zero value to a defaulted column, but the shared
+  model keeps the `bool` that many call sites read; the explicit update is the
+  established workaround and keeps the PHP behaviour (the registered account
+  is inactive, and the `AccountMustBeEnableByAdmin` event dispatches) exact.

@@ -63,10 +63,13 @@ type LoginEvent struct {
 	User models.User
 }
 
-// Impersonate is the Go port of Ulams\Auth\Events\Impersonate
+// ImpersonateEvent is the Go port of Ulams\Auth\Events\Impersonate
 // (api/packages/auth/src/Events/Impersonate.php): the event
 // UserService::impersonate dispatches for the user an admin impersonates.
-type Impersonate struct {
+// The Go name carries the Event suffix to keep it apart from the package's
+// impersonate HTTP handler, which is named Impersonate; the two would
+// otherwise collide (see port/packages/auth/deviations.md).
+type ImpersonateEvent struct {
 	// User is the user being impersonated.
 	User models.User
 }

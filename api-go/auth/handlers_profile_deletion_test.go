@@ -332,10 +332,13 @@ func TestConfirmDeletionProfileWithAnInvalidToken(t *testing.T) {
 	}
 }
 
-// TestConfirmDeletionProfileStringUserId ports the route's
+// TestConfirmDeletionProfileRejectsANonNumericUserId ports the route's
 // whereNumber('userId') constraint: a non-numeric user id answers the 404
-// the route mismatch does, before the handler runs.
-func TestConfirmDeletionProfileStringUserId(t *testing.T) {
+// the route mismatch does, before the handler runs. The descriptive name
+// keeps the exact PHP method name (TestConfirmDeletionProfileStringUserId)
+// free for the 1:1 ProfileApiTest port in tests_profile_test.go (task
+// 101337); see port/packages/auth/deviations.md.
+func TestConfirmDeletionProfileRejectsANonNumericUserId(t *testing.T) {
 	client := handlerClient(t, nil)
 	a, _ := tenancytest.TwoTenants(t, client)
 

@@ -187,6 +187,12 @@ func DispatchAccountBlocked(ctx context.Context, e model.Updated[User]) error {
 type sendEmailVerificationJob struct {
 	UserID int64
 	Email  string
+	// Name carries the user's display name so the notifiable the mail
+	// channel addresses matches the user it was sent to: the PHP listener
+	// notifies the full Eloquent user, whose mail address carries the name
+	// (Ulams\Core\Models\User::getEmailForVerification and the mail
+	// channel's recipient). See port/packages/auth/deviations.md.
+	Name string
 
 	// Skip marks the events the PHP listener's guards exclude — an
 	// already verified user or one without an email; the framework skips
@@ -207,7 +213,7 @@ func (j sendEmailVerificationJob) Handle(ctx context.Context) error {
 	}
 
 	email := j.Email
-	notify := User{User: models.User{ID: j.UserID, Email: &email}}
+	notify := User{User: models.User{ID: j.UserID, Email: &email, Name: j.Name}}
 
 	return notification.Send(ctx, VerifyEmailNotification{
 		VerifyURL: VerifyEmailURL(ctx, j.UserID, email),
@@ -225,7 +231,7 @@ func (j sendEmailVerificationJob) Handle(ctx context.Context) error {
 // query and the API verifies sha1 of the verification email (the PHP
 // AuthApiController::verifyEmail). See port/packages/auth/deviations.md.
 func SendEmailVerificationNotification(e AccountRegistered) sendEmailVerificationJob {
-	job := sendEmailVerificationJob{UserID: e.User.ID}
+	job := sendEmailVerificationJob{UserID: e.User.ID, Name: e.User.Name}
 	if e.User.Email != nil {
 		job.Email = *e.User.Email
 	}
@@ -258,6 +264,12 @@ type createPasswordResetTokenJob struct {
 	UserID    int64
 	Email     string
 	ReturnURL string
+	// Name carries the user's display name so the notifiable the mail
+	// channel addresses matches the user it was sent to: the PHP listener
+	// notifies the full Eloquent user, whose mail address carries the name
+	// (the mail channel routes to User::MailAddress, which carries the
+	// name). See port/packages/auth/deviations.md.
+	Name string
 }
 
 // Handle stores the random password reset token on the user and sends the
@@ -277,7 +289,7 @@ func (j createPasswordResetTokenJob) Handle(ctx context.Context) error {
 	}
 
 	email := j.Email
-	notify := User{User: models.User{ID: j.UserID, Email: &email}}
+	notify := User{User: models.User{ID: j.UserID, Email: &email, Name: j.Name}}
 
 	return notification.Send(ctx, ResetPasswordNotification{
 		Token:    token,
@@ -293,7 +305,7 @@ func (j createPasswordResetTokenJob) Handle(ctx context.Context) error {
 // mail. The PHP listener stores the token and notifies synchronously; the
 // Go port queues it (durable, per LARAVEL-GO-NOTES.md §7).
 func CreatePasswordResetToken(e ForgotPasswordEvent) createPasswordResetTokenJob {
-	job := createPasswordResetTokenJob{UserID: e.User.ID, ReturnURL: e.ReturnURL}
+	job := createPasswordResetTokenJob{UserID: e.User.ID, ReturnURL: e.ReturnURL, Name: e.User.Name}
 	if e.User.Email != nil {
 		job.Email = *e.User.Email
 	}

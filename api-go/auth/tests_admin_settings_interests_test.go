@@ -230,11 +230,14 @@ func TestGetInterests(t *testing.T) {
 
 // --- 6. testUpdateInterests -------------------------------------------------------
 
-// TestUpdateInterests ports UserInterestsApiTest::testUpdateInterests: the
-// admin replaces the student's interests; the answer carries both, the
+// TestAdminUpdateInterests ports UserInterestsApiTest::testUpdateInterests:
+// the admin replaces the student's interests; the answer carries both, the
 // onboarding status flips from false to true (the PHP accessor counts the
-// interests) and the interests carry the request's order.
-func TestUpdateInterests(t *testing.T) {
+// interests) and the interests carry the request's order. The Admin prefix
+// keeps the exact PHP method name (TestUpdateInterests) free for the 1:1
+// ProfileApiTest port in tests_profile_test.go (task 101337); see
+// port/packages/auth/deviations.md.
+func TestAdminUpdateInterests(t *testing.T) {
 	client := profileInterestsClient(t)
 	a, _ := tenancytest.TwoTenants(t, client)
 

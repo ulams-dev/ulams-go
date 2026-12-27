@@ -91,6 +91,22 @@ func (s *UserService) Create(ctx context.Context, dto UserSaveDto) (User, error)
 		return User{}, err
 	}
 
+	// The is_active column carries the PHP default true through the model's
+	// db:",default" tag: model.Create omits a column whose field holds its
+	// zero value so the database default applies, and Go cannot tell an
+	// explicit false from an omitted field (the framework's models docs
+	// recommend a pointer for that; the shared model keeps the bool). A user
+	// the DTO marks inactive — the registration's
+	// account_must_be_enabled_by_admin branch — therefore needs the explicit
+	// update, the same workaround the test helper carries.
+	if !dto.IsActive {
+		if _, err := db.Exec(ctx, "update users set is_active = false where id = ?", user.ID); err != nil {
+			return User{}, err
+		}
+
+		user.IsActive = false
+	}
+
 	if dto.Verified {
 		if err := s.markEmailAsVerified(ctx, &user); err != nil {
 			return User{}, err
@@ -321,7 +337,7 @@ func (s *UserService) Impersonate(ctx context.Context, id int64) (User, error) {
 		return User{}, &db.NotFoundError{Table: "users"}
 	}
 
-	event.Dispatch(ctx, Impersonate{User: user.User})
+	event.Dispatch(ctx, ImpersonateEvent{User: user.User})
 
 	return *user, nil
 }

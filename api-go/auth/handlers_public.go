@@ -301,6 +301,68 @@ func Logout(r *web.Request) *web.Response {
 	return compat.OK(nil, compat.T(r.Context(), "You have been successfully logged out!", nil))
 }
 
+// ImpersonateInput is the input ImpersonateRequest validates into: the
+// user_id the signed-in admin impersonates.
+type ImpersonateInput struct {
+	UserID int64 `json:"user_id"`
+}
+
+// Rules validates the input the way ImpersonateRequest::rules does: the
+// user_id a required integer that exists in the users table.
+func (f *ImpersonateInput) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.UserID, rule.Required, rule.Integer, rule.Exists("users", "id")),
+	)
+}
+
+// Impersonate answers POST api/admin/auth/impersonate, the Go port of
+// LoginApiController@impersonate: the signed-in admin impersonates the user
+// with the given id and receives a fresh token for that user. The PHP
+// ImpersonateRequest::authorize() checks the UserPolicy@impersonate against
+// the signed-in user; the port runs the same check (UserCanImpersonate)
+// before the validation step, answering the policy's 403 for a user without
+// the impersonate permission. The service finds the user, dispatches the
+// Impersonate event and the handler issues the token and answers the login
+// resource behind the "Impersonate successful" envelope.
+//
+// The PHP controller wraps the whole body in a try/catch that answers any
+// exception as a raw 422 {"message": ...}; the port relies on the service's
+// *ServiceError status through web.Fail, the same decision the login handler
+// carries (see port/packages/auth/deviations.md). The exists rule answers
+// the missing-user 422 before the service runs, so the two agree.
+func Impersonate(r *web.Request) *web.Response {
+	user := models.CurrentUser(r)
+
+	// The PHP ImpersonateRequest::authorize() checks the UserPolicy@
+	// impersonate against the signed-in user.
+	allowed, err := UserCanImpersonate(r, user)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !allowed {
+		return unauthorized()
+	}
+
+	form, err := r.Validate[ImpersonateInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	userService := NewUserService()
+	impersonated, err := userService.Impersonate(r, form.UserID)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	authService := NewAuthService()
+	issued, err := authService.CreateTokenForUser(r, &impersonated, false)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(newLoginResource(issued), compat.T(r.Context(), "Impersonate successful", nil))
+}
+
 // unauthorized answers the 403 a denied PHP policy or a failed FormRequest
 // authorize() answers: the exception handler renders the AccessDeniedHttpException
 // as {"error": "This action is unauthorized."} with a 403.

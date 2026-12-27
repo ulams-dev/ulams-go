@@ -304,7 +304,7 @@ func TestUserServiceImpersonate(t *testing.T) {
 	if impersonated.ID != user.ID {
 		t.Errorf("the impersonated user = %d, want %d", impersonated.ID, user.ID)
 	}
-	dispatched.AssertDispatched(func(e auth.Impersonate) bool {
+	dispatched.AssertDispatched(func(e auth.ImpersonateEvent) bool {
 		return e.User.ID == user.ID
 	})
 
