@@ -697,6 +697,36 @@ deliberate.
   route behind it the way the auth package's middleware tests register their
   fixtures.
 
+## 31. The SCIM discovery handlers and routes (task 101416)
+
+The five discovery handlers (`ScimDiscoveryController@config`,
+`@resourceTypes`, `@resourceType`, `@schemas`, `@schema`) and their routes are
+ported in `api-go/identity/handlers_scim_discovery.go` and `routes.go`. The
+differences below are deliberate.
+
+- **Five routes in one task.** The task brief exceeds the four-route rule and
+  notes it as a deviation: the five discovery routes are trivial discovery
+  documents built by the Schemas service (task 101407) and rendered through
+  the SCIM controller base (task 101415), and the inventory keeps them in one
+  task.
+- **The Schemas/{id} route matches a URN, not an id.** The PHP route carries
+  `->where('id', '.*')` because a schema URN carries colons. The Go route
+  parameter matches any text in its segment by default, so the port registers
+  `Schemas/{id}` with no `Where` constraint — the same matching the PHP
+  `.*` gives, and the URN reaches the handler intact.
+- **The `run()` wrapper collapses into `web.Fail`.** As with the rest of the
+  SCIM controllers (deviation 30): the PHP `one()` throws
+  `ScimError::notFound($type, mb_substr($id, 0, 100))` and `run()` renders it;
+  the Go handlers answer `web.Fail(ScimNotFound(resourceType,
+  scimTruncate(id, 100)))`, and the `ScimError` `Responder` renders the SCIM
+  error document.
+- **The discovery group is skipped with the enabled config at registration.**
+  The PHP routes.php skips the whole `api/scim/v2` group when
+  `ulams_identity.enabled` is false; the Go `Register` registers `scimRoutes`
+  only when the config carries the enabled value, so a request to them answers
+  the 404 the route mismatch does when it is off — the same shape the public
+  sign-in routes already use.
+
 ## Not yet ported
 
 - The SCIM HTTP layer (the SCIM 2.0 server endpoints), the two console
@@ -709,7 +739,9 @@ deliberate.
   101428. The SCIM provisioners — the user, group and role provisioners and
   the SCIM token service — are ported (task 101409); their SCIM handlers and
   routes land with the HTTP layer tasks. The SCIM controller base and the
-  ScimAuthenticate middleware are ported (task 101415); the SCIM controllers
-  and their routes land with task 101427.
+  ScimAuthenticate middleware are ported (task 101415). The SCIM discovery
+  controller and its five routes are ported (task 101416); the Users and
+  Groups controllers and their routes, and the full PHPUnit port of
+  ScimDiscoveryAndAuthTest, land with task 101427.
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.

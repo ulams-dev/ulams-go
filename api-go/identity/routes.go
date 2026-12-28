@@ -126,3 +126,35 @@ func adminRoutes(route *routing.Router, cfg *config.Config) {
 	audit.Get("/audit", AdminAuditIndex)
 	audit.Get("/audit/verify", AdminAuditVerify)
 }
+
+// scimRoutes registers the SCIM 2.0 server's discovery routes, the way
+// api/packages/identity/src/routes.php registers the api/scim/v2 group: the
+// five discovery endpoints of ScimDiscoveryController (task 101416), behind
+// the ScimAuthenticate middleware and the auth:api (passport.Auth) middleware.
+//
+// ScimAuthenticate runs first and answers in the SCIM error format; auth:api
+// stays on the route so the route walk of TenantIsolationCoverageTest (every
+// route needs a token or is listed as public) holds for these too, the PHP
+// comment. The path sits in the auth package's token-scopes map under the
+// api/scim/* entry, so a SCIM token reaches the middleware instead of being
+// denied by EnforceTokenScopes first.
+//
+// The PHP group registers the whole SCIM server (the Users and Groups
+// controllers are later tasks); this task registers the five discovery
+// endpoints only. The PHP Schemas/{id} route constrains its id with `.*`
+// because a URN carries colons; the Go route parameter matches any text in its
+// segment, so no Where constraint is needed (port/packages/identity/
+// deviations.md).
+//
+// The group is skipped when ulams_identity.enabled is false: Register
+// registers these routes only when the config carries the enabled value, the
+// way the PHP routes.php skips the group.
+func scimRoutes(route *routing.Router, cfg *config.Config) {
+	scim := route.Prefix("/scim/v2").Middleware(ScimAuthenticate{}, passport.Auth)
+
+	scim.Get("/ServiceProviderConfig", ScimDiscoveryConfig)
+	scim.Get("/ResourceTypes", ScimDiscoveryResourceTypes)
+	scim.Get("/ResourceTypes/{id}", ScimDiscoveryResourceType)
+	scim.Get("/Schemas", ScimDiscoverySchemas)
+	scim.Get("/Schemas/{id}", ScimDiscoverySchema)
+}
