@@ -316,6 +316,22 @@ func (h *Harness) issueToken(t testing.TB, user *models.User) string {
 func (h *Harness) Provider(t testing.TB, oidcOverrides map[string]any) *identity.IdentityProvider {
 	t.Helper()
 
+	return h.ProviderWith(t, "acme", func(p *identity.IdentityProvider) {
+		for key, value := range oidcOverrides {
+			p.OIDC.V[key] = value
+		}
+	})
+}
+
+// ProviderWith creates an enabled OIDC provider pointed at the fake IdP under
+// the given slug and applies mutate to it before storing it. It is the Go
+// counterpart of the PHP TestCase's provider() for the tests that need a
+// provider other than the default "acme" one — a different slug, a disabled
+// provider, a different default role or a different oidc setting. The mutate
+// callback may be nil.
+func (h *Harness) ProviderWith(t testing.TB, slug string, mutate func(*identity.IdentityProvider)) *identity.IdentityProvider {
+	t.Helper()
+
 	oidc := map[string]any{
 		"issuer":     Issuer,
 		"client_id":  ClientID,
@@ -323,12 +339,9 @@ func (h *Harness) Provider(t testing.TB, oidcOverrides map[string]any) *identity
 		"token_auth": "client_secret_basic",
 		"userinfo":   false,
 	}
-	for key, value := range oidcOverrides {
-		oidc[key] = value
-	}
 
 	provider := &identity.IdentityProvider{
-		Slug:             "acme",
+		Slug:             slug,
 		Name:             "Acme staff",
 		Protocol:         identity.ProtocolOIDC,
 		Enabled:          true,
@@ -339,6 +352,10 @@ func (h *Harness) Provider(t testing.TB, oidcOverrides map[string]any) *identity
 		OIDC:             &db.JSON[map[string]any]{V: oidc},
 		OIDCClientSecret: &crypt.Encrypted[string]{Value: ClientSecret},
 		OIDCSecretHint:   &[]string{lastFour(ClientSecret)}[0],
+	}
+
+	if mutate != nil {
+		mutate(provider)
 	}
 
 	return h.createProvider(t, provider)

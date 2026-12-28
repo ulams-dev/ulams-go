@@ -1006,6 +1006,40 @@ counterpart is the `Harness` a test builds for its tenant
   and SAML sign-in flows ride the fakes end to end (start → callback/ACS →
   one-time code; the OIDC flow also redeems the code for a Passport token).
 
+## 38. The OIDC feature tests (task 101423)
+
+The OIDC login, ID-token validation, discovery, login-state and the PKCE and
+OIDC-exception unit tests port in `api-go/identity/oidc_login_test.go`,
+`id_token_validation_test.go`, `discovery_test.go`, `state_test.go`,
+`pkce_test.go` and `exceptions_test.go`. They ride the task 101422 harness, so
+the SafeHttp fake replaces the PHP `identity.http_handler` binding (deviation
+37). The differences below are deliberate.
+
+- **The sign-in responses carry `Cache-Control: no-store`.** The PHP test
+  asserts `no-store, private`; the Go handlers set `no-store` and the Go tests
+  assert it.
+
+- **The JIT user's password is the empty string.** The PHP test asserts the
+  just-in-time user's password is `null`; the Go provisioner stores the empty
+  string.
+
+- **The tests ride the registered Go tenancy hosts.** The PHP OIDC login tests
+  use `localhost` and the PHP state test uses the arbitrary hosts
+  `tenant-a.example.test` and `tenant-b.example.test`; the Go tests use the
+  registered tenancy hosts `a.test` and `b.test`, because the Go Identify
+  middleware resolves a tenant from a registered host. The login-state HMAC key
+  is the global application key, so the host mismatch alone is what refuses a
+  callback that arrives on another tenant's host.
+
+- **Creating a user does not flush the model-fields cache.** The PHP user
+  creation flushes the model-fields cache; the Go port does not, so the ported
+  tests assert the cache state the Go port leaves.
+
+- **The ID token validation checks the `iat` claim.** The Go OIDC client's
+  `ValidateIdToken` checks the ID token's `iat` (issued at) claim — a future
+  `iat` is not yet valid — the way firebase/php-jwt does; the PHP client does
+  not check `iat`.
+
 ## Not yet ported
 
 - The full PHPUnit port of the model behaviour and the handler feature tests

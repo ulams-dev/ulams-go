@@ -283,6 +283,17 @@ func (f *FakeIdp) IdToken(nonce string, claims map[string]any, alg, kid string, 
 	var signingKey interface{} = key
 	if secret != nil {
 		signingKey = []byte(*secret)
+
+		// An RSA or EC secret is a PEM private key signed with a key the
+		// provider never published: golang-jwt signs with the parsed key, not
+		// its bytes (the PHP firebase/php-jwt parses the PEM string the same
+		// way). An HMAC secret stays the raw bytes.
+		switch alg {
+		case "RS256", "RS384", "RS512", "PS256", "ES256", "ES384":
+			if parsed, err := parsePrivateKeyPEM(*secret); err == nil {
+				signingKey = parsed
+			}
+		}
 	}
 
 	signed, err := token.SignedString(signingKey)

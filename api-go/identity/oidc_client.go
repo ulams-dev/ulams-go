@@ -343,7 +343,7 @@ func ValidateIdToken(ctx context.Context, provider *IdentityProvider, idToken, e
 		return nil, NewOidcException(OidcMalformed, err)
 	}
 
-	// Time claims: exp is required; exp and nbf are checked with leeway.
+	// Time claims: exp is required; exp, nbf and iat are checked with leeway.
 	now := time.Now()
 	leeway := cfg.OIDC.Leeway
 
@@ -367,6 +367,18 @@ func ValidateIdToken(ctx context.Context, provider *IdentityProvider, idToken, e
 		}
 		nbf := time.Unix(int64(nbfFloat), 0)
 		if now.Add(leeway).Before(nbf) {
+			return nil, NewOidcException(OidcNotYetValid, nil)
+		}
+	}
+
+	// A future iat is not yet valid either, the way firebase/php-jwt treats it.
+	if iatVal, ok := claims["iat"]; ok {
+		iatFloat, ok := iatVal.(float64)
+		if !ok {
+			return nil, NewOidcException(OidcMalformed, nil)
+		}
+		iat := time.Unix(int64(iatFloat), 0)
+		if now.Add(leeway).Before(iat) {
 			return nil, NewOidcException(OidcNotYetValid, nil)
 		}
 	}
