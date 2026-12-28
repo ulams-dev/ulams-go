@@ -67,13 +67,42 @@ type SAMLConfig struct {
 	SLOTTl time.Duration
 }
 
-// Config holds the ulams_identity settings the OIDC and SAML clients read. It
-// is the Go counterpart of the PHP `ulams_identity` config array.
+// SCIMConfig holds the ulams_identity.scim settings. The PHP config carries
+// fixed values for most of these; only rate_limit and delete_behaviour read
+// environment variables.
+type SCIMConfig struct {
+	// RateLimit is ulams_identity.scim.rate_limit (env IDENTITY_SCIM_RATE,
+	// default 600): SCIM requests per minute and token. Entra ID bursts on
+	// the first sync, hence the generous default.
+	RateLimit int
+	// DeleteBehaviour is ulams_identity.scim.delete_behaviour (env
+	// IDENTITY_SCIM_DELETE, default 'deactivate'): `deactivate` keeps the
+	// account and the learning record; `anonymise` soft-deletes and masks the
+	// personal data.
+	DeleteBehaviour string
+	// DefaultCount is ulams_identity.scim.default_count (fixed 100): the
+	// default page size of a SCIM list request.
+	DefaultCount int
+	// MaxCount is ulams_identity.scim.max_count (fixed 200): the largest page
+	// size a SCIM list request may ask for.
+	MaxCount int
+	// MaxBodyBytes is ulams_identity.scim.max_body_bytes (fixed 1048576): the
+	// largest SCIM request body accepted, in bytes.
+	MaxBodyBytes int
+	// DocsURL is ulams_identity.scim.docs_url (env ULAMS_DOCS_URL): published
+	// as documentationUri in ServiceProviderConfig when set.
+	DocsURL string
+}
+
+// Config holds the ulams_identity settings the OIDC, SAML and SCIM services
+// read. It is the Go counterpart of the PHP `ulams_identity` config array.
 type Config struct {
 	// OIDC holds ulams_identity.oidc.
 	OIDC OIDCConfig
 	// SAML holds ulams_identity.saml.
 	SAML SAMLConfig
+	// SCIM holds ulams_identity.scim.
+	SCIM SCIMConfig
 	// MaxProviders is ulams_identity.max_providers (env IDENTITY_MAX_PROVIDERS,
 	// default 10): the identity providers one tenant may configure.
 	MaxProviders int
@@ -105,6 +134,14 @@ func readConfig(env *config.Env) Config {
 			SPKeyBits:        3072,
 			SPCertYears:      5,
 			SLOTTl:           600 * time.Second,
+		},
+		SCIM: SCIMConfig{
+			RateLimit:       env.Int("IDENTITY_SCIM_RATE", 600),
+			DeleteBehaviour: env.String("IDENTITY_SCIM_DELETE", "deactivate"),
+			DefaultCount:    100,
+			MaxCount:        200,
+			MaxBodyBytes:    1048576,
+			DocsURL:         env.String("ULAMS_DOCS_URL", ""),
 		},
 		MaxProviders:      env.Int("IDENTITY_MAX_PROVIDERS", 10),
 		AllowInsecureURLs: env.Bool("IDENTITY_ALLOW_INSECURE_URLS", false),

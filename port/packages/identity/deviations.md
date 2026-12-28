@@ -377,6 +377,43 @@ entry and no queued listener for any of it.
   not in the emptiness. No ported test covers the empty-value corner, and the
   difference is invisible to a SCIM client that sends a non-empty value.
 
+## 24. The SCIM provisioners are in-process and reach the unported packages through contracts and guarded direct writes (task 101409)
+
+Classification per `port/LARAVEL-GO-NOTES.md` §7. The four SCIM provisioner
+services in `Ulams\Identity\Services\Scim\` — `UserProvisioner`,
+`GroupProvisioner`, `GroupRoleMapper` and `ScimTokenService` — run
+synchronously inside the SCIM request in PHP; the Go port keeps that shape, so
+there is no `jobs.go` entry and no queued listener for any of them. Each is
+**in-process**: the writes and the token issuance run inside the calling
+request's transaction, and a crash before the response only costs the SCIM
+client's retry.
+
+- **The model-field mirroring reaches an unported package through a contract.**
+  `UserProvisioner::mirrorFields` writes the enterprise attributes and the
+  title into the academy's model fields through `contracts.ModelFields`. The
+  package that provides that contract is not ported yet, so no package provides
+  it and `mirrorFields` is a no-op (the `contracts.MissingError` guard answers
+  "the academy defines no fields"). The ported tests provide a fake
+  `contracts.ModelFields` through `contracts.Provide` (appended as a package
+  through `laraveltest.OptionFunc`) and assert the mirroring against it; when
+  the model-fields package is ported the fake is replaced by the real provider.
+
+- **`ScimTokenService::issue` takes the request host as an argument.** PHP
+  reads the host from `request()->getHost()` inside `issue()`. The Go port has
+  no request global, so `ScimTokenService.Issue` takes a `host string`
+  argument; the SCIM token handler (a later task) passes
+  `tenancy.ResolveHost(r)`. The host decides the token's lifetime cap through
+  `auth.MaxDays`, so the argument is load-bearing, not incidental.
+
+- **`UserProvisioner::linkManager` writes the manager link directly because the
+  compliance package is not ported.** PHP writes the manager link through the
+  compliance package's `ManagerService`. The compliance package is not ported
+  yet, so `linkManager` guards on the table's existence
+  (`schema.HasTable(ctx, "compliance_manager_links")`) and, when the table
+  exists, writes the link row directly through `db.Table`. When the compliance
+  package is ported the direct write is replaced by a call to its
+  `ManagerService`.
+
 ## Not yet ported
 
 - The SCIM HTTP layer (providers, audit, SCIM endpoints), the two console
@@ -386,6 +423,8 @@ entry and no queued listener for any of it.
   user and group mappers — are ported (task 101407). The SCIM filter parser,
   the filter compiler and the patch applier — the pure algorithms with no
   routes — are ported (task 101408); their feature tests land with task
-  101428.
+  101428. The SCIM provisioners — the user, group and role provisioners and
+  the SCIM token service — are ported (task 101409); their SCIM handlers and
+  routes land with the HTTP layer tasks.
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.
