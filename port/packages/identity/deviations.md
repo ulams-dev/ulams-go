@@ -332,12 +332,60 @@ entry and no queued listener for any of it.
   The `rule.Email` check is stricter than `FILTER_VALIDATE_EMAIL` in a few
   corners (IDNA domain validation), which no SCIM client hits in practice.
 
+## 21. The SCIM filter compiler targets the Go query builder with raw SQL fragments (task 101408)
+
+- **PHP** — `FilterCompiler::apply` builds a closure per node that adds
+  `whereRaw` / `where` / `orWhere` / `whereNot` clauses to a nested Eloquent
+  where builder; `ScimUsersController::FILTERABLE` and
+  `ScimGroupsController::filterable` are the fixed attribute maps.
+- **Go** — `api-go/identity/scim_filter_compiler.go` compiles every node into
+  a raw SQL fragment (the SQL text plus its ordered bindings) and applies the
+  whole filter with a single `WhereRaw`. The framework's builder is immutable
+  and has no NOT-group, so `whereNot` becomes `NOT (...)` inside the fragment.
+  The attribute maps are ported verbatim as `ScimUserFilterAttributes` and
+  `ScimGroupFilterAttributes`.
+- **Why** — the task brief records this deviation: "The filter compiler
+  targets the Go query builder instead of Eloquent; the fixed attribute map is
+  ported verbatim." The generated SQL is the same SQL the PHP closures
+  assemble; the fragment approach is the native way to express nested and/or/
+  not groups on an immutable builder.
+
+## 22. The SCIM patch applier deep-copies the resource (task 101408)
+
+- **PHP** — arrays are value types; `PatchApplier::apply` mutates a copy of
+  the resource, so a failing operation leaves the caller's array untouched.
+- **Go** — `api-go/identity/scim_patch_applier.go` deep-copies the resource at
+  the start of `Apply` (`scimDeepCopyMap` / `scimDeepCopyValue`), so a failing
+  operation leaves the caller's map untouched.
+- **Why** — Go maps are reference types; without the deep copy a failing
+  operation would leave the caller's document half-applied. The deep copy
+  reproduces the PHP value semantics; the ported test
+  `TestScimPatchOperationsApplyInOrderAndAFailingOneFailsTheWholeRequest`
+  asserts it.
+
+## 23. The SCIM patch applier accepts an empty object where PHP rejects it (task 101408)
+
+- **PHP** — `json_decode` collapses an empty object `{}` and an empty array
+  `[]` to the same empty array, and `array_is_list([])` is true, so a
+  pathless operation whose value is empty is treated as a list and refused as
+  invalidValue.
+- **Go** — the JSON decoder keeps the distinction: `{}` decodes to an empty
+  `map[string]any` (an object) and `[]` to an empty `[]any` (a list), so a
+  pathless operation with an empty object is a successful no-op where PHP
+  refuses it.
+- **Why** — the Go type system carries the list/map distinction in the type,
+  not in the emptiness. No ported test covers the empty-value corner, and the
+  difference is invisible to a SCIM client that sends a non-empty value.
+
 ## Not yet ported
 
 - The SCIM HTTP layer (providers, audit, SCIM endpoints), the two console
   commands, the events and their listeners, and the full PHPUnit port of the
   model behaviour (tasks 101422-101429). The SCIM value types — the error
   type, the discovery documents, the directory queries, the presenter and the
-  user and group mappers — are ported (task 101407).
+  user and group mappers — are ported (task 101407). The SCIM filter parser,
+  the filter compiler and the patch applier — the pure algorithms with no
+  routes — are ported (task 101408); their feature tests land with task
+  101428.
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.
