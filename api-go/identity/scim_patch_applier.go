@@ -850,6 +850,16 @@ func scimAttrList(c map[string]any, attr string) []any {
 	if list, ok := v.([]any); ok {
 		return list
 	}
+	// The mappers build the typed list shapes (the PHP arrays carry no
+	// type); the applier reads them like the untyped ones.
+	if list, ok := v.([]map[string]any); ok {
+		out := make([]any, 0, len(list))
+		for _, element := range list {
+			out = append(out, element)
+		}
+
+		return out
+	}
 	if m, ok := v.(map[string]any); ok {
 		out := make([]any, 0, len(m))
 		for _, value := range m {
@@ -922,6 +932,20 @@ func scimDeepCopyValue(v any) any {
 		out := make([]any, len(t))
 		for i, value := range t {
 			out[i] = scimDeepCopyValue(value)
+		}
+
+		return out
+	case []map[string]any:
+		// The mappers build the typed list shapes; the copy keeps the
+		// shape and copies every element, so the applier's mutations do
+		// not reach the caller's map.
+		out := make([]map[string]any, len(t))
+		for i, value := range t {
+			copied := make(map[string]any, len(value))
+			for key, element := range value {
+				copied[key] = scimDeepCopyValue(element)
+			}
+			out[i] = copied
 		}
 
 		return out

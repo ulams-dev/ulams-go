@@ -140,8 +140,8 @@ func adminRoutes(route *routing.Router, cfg *config.Config) {
 // denied by EnforceTokenScopes first.
 //
 // The PHP group registers the whole SCIM server; the discovery endpoints
-// (task 101416) and the four Users endpoints of task 101417 are registered
-// here, the Groups controller a later task. The PHP Schemas/{id} route
+// (task 101416) and the seven Users endpoints of tasks 101417 and 101418 are
+// registered here, the Groups controller a later task. The PHP Schemas/{id} route
 // constrains its id with `.*` because a URN carries colons; the Go route
 // parameter matches any text in its segment, so no Where constraint is needed
 // (port/packages/identity/deviations.md).
@@ -158,9 +158,10 @@ func scimRoutes(route *routing.Router, cfg *config.Config) {
 	scim.Get("/Schemas", ScimDiscoverySchemas)
 	scim.Get("/Schemas/{id}", ScimDiscoverySchema)
 
-	// The SCIM Users endpoints (ScimUsersController, task 101417): the list
-	// with filtering and pagination, the POST search variant, the single user
-	// with the conditional-get and the create. They ride the same
+	// The SCIM Users endpoints (ScimUsersController, tasks 101417 and
+	// 101418): the list with filtering and pagination, the POST search
+	// variant, the single user with the conditional-get, the create, the full
+	// replace, the RFC 7644 PATCH and the destroy. They ride the same
 	// ScimAuthenticate and auth:api middleware as the discovery endpoints.
 	// The PHP routes.php registers the Users routes in this order; the
 	// framework routes by specificity, so the static Users/.search wins over
@@ -169,4 +170,7 @@ func scimRoutes(route *routing.Router, cfg *config.Config) {
 	scim.Post("/Users", ScimUserStore)
 	scim.Post("/Users/.search", ScimUserSearch)
 	scim.Get("/Users/{id}", ScimUserShow)
+	scim.Put("/Users/{id}", ScimUserReplace)
+	scim.Patch("/Users/{id}", ScimUserPatch)
+	scim.Delete("/Users/{id}", ScimUserDestroy)
 }

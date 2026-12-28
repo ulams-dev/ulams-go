@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"go.laravel.com/web"
@@ -10,14 +11,16 @@ import (
 	"app/auth"
 )
 
-// This file ports the first four actions of
+// This file ports the seven actions of
 // Ulams\Identity\Http\Controllers\Scim\ScimUsersController
 // (api/packages/identity/src/Http/Controllers/Scim/ScimUsersController.php):
-// the SCIM 2.0 Users endpoints (RFC 7644 3.2 to 3.4) — the list with
+// the SCIM 2.0 Users endpoints (RFC 7644 3.2 to 3.6) — the list with
 // filtering, pagination and the attributes/excludedAttributes projection, the
-// POST search variant, the single user with the conditional-get, and the
-// create. The replace, patch and destroy actions are a later task; the
-// provisioners are task 101409 and the controller base is task 101415.
+// POST search variant, the single user with the conditional-get, the create,
+// the full replace (PUT), the RFC 7644 PATCH and the destroy. The
+// provisioners are task 101409, the PATCH applier task 101408 and the
+// controller base task 101415; the replace, patch and destroy actions port in
+// task 101418.
 //
 // The PHP controller extends ScimController and wraps every action in run(),
 // which catches ScimError and renders it in the SCIM error format; the Go port
@@ -104,6 +107,150 @@ func ScimUserStore(r *web.Request) *web.Response {
 	}
 
 	return ScimResource(resource, http.StatusCreated, nil)
+}
+
+// ScimUserReplace is the Go port of ScimUsersController::replace: PUT
+// /Users/{id}, the full replace (RFC 7644 3.5.1). The If-Match precondition
+// guards it; a body that carries a different id answers the mutability error;
+// the body must list the User schema URN (UserMapper::parse with
+// $requireSchema); the provisioner replaces what the document carries, and
+// the answer is the updated resource.
+func ScimUserReplace(r *web.Request) *web.Response {
+	provider := ScimProvider(r)
+
+	user, ext, err := ScimUser(r, provider, r.PathValue("id"))
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	base := ScimBase(r)
+
+	current, err := ScimPresentUser(r, provider, user, ext, base)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := ScimAssertMatch(r, current); err != nil {
+		return web.Fail(err)
+	}
+
+	body, err := ScimBody(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	// The PHP isset($body['id']) check: a null id is not set, and the id of
+	// the resource cannot change (the PHP (string) casts on both sides).
+	if raw, ok := body["id"]; ok && raw != nil && scimString(raw) != strconv.FormatInt(user.ID, 10) {
+		return web.Fail(ScimMutability("The id cannot be changed."))
+	}
+
+	in, err := ScimParseUser(body, true)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	updated, err := NewUserProvisioner().Update(r, provider, user, ext, *in)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	fresh, err := ScimExternal(r, provider, ExternalIdUser, updated.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	resource, err := ScimPresentUser(r, provider, &updated, fresh, base)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return ScimResource(resource, http.StatusOK, nil)
+}
+
+// ScimUserPatch is the Go port of ScimUsersController::patch: PATCH
+// /Users/{id}, the RFC 7644 3.5.2 partial update. The If-Match precondition
+// guards it; every operation is applied to a copy of the current
+// representation (nothing is written unless all of them work, the PHP
+// comment); the changed representation is parsed without the schema
+// requirement (UserMapper::parse with $requireSchema false — the applier's
+// output carries the resource's own schemas) and written by the provisioner.
+func ScimUserPatch(r *web.Request) *web.Response {
+	provider := ScimProvider(r)
+
+	user, ext, err := ScimUser(r, provider, r.PathValue("id"))
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	base := ScimBase(r)
+
+	current, err := ScimPresentUser(r, provider, user, ext, base)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := ScimAssertMatch(r, current); err != nil {
+		return web.Fail(err)
+	}
+
+	body, err := ScimBody(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	changed, err := ScimUserPatchApplier().Apply(current, body)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	in, err := ScimParseUser(changed, false)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	updated, err := NewUserProvisioner().Update(r, provider, user, ext, *in)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	fresh, err := ScimExternal(r, provider, ExternalIdUser, updated.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	resource, err := ScimPresentUser(r, provider, &updated, fresh, base)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return ScimResource(resource, http.StatusOK, nil)
+}
+
+// ScimUserDestroy is the Go port of ScimUsersController::destroy: DELETE
+// /Users/{id}. The If-Match precondition guards it; the provisioner deletes
+// the user — deactivating and unlinking by default, or anonymising per
+// ulams_identity.scim.delete_behaviour — and the answer is the empty 204 the
+// PHP response('', 204) carries.
+func ScimUserDestroy(r *web.Request) *web.Response {
+	provider := ScimProvider(r)
+
+	user, ext, err := ScimUser(r, provider, r.PathValue("id"))
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	current, err := ScimPresentUser(r, provider, user, ext, ScimBase(r))
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := ScimAssertMatch(r, current); err != nil {
+		return web.Fail(err)
+	}
+
+	if err := NewUserProvisioner().Delete(r, provider, user, ext); err != nil {
+		return web.Fail(err)
+	}
+
+	return web.NoContent()
 }
 
 // scimUserSearch is the Go port of the ScimUsersController::search body: the

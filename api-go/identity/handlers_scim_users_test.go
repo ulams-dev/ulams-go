@@ -4,16 +4,24 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	laravel "go.laravel.com"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/schema"
+	"go.laravel.com/webtest"
 
+	"app/auth"
 	"app/core"
 	"app/identity"
+	"app/passport"
 	"app/permissions"
 	"app/tenancy"
 	"app/tenancy/tenancytest"
@@ -21,13 +29,16 @@ import (
 )
 
 // This file ports the main behaviour of the PHP ScimUsersTest
-// (api/packages/identity/tests/Feature/ScimUsersTest.php) for the four
-// endpoints of task 101417: the create (the default role, the e-mail
-// fallback, the Entra "False" string, the uniqueness conflicts), the list
-// with filtering and pagination, the single user with the conditional-get and
-// the POST search. The full 1:1 port of ScimUsersTest happens in task 101428;
-// this file covers these routes' main behaviour plus the two-tenant isolation
-// proof the house style requires.
+// (api/packages/identity/tests/Feature/ScimUsersTest.php) for the seven
+// endpoints of tasks 101417 and 101418: the create (the default role, the
+// e-mail fallback, the Entra "False" string, the uniqueness conflicts), the
+// list with filtering and pagination, the single user with the conditional-
+// get, the POST search, the full replace (PUT), the RFC 7644 PATCH (the
+// Entra quirks, the pathless replace, the removals, the failing operation)
+// and the destroy (the deactivation revokes the tokens, the anonymise
+// behaviour, the administrators' protection). The full 1:1 port of
+// ScimUsersTest happens in task 101428; this file covers these routes' main
+// behaviour plus the two-tenant isolation proof the house style requires.
 
 // --- helpers -----------------------------------------------------------------
 
@@ -817,4 +828,848 @@ func TestScimUsersIsolatesTenants(t *testing.T) {
 	// separate.
 	absent := client.Do(scimUsersRequest(http.MethodGet, "/Users/"+scimString(createdA["id"]), tenancytest.HostB, issuedB2.Secret, nil, nil))
 	assertScimError(t, absent, http.StatusNotFound, "User "+scimString(createdA["id"])+" not found.")
+}
+
+// --- replace, patch and destroy (task 101418) ---------------------------------
+
+// scimPatchBody builds the PHP RunsScim::patchBody document: the PatchOp
+// schema URN and the operations list.
+func scimPatchBody(operations ...map[string]any) map[string]any {
+	return map[string]any{
+		"schemas":    []string{identity.ScimPatchOpSchema},
+		"Operations": operations,
+	}
+}
+
+// assertScimErrorType asserts the response is the SCIM error document with
+// the given status and scimType.
+func assertScimErrorType(t *testing.T, res *webtest.Response, status int, scimType string) {
+	t.Helper()
+
+	if contentType := res.Header.Get("Content-Type"); !strings.HasPrefix(contentType, "application/scim+json") {
+		t.Errorf("the response content type = %q, want the SCIM media type", contentType)
+	}
+
+	res.AssertStatus(status)
+	res.AssertJSONPath("schemas.0", identity.ScimErrorSchema)
+	res.AssertJSONPath("status", strconv.Itoa(status))
+	if got := res.JSON[map[string]any]()["scimType"]; scimString(got) != scimType {
+		t.Errorf("the scimType = %v, want %q", got, scimType)
+	}
+}
+
+// scimAuditRow answers the first audit row of the tenant for the action.
+func scimAuditRow(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant, action string) identity.IdentityAudit {
+	t.Helper()
+
+	var row identity.IdentityAudit
+	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
+		found, err := model.Query[identity.IdentityAudit]().WhereEq("action", action).First(ctx)
+		if err != nil {
+			return err
+		}
+		row = found
+
+		return nil
+	}); err != nil {
+		t.Fatalf("reading the %s audit row: %v", action, err)
+	}
+
+	return row
+}
+
+// scimAuditChanged answers the sorted changed list of an audit row's data.
+func scimAuditChanged(row identity.IdentityAudit) []string {
+	if row.Data == nil {
+		return nil
+	}
+
+	raw, _ := row.Data.V["changed"].([]any)
+	out := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		if text, ok := entry.(string); ok {
+			out = append(out, text)
+		}
+	}
+	slices.Sort(out)
+
+	return out
+}
+
+// issueScimProfileToken issues a plain passport token for the user in
+// tenant's context — the login-token shape the profile endpoints'
+// token-scopes area admits (the PHP signedInToken).
+func issueScimProfileToken(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant, user *auth.User) string {
+	t.Helper()
+
+	var issued passport.IssuedToken
+	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
+		var err error
+		issued, err = passport.Issue(ctx, &user.User, "test", []string{"*"})
+
+		return err
+	}); err != nil {
+		t.Fatalf("issuing the profile token: %v", err)
+	}
+
+	return issued.Token
+}
+
+// countScimLiveTokens answers the number of the user's non-revoked passport
+// tokens, the PHP Token::where('revoked', false)->count().
+func countScimLiveTokens(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant, userID int64) int {
+	t.Helper()
+
+	var count int
+	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
+		var err error
+		count, err = model.Query[passport.AccessToken]().
+			WhereEq("user_id", userID).
+			WhereEq("revoked", false).
+			Count(ctx)
+
+		return err
+	}); err != nil {
+		t.Fatalf("counting the live tokens: %v", err)
+	}
+
+	return count
+}
+
+// scimCategoriesDDL is the categories table the auth tests create: the
+// categories table belongs to the categories package this port has not
+// reached yet, and the auth user's interests relation queries it (the
+// category_user pivot exists, the categories table does not).
+const scimCategoriesDDL = `create table categories (
+	id bigserial primary key,
+	name varchar(255) not null default '',
+	created_at timestamp null,
+	updated_at timestamp null
+)`
+
+// ensureScimCategories creates the categories table in tenant's database when
+// it does not carry it, the way the auth tests' ensureTable does: the
+// /api/profile/me endpoint eager-loads the interests relation, which reads it.
+func ensureScimCategories(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant) {
+	t.Helper()
+
+	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
+		has, err := schema.HasTable(ctx, "categories")
+		if err != nil || has {
+			return err
+		}
+
+		_, err = db.Exec(ctx, scimCategoriesDDL)
+
+		return err
+	}); err != nil {
+		t.Fatalf("creating the categories table: %v", err)
+	}
+}
+
+// TestScimUsersReplaceReplacesTheUser ports testPutReplacesTheUser: PUT
+// replaces everything the document carries, clears what it omits (RFC 7644
+// 3.5.1), moves the version, writes the user row and the audit entry.
+func TestScimUsersReplaceReplacesTheUser(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	created := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ada@example.com", map[string]any{
+		"title": "Nurse",
+		identity.ScimEnterpriseUserSchema: map[string]any{"department": "ICU"},
+	})
+	id := scimString(created["id"])
+	userID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the user id %q: %v", id, err)
+	}
+	createdMeta, _ := created["meta"].(map[string]any)
+
+	body := scimUserBody("ada.king@example.com", map[string]any{
+		"name":       map[string]any{"givenName": "Augusta", "familyName": "King"},
+		"externalId": "new-ext",
+	})
+	body["id"] = id
+
+	res := client.Do(scimUsersRequest(http.MethodPut, "/Users/"+id, tenancytest.HostA, issued.Secret, body, nil))
+	res.AssertOK()
+	assertScimContentType(t, res)
+	doc := res.JSON[map[string]any]()
+
+	if got := scimString(doc["userName"]); got != "ada.king@example.com" {
+		t.Errorf("the userName = %q, want ada.king@example.com", got)
+	}
+	if got := scimString(doc["externalId"]); got != "new-ext" {
+		t.Errorf("the externalId = %q, want new-ext", got)
+	}
+	name, _ := doc["name"].(map[string]any)
+	if got := scimString(name["givenName"]); got != "Augusta" {
+		t.Errorf("the givenName = %q, want Augusta", got)
+	}
+	emails, _ := doc["emails"].([]any)
+	if len(emails) != 1 {
+		t.Fatalf("the emails = %v, want one entry", emails)
+	}
+	email, _ := emails[0].(map[string]any)
+	if got := scimString(email["value"]); got != "ada.king@example.com" {
+		t.Errorf("the email value = %q, want ada.king@example.com", got)
+	}
+
+	// The omitted attributes are cleared (RFC 7644 3.5.1).
+	if _, ok := doc["title"]; ok {
+		t.Error("the replaced user still carries the title, want it cleared")
+	}
+	if _, ok := doc[identity.ScimEnterpriseUserSchema]; ok {
+		t.Error("the replaced user still carries the enterprise extension, want it cleared")
+	}
+
+	meta, _ := doc["meta"].(map[string]any)
+	if scimString(meta["version"]) == scimString(createdMeta["version"]) {
+		t.Error("the meta.version did not move after the replace")
+	}
+
+	// The user row and the roles.
+	rowEmail, firstName, lastName, _, _, _ := scimUserRow(t, client, a, userID)
+	if rowEmail == nil || *rowEmail != "ada.king@example.com" || firstName != "Augusta" || lastName != "King" {
+		t.Errorf("the user row = %v/%q/%q, want ada.king@example.com/Augusta/King", rowEmail, firstName, lastName)
+	}
+	if !scimUserHasRole(t, client, a, userID, string(core.UserRoleStudent)) {
+		t.Error("the replaced user lost the student role")
+	}
+
+	// The audit entry carries the changed attributes (the PHP
+	// assertEqualsCanonicalizing).
+	audit := scimAuditRow(t, client, a, "scim.user_updated")
+	want := []string{"emails", "enterprise", "externalId", "name.familyName", "name.givenName", "title", "userName"}
+	if got := scimAuditChanged(audit); !slices.Equal(got, want) {
+		t.Errorf("the audit changed list = %v, want %v", got, want)
+	}
+}
+
+// TestScimUsersReplaceLeavesActiveOut ports
+// testPutThatLeavesActiveOutKeepsTheCurrentState: a replace that leaves
+// `active` out can never switch an account back on.
+func TestScimUsersReplaceLeavesActiveOut(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	created := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ada@example.com", map[string]any{"active": false})
+	id := scimString(created["id"])
+
+	body := scimUserBody("ada@example.com", nil)
+	delete(body, "active")
+
+	res := client.Do(scimUsersRequest(http.MethodPut, "/Users/"+id, tenancytest.HostA, issued.Secret, body, nil))
+	res.AssertOK()
+	doc := res.JSON[map[string]any]()
+	if active, _ := doc["active"].(bool); active {
+		t.Error("the replaced user is active, want it kept inactive")
+	}
+
+	userID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the user id %q: %v", id, err)
+	}
+	_, _, _, isActive, _, _ := scimUserRow(t, client, a, userID)
+	if isActive {
+		t.Error("the user row is active, want it kept inactive")
+	}
+}
+
+// TestScimUsersReplaceIdAndNameConflicts ports
+// testPutCannotChangeTheIdOrTakeAnotherUsersNames: the id cannot change
+// (mutability), and another user's userName, e-mail and externalId are
+// uniqueness conflicts that leave the user row untouched.
+func TestScimUsersReplaceIdAndNameConflicts(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	aDoc := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ada@example.com", nil)
+	bDoc := createScimUser(t, client, tenancytest.HostA, issued.Secret, "bob@example.com", nil)
+	aID := scimString(aDoc["id"])
+
+	// The id cannot change.
+	body := scimUserBody("ada@example.com", nil)
+	body["id"] = "999999"
+	res := client.Do(scimUsersRequest(http.MethodPut, "/Users/"+aID, tenancytest.HostA, issued.Secret, body, nil))
+	assertScimErrorType(t, res, http.StatusBadRequest, "mutability")
+
+	// Another user's userName.
+	res = client.Do(scimUsersRequest(http.MethodPut, "/Users/"+aID, tenancytest.HostA, issued.Secret,
+		scimUserBody("bob@example.com", map[string]any{"externalId": "x"}), nil))
+	assertScimErrorType(t, res, http.StatusConflict, "uniqueness")
+
+	// Another user's e-mail.
+	res = client.Do(scimUsersRequest(http.MethodPut, "/Users/"+aID, tenancytest.HostA, issued.Secret,
+		scimUserBody("ada@example.com", map[string]any{"emails": []any{map[string]any{"value": "bob@example.com"}}}), nil))
+	res.AssertStatus(http.StatusConflict)
+
+	// Another user's externalId.
+	res = client.Do(scimUsersRequest(http.MethodPut, "/Users/"+aID, tenancytest.HostA, issued.Secret,
+		scimUserBody("ada@example.com", map[string]any{"externalId": scimString(bDoc["externalId"])}), nil))
+	res.AssertStatus(http.StatusConflict)
+
+	// The user row is untouched.
+	userID, err := strconv.ParseInt(aID, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the user id %q: %v", aID, err)
+	}
+	rowEmail, _, _, _, _, _ := scimUserRow(t, client, a, userID)
+	if rowEmail == nil || *rowEmail != "ada@example.com" {
+		t.Errorf("the user row's email = %v, want ada@example.com", rowEmail)
+	}
+}
+
+// TestScimUsersIfMatchGuardsPutPatchDelete ports testIfMatchGuardsPutPatchAndDelete:
+// a stale If-Match answers the 412 on all three, the matching version
+// passes and moves on, and the wildcard passes.
+func TestScimUsersIfMatchGuardsPutPatchDelete(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	created := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ada@example.com", nil)
+	id := scimString(created["id"])
+	meta, _ := created["meta"].(map[string]any)
+	version := scimString(meta["version"])
+
+	stale := map[string]string{"If-Match": `W/"0000000000000000deadbeef"`}
+
+	client.Do(scimUsersRequest(http.MethodPut, "/Users/"+id, tenancytest.HostA, issued.Secret, scimUserBody("ada@example.com", nil), stale)).
+		AssertStatus(http.StatusPreconditionFailed)
+	client.Do(scimUsersRequest(http.MethodPatch, "/Users/"+id, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "replace", "path": "title", "value": "x"}), stale)).
+		AssertStatus(http.StatusPreconditionFailed)
+	client.Do(scimUsersRequest(http.MethodDelete, "/Users/"+id, tenancytest.HostA, issued.Secret, nil, stale)).
+		AssertStatus(http.StatusPreconditionFailed)
+
+	// Nothing happened.
+	userID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the user id %q: %v", id, err)
+	}
+	_, _, _, isActive, _, _ := scimUserRow(t, client, a, userID)
+	if !isActive {
+		t.Error("the user is inactive after the refused requests, want it active")
+	}
+
+	// The matching version passes; the title changes.
+	ok := client.Do(scimUsersRequest(http.MethodPatch, "/Users/"+id, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "replace", "path": "title", "value": "x"}), map[string]string{"If-Match": version}))
+	ok.AssertOK()
+	doc := ok.JSON[map[string]any]()
+	if got := scimString(doc["title"]); got != "x" {
+		t.Errorf("the title = %q, want x", got)
+	}
+
+	// The version moved on, so the old one is stale now.
+	client.Do(scimUsersRequest(http.MethodPatch, "/Users/"+id, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "replace", "path": "title", "value": "y"}), map[string]string{"If-Match": version})).
+		AssertStatus(http.StatusPreconditionFailed)
+
+	// The wildcard passes.
+	star := client.Do(scimUsersRequest(http.MethodPatch, "/Users/"+id, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "replace", "path": "title", "value": "z"}), map[string]string{"If-Match": "*"}))
+	star.AssertOK()
+}
+
+// TestScimUsersPatchAsEntra ports testPatchAsEntraSendsIt: the Entra ID
+// quirks — the mixed-case op, the "False" string for active, the value path
+// into the e-mails, the enterprise extension path and the userName replace —
+// all apply in one request.
+func TestScimUsersPatchAsEntra(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	created := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ada@example.com", map[string]any{
+		identity.ScimEnterpriseUserSchema: map[string]any{"department": "ICU"},
+	})
+	id := scimString(created["id"])
+
+	res := client.Do(scimUsersRequest(http.MethodPatch, "/Users/"+id, tenancytest.HostA, issued.Secret, scimPatchBody(
+		map[string]any{"op": "Replace", "path": "active", "value": "False"},
+		map[string]any{"op": "Replace", "path": "name.givenName", "value": "Augusta"},
+		map[string]any{"op": "Replace", "path": `emails[type eq "work"].value`, "value": "augusta@example.com"},
+		map[string]any{"op": "Add", "path": identity.ScimEnterpriseUserSchema + ":department", "value": "Surgery"},
+		map[string]any{"op": "Replace", "path": "userName", "value": "augusta@example.com"},
+	), nil))
+	res.AssertOK()
+	doc := res.JSON[map[string]any]()
+
+	if active, _ := doc["active"].(bool); active {
+		t.Error("the active = true, want the Entra 'False' string to deactivate")
+	}
+	name, _ := doc["name"].(map[string]any)
+	if got := scimString(name["givenName"]); got != "Augusta" {
+		t.Errorf("the givenName = %q, want Augusta", got)
+	}
+	emails, _ := doc["emails"].([]any)
+	if len(emails) != 1 {
+		t.Fatalf("the emails = %v, want one entry", emails)
+	}
+	email, _ := emails[0].(map[string]any)
+	if got := scimString(email["value"]); got != "augusta@example.com" {
+		t.Errorf("the email value = %q, want augusta@example.com", got)
+	}
+	if got := scimString(doc["userName"]); got != "augusta@example.com" {
+		t.Errorf("the userName = %q, want augusta@example.com", got)
+	}
+	enterprise, _ := doc[identity.ScimEnterpriseUserSchema].(map[string]any)
+	if got := scimString(enterprise["department"]); got != "Surgery" {
+		t.Errorf("the enterprise department = %q, want Surgery", got)
+	}
+
+	userID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the user id %q: %v", id, err)
+	}
+	_, _, _, isActive, _, _ := scimUserRow(t, client, a, userID)
+	if isActive {
+		t.Error("the user row is active, want it deactivated")
+	}
+}
+
+// TestScimUsersPatchWithoutPathAndRemoves ports
+// testPatchWithoutAPathReplacesTheObjectOfAttributes and
+// testPatchRemovesAttributes: the pathless replace replaces the object of
+// attributes, and the removals drop the attribute and the enterprise sub-
+// attribute.
+func TestScimUsersPatchWithoutPathAndRemoves(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	// The pathless replace.
+	created := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ada@example.com", nil)
+	id := scimString(created["id"])
+
+	res := client.Do(scimUsersRequest(http.MethodPatch, "/Users/"+id, tenancytest.HostA, issued.Secret, scimPatchBody(
+		map[string]any{"op": "replace", "value": map[string]any{"active": false, "title": "Retired"}},
+	), nil))
+	res.AssertOK()
+	doc := res.JSON[map[string]any]()
+	if active, _ := doc["active"].(bool); active {
+		t.Error("the pathless replace did not deactivate")
+	}
+	if got := scimString(doc["title"]); got != "Retired" {
+		t.Errorf("the title = %q, want Retired", got)
+	}
+
+	// The removals.
+	other := createScimUser(t, client, tenancytest.HostA, issued.Secret, "bob@example.com", map[string]any{
+		"title": "Nurse",
+		identity.ScimEnterpriseUserSchema: map[string]any{"department": "ICU"},
+	})
+	otherID := scimString(other["id"])
+
+	res = client.Do(scimUsersRequest(http.MethodPatch, "/Users/"+otherID, tenancytest.HostA, issued.Secret, scimPatchBody(
+		map[string]any{"op": "remove", "path": "title"},
+		map[string]any{"op": "remove", "path": identity.ScimEnterpriseUserSchema + ":department"},
+	), nil))
+	res.AssertOK()
+	doc = res.JSON[map[string]any]()
+	if _, ok := doc["title"]; ok {
+		t.Error("the removed title is still there")
+	}
+	if _, ok := doc[identity.ScimEnterpriseUserSchema]; ok {
+		t.Error("the removed enterprise department left the extension, want it gone")
+	}
+}
+
+// TestScimUsersPatchFailingOperationChangesNothing ports
+// testAFailingOperationChangesNothing: every operation is applied to a copy
+// of the representation, so a failing operation leaves the resource as it was.
+func TestScimUsersPatchFailingOperationChangesNothing(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	created := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ada@example.com", nil)
+	id := scimString(created["id"])
+
+	res := client.Do(scimUsersRequest(http.MethodPatch, "/Users/"+id, tenancytest.HostA, issued.Secret, scimPatchBody(
+		map[string]any{"op": "replace", "path": "title", "value": "Changed"},
+		map[string]any{"op": "replace", "path": "active", "value": false},
+		map[string]any{"op": "replace", "path": `emails[type eq "home"].value`, "value": "x@example.com"},
+	), nil))
+	assertScimErrorType(t, res, http.StatusBadRequest, "noTarget")
+
+	// Nothing changed: the resource answers the created document.
+	after := client.Do(scimUsersRequest(http.MethodGet, "/Users/"+id, tenancytest.HostA, issued.Secret, nil, nil))
+	after.AssertOK()
+	if !reflect.DeepEqual(created, after.JSON[map[string]any]()) {
+		t.Error("the resource changed although one operation failed")
+	}
+
+	userID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the user id %q: %v", id, err)
+	}
+	_, _, _, isActive, _, _ := scimUserRow(t, client, a, userID)
+	if !isActive {
+		t.Error("the failing operation deactivated the user")
+	}
+}
+
+// TestScimUsersDestroyDeactivates ports
+// testDeleteDeactivatesUnlinksKeepsTheAccountAndAllowsReprovisioning: DELETE
+// deactivates and unlinks, keeps the account and the e-mail, revokes the
+// user's tokens, tombstones the external id, and the client can provision
+// the person again onto the same account.
+func TestScimUsersDestroyDeactivates(t *testing.T) {
+	// The Me endpoint reads the additional fields through
+	// contracts.ModelFields; the scimModelFields fake (provisioner_test.go)
+	// stands in for the model-fields package this port has not reached yet.
+	client := tests.New(t, laraveltest.OptionFunc(func(t testing.TB, options *laravel.Options) {
+		options.Packages = append(options.Packages, scimModelFieldsPackage{fields: emptyModelFields()})
+	}))
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+	// The Me endpoint eager-loads the interests relation, which reads the
+	// categories table the categories package would create.
+	ensureScimCategories(t, client, a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	created := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ada@example.com", nil)
+	id := scimString(created["id"])
+	userID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the user id %q: %v", id, err)
+	}
+
+	// The user holds the user_read_self permission and a login token; the
+	// Me endpoint answers 200 before the delete (the PHP signedInToken).
+	var user auth.User
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		found, err := identity.FindUser(ctx, userID)
+		if err != nil {
+			return err
+		}
+		user = *found
+
+		return permissions.GivePermission(ctx, &user.User, string(auth.PermissionUserReadSelf))
+	}); err != nil {
+		t.Fatalf("preparing the user: %v", err)
+	}
+	login := issueScimProfileToken(t, client, a, &user)
+	client.Do(apiRequest(http.MethodGet, "/api/profile/me", tenancytest.HostA, login, nil)).AssertOK()
+
+	// The provider link (the PHP IdentityLink::create).
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		return model.Create(ctx, &identity.IdentityLink{
+			ProviderID: provider.ID,
+			UserID:     userID,
+			Subject:    "sub-1",
+			LinkedVia:  identity.LinkedViaJIT,
+		})
+	}); err != nil {
+		t.Fatalf("creating the identity link: %v", err)
+	}
+
+	// DELETE answers the empty 204.
+	del := client.Do(scimUsersRequest(http.MethodDelete, "/Users/"+id, tenancytest.HostA, issued.Secret, nil, nil))
+	del.AssertStatus(http.StatusNoContent)
+
+	// The account is kept: not soft-deleted, deactivated, the e-mail stays.
+	var reloaded *auth.User
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		found, err := identity.FindUser(ctx, userID)
+		reloaded = found
+
+		return err
+	}); err != nil {
+		t.Fatalf("reloading the user: %v", err)
+	}
+	if reloaded == nil {
+		t.Fatal("the user is gone, want it kept (deactivate)")
+	}
+	if reloaded.DeletedAt != nil {
+		t.Error("the user is soft-deleted, want it kept (deactivate)")
+	}
+	if reloaded.IsActive {
+		t.Error("the user is still active, want it deactivated")
+	}
+	if reloaded.Email == nil || *reloaded.Email != "ada@example.com" {
+		t.Errorf("the user's email = %v, want ada@example.com", reloaded.Email)
+	}
+
+	// The deactivation revoked the user's tokens: the Me endpoint refuses
+	// them and no live token remains.
+	client.Do(apiRequest(http.MethodGet, "/api/profile/me", tenancytest.HostA, login, nil)).AssertUnauthorized()
+	if count := countScimLiveTokens(t, client, a, userID); count != 0 {
+		t.Errorf("the live tokens = %d, want 0", count)
+	}
+
+	// The link is gone and the external id is a tombstone.
+	var links int
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		var err error
+		links, err = model.Query[identity.IdentityLink]().WhereEq("user_id", userID).Count(ctx)
+
+		return err
+	}); err != nil {
+		t.Fatalf("counting the links: %v", err)
+	}
+	if links != 0 {
+		t.Errorf("the links = %d, want 0", links)
+	}
+	ext := scimExternalRow(t, client, a, userID)
+	if ext.DeletedAt == nil {
+		t.Error("the external id is not a tombstone, want deleted_at set")
+	}
+
+	// The resource is gone for the client.
+	client.Do(scimUsersRequest(http.MethodGet, "/Users/"+id, tenancytest.HostA, issued.Secret, nil, nil)).
+		AssertStatus(http.StatusNotFound)
+	client.Do(scimUsersRequest(http.MethodDelete, "/Users/"+id, tenancytest.HostA, issued.Secret, nil, nil)).
+		AssertStatus(http.StatusNotFound)
+	list := client.Do(scimUsersRequest(http.MethodGet, "/Users", tenancytest.HostA, issued.Secret, nil, nil))
+	list.AssertOK()
+	listDoc := list.JSON[map[string]any]()
+	if total := listDoc["totalResults"]; total != float64(0) {
+		t.Errorf("the totalResults = %v, want 0", total)
+	}
+
+	// The client provisions the person again: the same account comes back,
+	// active.
+	again := client.Do(scimUsersRequest(http.MethodPost, "/Users", tenancytest.HostA, issued.Secret, scimUserBody("ada@example.com", nil), nil))
+	again.AssertStatus(http.StatusCreated)
+	againDoc := again.JSON[map[string]any]()
+	if scimString(againDoc["id"]) != id {
+		t.Errorf("the re-provisioned id = %q, want %q", scimString(againDoc["id"]), id)
+	}
+	if active, _ := againDoc["active"].(bool); !active {
+		t.Error("the re-provisioned user is not active")
+	}
+
+	var revived *auth.User
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		found, err := identity.FindUser(ctx, userID)
+		revived = found
+
+		return err
+	}); err != nil {
+		t.Fatalf("reloading the user: %v", err)
+	}
+	if revived == nil || !revived.IsActive {
+		t.Error("the re-provisioned user row is not active")
+	}
+}
+
+// TestScimUsersDestroyAnonymises ports testDeleteCanAnonymiseInsteadWhenConfigured:
+// with delete_behaviour = anonymise the account is soft-deleted, its personal
+// data masked and the external id's identifiers cleared; the client can
+// provision the person again.
+func TestScimUsersDestroyAnonymises(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{"IDENTITY_SCIM_DELETE": "anonymise"}))
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	created := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ada@example.com", nil)
+	id := scimString(created["id"])
+	userID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the user id %q: %v", id, err)
+	}
+
+	del := client.Do(scimUsersRequest(http.MethodDelete, "/Users/"+id, tenancytest.HostA, issued.Secret, nil, nil))
+	del.AssertStatus(http.StatusNoContent)
+
+	// The account is soft-deleted and its personal data masked.
+	var reloaded *auth.User
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		found, err := identity.WithTrashedUsers(ctx).WhereEq("id", userID).First(ctx)
+		if err != nil {
+			return err
+		}
+		reloaded = &found
+
+		return nil
+	}); err != nil {
+		t.Fatalf("reloading the user: %v", err)
+	}
+	if reloaded == nil {
+		t.Fatal("the user row is gone, want it soft-deleted")
+	}
+	if reloaded.DeletedAt == nil {
+		t.Error("the user is not soft-deleted, want it anonymised")
+	}
+	if reloaded.Email == nil || *reloaded.Email == "ada@example.com" {
+		t.Errorf("the user's email = %v, want it masked", reloaded.Email)
+	}
+
+	// The plain query excludes the soft-deleted row.
+	live, err := func() (*auth.User, error) {
+		var found *auth.User
+		if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+			var err error
+			found, err = identity.FindUser(ctx, userID)
+
+			return err
+		}); err != nil {
+			return nil, err
+		}
+
+		return found, nil
+	}()
+	if err != nil {
+		t.Fatalf("reading the live user: %v", err)
+	}
+	if live != nil {
+		t.Error("the soft-deleted user is visible without the trashed scope")
+	}
+
+	// The external id lost its identifiers.
+	ext := scimExternalRow(t, client, a, userID)
+	if ext.UserNameKey != nil {
+		t.Error("the external id still carries its user name key")
+	}
+	if ext.DeletedAt == nil {
+		t.Error("the external id is not a tombstone, want deleted_at set")
+	}
+
+	// The client provisions the person again: a fresh account answers 201.
+	again := client.Do(scimUsersRequest(http.MethodPost, "/Users", tenancytest.HostA, issued.Secret, scimUserBody("ada@example.com", nil), nil))
+	again.AssertStatus(http.StatusCreated)
+}
+
+// TestScimUsersAdministratorsProtected ports testAdministratorsCannotBeChangedThroughScim:
+// an administrator cannot be changed, deactivated or deleted through SCIM.
+func TestScimUsersAdministratorsProtected(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	created := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ada@example.com", nil)
+	id := scimString(created["id"])
+	userID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the user id %q: %v", id, err)
+	}
+
+	// The user becomes an administrator.
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		user, err := identity.FindUser(ctx, userID)
+		if err != nil {
+			return err
+		}
+
+		return permissions.Assign(ctx, &user.User, string(core.UserRoleAdmin))
+	}); err != nil {
+		t.Fatalf("granting the admin role: %v", err)
+	}
+
+	client.Do(scimUsersRequest(http.MethodPatch, "/Users/"+id, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "replace", "path": "active", "value": false}), nil)).
+		AssertStatus(http.StatusForbidden)
+	client.Do(scimUsersRequest(http.MethodPut, "/Users/"+id, tenancytest.HostA, issued.Secret,
+		scimUserBody("ada@example.com", map[string]any{"active": false}), nil)).
+		AssertStatus(http.StatusForbidden)
+	client.Do(scimUsersRequest(http.MethodDelete, "/Users/"+id, tenancytest.HostA, issued.Secret, nil, nil)).
+		AssertStatus(http.StatusForbidden)
+
+	var reloaded *auth.User
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		found, err := identity.FindUser(ctx, userID)
+		reloaded = found
+
+		return err
+	}); err != nil {
+		t.Fatalf("reloading the user: %v", err)
+	}
+	if reloaded == nil || !reloaded.IsActive {
+		t.Error("the administrator was changed through SCIM, want it protected")
+	}
+	ext := scimExternalRow(t, client, a, userID)
+	if ext.DeletedAt != nil {
+		t.Error("the administrator's external id is a tombstone, want it kept")
+	}
+}
+
+// TestScimUsersPatchAndDeleteIsolatesTenants is the two-tenant isolation
+// proof for the replace, patch and destroy: a user patched or deleted in
+// tenant a does not touch tenant b's user, and the databases stay apart.
+func TestScimUsersPatchAndDeleteIsolatesTenants(t *testing.T) {
+	client := tests.New(t)
+	a, b := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+	setupScimTenant(t, client, &b)
+
+	providerA := createProvider(t, client, a, nil)
+	issuedA := issueScimToken(t, client, a, providerA)
+	providerB := createProvider(t, client, b, nil)
+	issuedB := issueScimTokenFor(t, client, b, tenancytest.HostB, providerB)
+
+	createdA := createScimUser(t, client, tenancytest.HostA, issuedA.Secret, "ada@example.com", nil)
+	createdB := createScimUser(t, client, tenancytest.HostB, issuedB.Secret, "ada@example.com", nil)
+	idA := scimString(createdA["id"])
+	idB := scimString(createdB["id"])
+
+	// The patch in tenant a touches only tenant a's user.
+	patched := client.Do(scimUsersRequest(http.MethodPatch, "/Users/"+idA, tenancytest.HostA, issuedA.Secret, scimPatchBody(
+		map[string]any{"op": "replace", "path": "title", "value": "Nurse"},
+	), nil))
+	patched.AssertOK()
+
+	untouched := client.Do(scimUsersRequest(http.MethodGet, "/Users/"+idB, tenancytest.HostB, issuedB.Secret, nil, nil))
+	untouched.AssertOK()
+	untouchedDoc := untouched.JSON[map[string]any]()
+	if _, ok := untouchedDoc["title"]; ok {
+		t.Error("tenant b's user gained the title, want it untouched")
+	}
+
+	// The delete in tenant a touches only tenant a's user.
+	del := client.Do(scimUsersRequest(http.MethodDelete, "/Users/"+idA, tenancytest.HostA, issuedA.Secret, nil, nil))
+	del.AssertStatus(http.StatusNoContent)
+
+	// Tenant a's user is gone for the client.
+	client.Do(scimUsersRequest(http.MethodGet, "/Users/"+idA, tenancytest.HostA, issuedA.Secret, nil, nil)).
+		AssertStatus(http.StatusNotFound)
+
+	// Tenant b's user is still there and active.
+	still := client.Do(scimUsersRequest(http.MethodGet, "/Users/"+idB, tenancytest.HostB, issuedB.Secret, nil, nil))
+	still.AssertOK()
+	stillDoc := still.JSON[map[string]any]()
+	if active, _ := stillDoc["active"].(bool); !active {
+		t.Error("tenant b's user is not active, want it untouched")
+	}
+	listB := client.Do(scimUsersRequest(http.MethodGet, "/Users", tenancytest.HostB, issuedB.Secret, nil, nil))
+	listB.AssertOK()
+	listDoc := listB.JSON[map[string]any]()
+	if total := listDoc["totalResults"]; total != float64(1) {
+		t.Errorf("tenant b's totalResults = %v, want 1", total)
+	}
 }

@@ -761,6 +761,43 @@ below are deliberate.
   carries. The framework routes by specificity, so the static `Users/.search`
   wins over the `Users/{id}` parameter.
 
+## 33. The SCIM Users replace, patch and destroy handlers and routes (task 101418)
+
+The three remaining Users endpoints of `ScimUsersController` — `replace`
+(PUT), `patch` (PATCH) and `destroy` (DELETE) — and their routes are ported
+in `api-go/identity/handlers_scim_users.go` and `routes.go`. The differences
+below are deliberate.
+
+- **The SCIM responses use `application/scim+json`, not the compat
+  envelope.** Every answer of these routes — the replaced and patched
+  resource and every error — carries the SCIM media type and the SCIM
+  document shapes (RFC 7643/7644), never the `{"success", "message", "data"}`
+  envelope the rest of the API uses. The responses go through the SCIM
+  controller base (`ScimResource`), which sets the media type and the ETag
+  header the way the PHP `resource()` does.
+- **The destroy answers the empty 204.** The PHP `response('', 204)` becomes
+  `web.NoContent()`, the house pattern for a status with an empty body; the
+  deactivation or anonymisation itself runs in the provisioner
+  (`UserProvisioner::delete`, task 101409) per `ulams_identity.scim.
+  delete_behaviour`.
+- **No new queued work.** The three actions dispatch nothing in PHP and
+  nothing in the Go port: the writes run synchronously, and the deactivation
+  side effects (revoking the tokens, masking the personal data) are the auth
+  package's in-process listeners (deviation 3 and port/packages/auth/
+  deviations.md), which the provisioner's writes fire through the framework's
+  model events.
+- **The patch applier and the user mapper read the typed list shapes.** The
+  presenter builds the resource's `emails` and `groups` as `[]map[string]any`
+  while the request bodies decode to `[]any`; the PHP arrays carry no type,
+  so the Go port's `scimAttrList`, `scimDeepCopyValue` and `scimEmail` accept
+  both shapes (the applier's deep copy keeps the typed shape and copies every
+  element, so a failing operation still leaves the caller's resource
+  untouched).
+- **The three routes ride the existing SCIM group.** They register in
+  `scimRoutes` behind `ScimAuthenticate` and `passport.Auth` (the `auth:api`
+  middleware), the same group and middleware the PHP `api/scim/v2` group
+  carries, in the PHP routes.php order (PUT, PATCH, DELETE after the GET).
+
 ## Not yet ported
 
 - The SCIM HTTP layer (the SCIM 2.0 server endpoints), the two console
@@ -774,11 +811,11 @@ below are deliberate.
   the SCIM token service — are ported (task 101409); their SCIM handlers and
   routes land with the HTTP layer tasks. The SCIM controller base and the
   ScimAuthenticate middleware are ported (task 101415). The SCIM discovery
-  controller and its five routes are ported (task 101416). The four Users
-  endpoints — the list, the POST search, the single user and the create — are
-  ported (task 101417); the remaining Users actions (replace, patch,
-  destroy), the Groups controller and its routes, and the full PHPUnit ports
-  of ScimUsersTest and ScimDiscoveryAndAuthTest land with tasks 101427 and
+  controller and its five routes are ported (task 101416). The seven Users
+  endpoints — the list, the POST search, the single user, the create, the
+  replace, the patch and the destroy — are ported (tasks 101417 and 101418);
+  the Groups controller and its routes, and the full PHPUnit ports of
+  ScimUsersTest and ScimDiscoveryAndAuthTest land with tasks 101427 and
   101428.
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.

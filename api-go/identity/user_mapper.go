@@ -476,8 +476,19 @@ func scimEmail(emails any, userName string) (string, error) {
 	fromUserName := false
 
 	if emails != nil {
-		list, ok := emails.([]any)
-		if !ok {
+		// The request body decodes to the untyped list shape; the mappers
+		// build the typed one (the PHP arrays carry no type). Both are
+		// lists.
+		var list []any
+		switch typed := emails.(type) {
+		case []any:
+			list = typed
+		case []map[string]any:
+			list = make([]any, 0, len(typed))
+			for _, entry := range typed {
+				list = append(list, entry)
+			}
+		default:
 			return "", ScimInvalidValue("emails must be a list.")
 		}
 		var first *string
