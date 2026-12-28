@@ -134,7 +134,7 @@ func Create(ctx context.Context, data ProviderData) (*IdentityProvider, error) {
 		if imported, err = importSaml(ctx, provider, data.SAML); err != nil {
 			return nil, err
 		}
-		pair, err := GenerateSpKeyPair(ctx, derefString(data.Slug)+" (ulams service provider)")
+		pair, err := spKeyPairGenerator(ctx, derefString(data.Slug)+" (ulams service provider)")
 		if err != nil {
 			return nil, err
 		}
@@ -509,7 +509,7 @@ func RotateSpKeys(ctx context.Context, provider *IdentityProvider, step string) 
 		provider.SAMLSPNextKey = nil
 		provider.SAMLSPNextCert = nil
 	} else {
-		pair, err := GenerateSpKeyPair(ctx, provider.Slug+" (ulams service provider)")
+		pair, err := spKeyPairGenerator(ctx, provider.Slug+" (ulams service provider)")
 		if err != nil {
 			return nil, err
 		}

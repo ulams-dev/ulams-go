@@ -941,10 +941,75 @@ deliberate.
   rows and the sessions older than 60 days are deleted, the fresh ones stay).
   The full feature tests port in tasks 101423-101429.
 
+## 37. The test harness: the container bindings become package seams (task 101422)
+
+The PHP identity `TestCase` (`api/packages/identity/tests/TestCase.php`) and
+its three runner traits (`tests/Support/RunsOidcLogin.php`,
+`RunsSamlLogin.php`, `RunsScim.php`) are ported as
+`api-go/identity/testing/` (`harness.go`, `fake_idp.go`,
+`fake_saml_idp.go`, `runners.go`). The PHP base class is a base class; the Go
+counterpart is the `Harness` a test builds for its tenant
+(`identitytest.New(t, client, tenant)`). The differences below are deliberate.
+
+- **The `identity.http_handler` container binding becomes the SafeHttp fakes
+  the harness installs.** PHP binds a Guzzle handler mock to the
+  `identity.http_handler` abstract and `OidcClient::http()` resolves it; the
+  SAML metadata fetch rides the same binding. The Go port has no container
+  binding mechanism, so the harness installs the two package seams the
+  identity package already exposes — `identity.SetHttpClientFactory` (OIDC
+  outbound, deviation 13) and `identity.SetSamlHttpClientFactory` (SAML
+  metadata fetch) — both answering through one shared round tripper that
+  routes by URL path prefix (`/saml/` to the SAML fake, everything else to
+  the OIDC fake), and pins `core.UseResolver` to the PHP TestCase's fake
+  resolver (`93.184.216.34`). Production code always uses SafeHttp's default
+  client; the seams are test-only and the harness restores them on cleanup.
+- **The SP key generator is replaced through a new package seam.** PHP binds
+  a fake `SpKeyGenerator` returning `FakeSamlIdp::pair('sp-'+(count++%3))`.
+  The Go port adds `identity.SetSpKeyPairGenerator` (the same seam shape as
+  the two HTTP factories) and the harness pre-generates three key pairs and
+  cycles through them with an atomic counter, the same `sp-0`/`sp-1`/`sp-2`
+  rotation. `provider_service.go` calls the seam variable instead of
+  `GenerateSpKeyPair` directly; the default is the real generator.
+- **The front end URL and trusted origins ride the shared config pointer.**
+  PHP sets `config('app.frontend_url')` and
+  `config('ulams.core.security.trusted_origins')` in `setUp`. The Go port
+  reads them from the environment at boot (`identitytest.ClientOptions()`
+  carries the env for tests that build their own client) and the harness
+  mutates the shared `core.Config` service pointer, which the middleware
+  reads at request time, so the change reaches every request.
+- **The categories and templates test providers are stubbed out.** The PHP
+  `TestCase` also binds the categories and templates service providers the
+  identity tests need; those packages are not ported yet, so the harness
+  leaves them out. When those packages are ported the harness gains their
+  providers.
+- **The XML signature is appended, not inserted after the Issuer.** PHP's
+  `xmlseclibs` inserts the `ds:Signature` element after the assertion's
+  `saml:Issuer`; `goxmldsig`'s `SignEnveloped` appends it as the last child.
+  The Go SP verification (crewjam/saml) accepts both placements, so the fake
+  signs the way the library does.
+- **One hash knob signs both the signature and the digest.** PHP's
+  `FakeSamlIdp` separates `sig_alg` and `digest_alg`; the Go fake carries one
+  `SigAlg` field that sets both (RSA-SHA1, RSA-SHA256 or RSA-SHA512). The SP
+  verifies whatever the fake signs, so the tests that vary the algorithm vary
+  both together.
+- **The SCIM user body merge is shallow.** PHP's `RunsScim::userBody` uses
+  `array_replace_recursive`; the Go `UserBody` replaces the top-level keys
+  the caller names. The tests that override nested keys pass whole nested
+  documents, so the difference is invisible to them.
+- **The runners are structs, not traits.** The three PHP traits become the
+  `Harness.OIDC`, `Harness.SAML` and `Harness.SCIM` runner structs, wired by
+  the harness. The SAML runner needs the OIDC runner's `Start` helper the way
+  the PHP `RunsSamlLogin` trait needs `RunsOidcLogin`'s.
+- **The smoke tests** (`api-go/identity/testing/harness_test.go`) prove the
+  harness boots a tenant and seeds the roles and permissions, the two fakes
+  answer a discovery and a metadata request through the seam, and the OIDC
+  and SAML sign-in flows ride the fakes end to end (start → callback/ACS →
+  one-time code; the OIDC flow also redeems the code for a Passport token).
+
 ## Not yet ported
 
 - The full PHPUnit port of the model behaviour and the handler feature tests
-  (tasks 101422-101429). The SCIM value types — the error
+  (tasks 101423-101429; the harness they build on is ported, task 101422). The SCIM value types — the error
   type, the discovery documents, the directory queries, the presenter and the
   user and group mappers — are ported (task 101407). The SCIM filter parser,
   the filter compiler and the patch applier — the pure algorithms with no

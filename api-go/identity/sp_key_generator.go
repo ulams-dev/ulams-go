@@ -28,6 +28,25 @@ type SpKeyPair struct {
 	Cert string
 }
 
+// spKeyPairGenerator is the function the provider service calls to generate a
+// provider's service provider key pair. The PHP test suite binds a fake
+// SpKeyGenerator to the container that answers pre-generated pairs; the Go
+// tests replace this variable through SetSpKeyPairGenerator (deviations.md).
+var spKeyPairGenerator = GenerateSpKeyPair
+
+// SetSpKeyPairGenerator replaces the generator the provider service calls, or
+// nil restores the default. The Go counterpart of the PHP TestCase binding a
+// fake SpKeyGenerator to the container.
+func SetSpKeyPairGenerator(fn func(ctx context.Context, commonName string) (SpKeyPair, error)) {
+	if fn == nil {
+		spKeyPairGenerator = GenerateSpKeyPair
+
+		return
+	}
+
+	spKeyPairGenerator = fn
+}
+
 // GenerateSpKeyPair is the Go port of SpKeyGenerator::generate: an RSA key pair
 // of the configured size and a self-signed certificate valid for the configured
 // number of years. The common name is truncated to 64 characters, the PHP
