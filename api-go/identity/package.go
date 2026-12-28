@@ -63,5 +63,15 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	p.config = readConfig(app.Env())
 	app.Services(&p.config)
 
+	// The public sign-in routes ride on the ulams_identity.enabled config the
+	// way the PHP routes.php skips the group when it is false: the routes are
+	// registered only when the config carries the enabled value, so a request
+	// to them answers the 404 the route mismatch does when it is off. The
+	// admin routes stay registered whatever the config carries; the SCIM
+	// endpoints (a later task) skip with the config the same way.
+	if p.config.Enabled {
+		app.API(routes)
+	}
+
 	return nil
 }

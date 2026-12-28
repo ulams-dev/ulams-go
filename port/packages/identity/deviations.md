@@ -414,6 +414,75 @@ client's retry.
   package is ported the direct write is replaced by a call to its
   `ManagerService`.
 
+## 25. The public sign-in handlers and routes (task 101410)
+
+The four public sign-in handlers (`SsoController@providers`, `@start`,
+`@callback`, `@exchange`) and their routes are ported in
+`api-go/identity/handlers_sso.go` and `routes.go`. The differences below are
+deliberate.
+
+- **The English sentence keys render as-is.** The PHP controller's `__()`
+  messages ("Unknown sign-in provider.", "The sign-in provider is not
+  available. Try again later.", "The login attempt is invalid or has expired.
+  Start again.", "The login code is invalid or has expired. Start again.",
+  "Login successful") have no translations directory in the identity package,
+  so PHP renders the key itself. The Go handlers pass the same sentences
+  through `compat.T`, which falls back to the key when no language file holds
+  it — the rendered text is identical.
+
+- **The `identity.http_handler` test seam is a SafeHttp fake.** The PHP
+  `OidcClient::http()` checks `app()->bound('identity.http_handler')`; the Go
+  port exposes `SetHttpClientFactory` (deviation 13), and the handler tests
+  inject a fake transport through it. Recorded here as well because the sign-in
+  handler tests are the first to drive the OIDC client over HTTP.
+
+- **The `ulams-identity` throttle is the auth package's `TenantThrottle`.** The
+  PHP named limiter (`RateLimiter::for('ulams-identity', ...)`) counts 30
+  requests per minute (`ulams_identity.public_rate_limit`) per IP address
+  (`identity:` . ip), and the per-tenant redis prefix keeps the tenants'
+  counters apart. The Go port attaches `auth.TenantThrottle{Bucket:
+  "ulams-identity", Limit: rate.PerMinute(30)}`, which counts per tenant and
+  per IP under the same bucket — the tenant joins the key the way the PHP
+  cache prefix does.
+
+- **The route group is skipped when `ulams_identity.enabled` is false.** The
+  PHP `routes.php` wraps the public sign-in group in
+  `if (config('ulams_identity.enabled'))`. The Go package reads the config at
+  registration (`readConfig(app.Env())`, the env `IDENTITY_ENABLED`, default
+  true) and registers the routes only when it carries the enabled value, so a
+  request to them answers the 404 the route mismatch does when it is off. The
+  admin routes stay registered whatever the config carries; the SCIM endpoints
+  (a later task) skip with the config the same way.
+
+- **The start handler's error mapping answers 422 for a plain error.** The PHP
+  controller catches `InvalidReturnUrlException` → 422 with its message,
+  `InvalidArgumentException` → 422 with its message, and `OidcException |
+  SamlException` → 502 with a fixed message; any other exception bubbles up as
+  a 500. The Go handler maps `*auth.InvalidReturnUrlError` to its 422,
+  `*OidcException` / `*SamlException` to the 502, and every other error to the
+  422 with its message. The only plain error the SSO service throws on the
+  start path is the missing-challenge error (the PHP `InvalidArgumentException`),
+  so the mapping matches PHP for the cases the service raises; a database
+  failure would answer the 422 where PHP answers the 500.
+
+- **The host the state binds to is `r.Hostname()`.** The PHP controller passes
+  `$request->getHost()` (the host without its port) to the service and builds
+  the OIDC callback URL from `getSchemeAndHttpHost()`. The Go start handler
+  passes `r.Hostname()` and builds the callback URL from the request scheme
+  (`r.IsSecure()`) and `r.Host`; the callback and exchange handlers pass
+  `r.Hostname()`. The state's host binding and the callback URL match PHP for
+  the hosts the tests and the tenancy middleware use.
+
+- **The exchange response is a package-local login resource.** The PHP
+  controller answers `LoginResource::make($result['token'])` (the auth
+  package's `token` and `expires_at`). The auth package's `loginResource` is
+  unexported, so `handlers_sso.go` carries the same two-field struct; the JSON
+  is identical.
+
+- **The handlers are in-process.** The controller queues no job and dispatches
+  no event: every step runs inside the request. There is no `jobs.go` entry
+  and no queued listener for any of it (deviation 3).
+
 ## Not yet ported
 
 - The SCIM HTTP layer (providers, audit, SCIM endpoints), the two console

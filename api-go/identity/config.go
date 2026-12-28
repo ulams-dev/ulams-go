@@ -97,6 +97,11 @@ type SCIMConfig struct {
 // Config holds the ulams_identity settings the OIDC, SAML and SCIM services
 // read. It is the Go counterpart of the PHP `ulams_identity` config array.
 type Config struct {
+	// Enabled is ulams_identity.enabled (env IDENTITY_ENABLED, default
+	// true): switches the public sign-in and SCIM route groups off, the way
+	// the PHP routes.php skips them when the config is false. The admin
+	// routes stay.
+	Enabled bool
 	// OIDC holds ulams_identity.oidc.
 	OIDC OIDCConfig
 	// SAML holds ulams_identity.saml.
@@ -114,10 +119,11 @@ type Config struct {
 
 // readConfig reads the ulams_identity settings from the environment, the way
 // the PHP config file does. The oidc.* values are fixed (the PHP config
-// carries no env for them); only allow_insecure_urls reads an environment
-// variable.
+// carries no env for them); enabled and allow_insecure_urls read environment
+// variables.
 func readConfig(env *config.Env) Config {
 	return Config{
+		Enabled: env.Bool("IDENTITY_ENABLED", true),
 		OIDC: OIDCConfig{
 			DiscoveryTTL:     86400 * time.Second,
 			JWKSTTL:          3600 * time.Second,
