@@ -47,7 +47,7 @@ is no `jobs.go` and no queued listener.
   AccountResolver.php`) — **in-process**: a synchronous event whose listeners
   send mail and record the audit row; a crash before the response only costs
   a recomputation of the same notification. The Go port dispatches it with
-  `event.Dispatch` and `laravel.Listen` when the services task ports it.
+  `event.Dispatch` (task 101406, deviation 19 below).
 - `Ulams\Identity\Events\SamlMetadataNeedsAttention` — **in-process**: the
   daily metadata refresh raises it when a change needs an administrator; the
   change is also in the audit trail and the provider's `last_error`, so a
@@ -288,11 +288,26 @@ entry and no queued listener for any of it.
   so a lost dispatch loses nothing durable. Classification: **in-process**
   (per `port/LARAVEL-GO-NOTES.md` §7 and deviation 3 above).
 
+## 19. AccountConfirmed is dispatched in-process with event.Dispatch (task 101406)
+
+- **PHP** — `AccountResolver::claim` raises `new AccountConfirmed(...)`
+  synchronously via `event(new …)`, and `UserService::create` raises the
+  same event inline for a verified account; a listener (if registered)
+  handles it in the same request.
+- **Go** — `api-go/identity/account_resolver.go` dispatches the event with
+  `event.Dispatch` in `claimAccount`, and `auth.UserService.Create`
+  dispatches it for the JIT path (the DTO carries `Verified: true`). No
+  listener is registered yet.
+- **Why** — the PHP synchronous `event(new …)` has no Go equivalent; the Go
+  port uses the framework's `event.Dispatch`, which is also synchronous
+  in-process. Classification: **in-process** (per `port/LARAVEL-GO-NOTES.md`
+  §7 and deviation 3 above): a crash before the response only costs a
+  recomputation of the same notification.
+
 ## Not yet ported
 
-- The identity services (`AccountResolver`, the SCIM
-  services), the HTTP layer (providers, audit, SCIM endpoints), the two
-  console commands, the events and their listeners, and the full PHPUnit
+- The SCIM services, the HTTP layer (providers, audit, SCIM endpoints), the
+  two console commands, the events and their listeners, and the full PHPUnit
   port of the model behaviour (tasks 101422-101429).
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.
