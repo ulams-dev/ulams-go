@@ -97,4 +97,32 @@ func adminRoutes(route *routing.Router, cfg *config.Config) {
 	admin.Delete("/providers/{provider}", AdminProviderDestroy)
 	admin.Post("/providers/{provider}/metadata/refresh", AdminProviderRefreshMetadata)
 	admin.Post("/providers/{provider}/sp-keys/rotate", AdminProviderRotateSpKeys)
+
+	// The SCIM token endpoints of a provider (ScimTokenController, task
+	// 101414): the token list, the create and the revoke. They ride the same
+	// auth and throttle as the rest of the admin group but the
+	// identity_scim_manage permission the controller's authorizeManage
+	// checks, so they register in their own group.
+	scimTokens := route.Prefix("/admin/identity").Middleware(
+		passport.Auth,
+		auth.TenantThrottle{Bucket: "ulams-identity-admin", Limit: rate.PerMinute(60)},
+		permissions.Require(PermissionScimManage),
+	)
+
+	scimTokens.Get("/providers/{provider}/scim-tokens", AdminScimTokenIndex)
+	scimTokens.Post("/providers/{provider}/scim-tokens", AdminScimTokenStore)
+	scimTokens.Delete("/providers/{provider}/scim-tokens/{token}", AdminScimTokenDestroy)
+
+	// The audit endpoints (AuditController, task 101414): the trail list and
+	// the hash-chain verification. They ride the same auth and throttle but
+	// the identity_audit_read permission the controller's authorizeRead
+	// checks, so they register in their own group.
+	audit := route.Prefix("/admin/identity").Middleware(
+		passport.Auth,
+		auth.TenantThrottle{Bucket: "ulams-identity-admin", Limit: rate.PerMinute(60)},
+		permissions.Require(PermissionAuditRead),
+	)
+
+	audit.Get("/audit", AdminAuditIndex)
+	audit.Get("/audit/verify", AdminAuditVerify)
 }

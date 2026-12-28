@@ -582,9 +582,68 @@ differences below are deliberate.
   builds. The SCIM token revocation and the cascading account links run in
   the provider service's `Delete` (task 101405).
 
+## 29. The SCIM token and audit admin handlers and routes (task 101414)
+
+The three SCIM token endpoints (`ScimTokenController@index`, `@store`,
+`@destroy`) and the two audit endpoints (`AuditController@index`, `@verify`)
+and their routes are ported in
+`api-go/identity/handlers_scim_token_admin.go`,
+`api-go/identity/handlers_audit_admin.go` and `routes.go`. The differences
+below are deliberate.
+
+- **Five routes in one task.** The task brief groups the three SCIM token
+  routes and the two audit routes — two controllers — into one task, noting
+  the deviation from the four-route rule the other handler tasks follow.
+- **The permission check rides on route middleware, not the controller.** The
+  PHP controllers check `$request->user()?->can(...)` inside `authorizeManage`
+  (SCIM tokens) and `authorizeRead` (audit) and throw an
+  `AccessDeniedHttpException` carrying a specific message. The Go port runs
+  the same check through `permissions.Require` on two route groups — one
+  carrying `identity_scim_manage`, one carrying `identity_audit_read` — which
+  answer the generic `{"error": "This action is unauthorized."}` 403 (the
+  precedent of deviation 27). The SCIM token and audit groups register in
+  their own `route.Prefix("/admin/identity")` groups because the provider
+  group carries `identity_provider_manage`, a different permission.
+- **The token resource is a package-local copy.** The PHP controller answers
+  `ApiTokenResource::collection(...)` and `ApiTokenCreatedResource::make(...)`.
+  The auth package carries those resources unexported
+  (`auth.apiTokenResource`, `auth.apiTokenCreatedResource`), so this file
+  carries the same shape; the JSON is identical — the precedent of the
+  package-local login resource (deviation 25).
+- **The audit query validation is a raw-parameter check.** The PHP controller
+  validates the query parameters (`action`, `provider_id`, `before_id`,
+  `limit`) with `$request->validate(...)` and answers the 422 the validation
+  does. The framework's `r.Query` is lenient for optional fields — it drops a
+  parameter that fails a rule instead of answering the 422 — so the port
+  checks the raw parameters first (`checkAuditQuery`) and answers the 422 with
+  `web.Invalid`, the way the auth package's admin token audit does. The
+  messages match the PHP `Rule::in`, `uuid`, `integer`, `min` and `max`
+  messages.
+- **The validation message wording carries the framework's "field".** The
+  `expires_in_days` lifetime cap (`min:1`, `max:365`) rides on `r.Validate`,
+  so a failure answers the framework's message ("The expires in days field
+  must not be greater than 365.") where the PHP `max:365` message would read
+  "The expires in days must not be greater than 365." The field name, the
+  status and the `errors` shape match; only the framework's message template
+  differs.
+- **The create's 422 is the `sendError` envelope.** The PHP controller catches
+  the `InvalidArgumentException` (two tokens already active, a lifetime
+  outside the cap) and answers `sendError($e->getMessage(), 422)`. The Go
+  handler maps the service's `*auth.ServiceError` to `compat.Error` with the
+  same status and message — the same body the PHP `sendError` builds.
+- **The revoke and the destroy answer the `sendSuccess` confirmation
+  envelope.** `{"success": true, "message": "SCIM token revoked."}` with no
+  data key, through `compat.OK(nil, ...)`. A token id no provider token
+  carries answers the PHP `abort_if` 404 through `web.Abort`.
+- **The handlers are in-process.** None of the five actions queues a job: the
+  token issuance, the revocation and the chain verification run inside the
+  request through the SCIM token service (task 101409) and the audit log
+  service (task 101402). Classification: **in-process** (per
+  `port/LARAVEL-GO-NOTES.md` section 7).
+
 ## Not yet ported
 
-- The SCIM HTTP layer (providers, audit, SCIM endpoints), the two console
+- The SCIM HTTP layer (the SCIM 2.0 server endpoints), the two console
   commands, the events and their listeners, and the full PHPUnit port of the
   model behaviour (tasks 101422-101429). The SCIM value types — the error
   type, the discovery documents, the directory queries, the presenter and the
