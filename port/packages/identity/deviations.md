@@ -727,6 +727,40 @@ differences below are deliberate.
   the 404 the route mismatch does when it is off — the same shape the public
   sign-in routes already use.
 
+## 32. The SCIM Users read and create handlers and routes (task 101417)
+
+The four Users endpoints of `ScimUsersController` — `index`, `search`, `show`
+and `store` — and their routes are ported in
+`api-go/identity/handlers_scim_users.go` and `routes.go`. The differences
+below are deliberate.
+
+- **The SCIM responses use `application/scim+json`, not the compat
+  envelope.** Every answer of these routes — the ListResponse, the single
+  resource, the created resource and every error — carries the SCIM media
+  type and the SCIM document shapes (RFC 7643/7644), never the
+  `{"success", "message", "data"}` envelope the rest of the API uses. The
+  responses go through the SCIM controller base (`ScimResource`,
+  `ScimListing`), which sets the media type, the ETag and Location headers
+  the way the PHP `resource()` and `listing()` do.
+- **The GET list reads the query string as its parameters.** The PHP index
+  passes `$request->query()` to the search; the Go port builds the parameters
+  map from `r.URL.Query()`, the first value of each key, and hands it to the
+  same listing the POST search uses.
+- **The 304 conditional-get is an empty response with the ETag.** The PHP
+  `response('', 304, ['ETag' => ...])` becomes
+  `web.NoContent().WithStatus(304).WithHeader("ETag", ...)`, the house
+  pattern for a status with an empty body.
+- **The POST search joins the projection arrays the way the PHP does.** The
+  `attributes` and `excludedAttributes` arrays of the SearchRequest body are
+  joined into comma-separated strings (the PHP `implode(',', array_filter(...,
+  'is_string'))`) before the listing reads them; a value that is already a
+  string passes through untouched.
+- **The four routes ride the existing SCIM group.** They register in
+  `scimRoutes` behind `ScimAuthenticate` and `passport.Auth` (the `auth:api`
+  middleware), the same group and middleware the PHP `api/scim/v2` group
+  carries. The framework routes by specificity, so the static `Users/.search`
+  wins over the `Users/{id}` parameter.
+
 ## Not yet ported
 
 - The SCIM HTTP layer (the SCIM 2.0 server endpoints), the two console
@@ -740,8 +774,11 @@ differences below are deliberate.
   the SCIM token service — are ported (task 101409); their SCIM handlers and
   routes land with the HTTP layer tasks. The SCIM controller base and the
   ScimAuthenticate middleware are ported (task 101415). The SCIM discovery
-  controller and its five routes are ported (task 101416); the Users and
-  Groups controllers and their routes, and the full PHPUnit port of
-  ScimDiscoveryAndAuthTest, land with task 101427.
+  controller and its five routes are ported (task 101416). The four Users
+  endpoints — the list, the POST search, the single user and the create — are
+  ported (task 101417); the remaining Users actions (replace, patch,
+  destroy), the Groups controller and its routes, and the full PHPUnit ports
+  of ScimUsersTest and ScimDiscoveryAndAuthTest land with tasks 101427 and
+  101428.
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.

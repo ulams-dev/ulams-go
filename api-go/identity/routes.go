@@ -139,12 +139,12 @@ func adminRoutes(route *routing.Router, cfg *config.Config) {
 // api/scim/* entry, so a SCIM token reaches the middleware instead of being
 // denied by EnforceTokenScopes first.
 //
-// The PHP group registers the whole SCIM server (the Users and Groups
-// controllers are later tasks); this task registers the five discovery
-// endpoints only. The PHP Schemas/{id} route constrains its id with `.*`
-// because a URN carries colons; the Go route parameter matches any text in its
-// segment, so no Where constraint is needed (port/packages/identity/
-// deviations.md).
+// The PHP group registers the whole SCIM server; the discovery endpoints
+// (task 101416) and the four Users endpoints of task 101417 are registered
+// here, the Groups controller a later task. The PHP Schemas/{id} route
+// constrains its id with `.*` because a URN carries colons; the Go route
+// parameter matches any text in its segment, so no Where constraint is needed
+// (port/packages/identity/deviations.md).
 //
 // The group is skipped when ulams_identity.enabled is false: Register
 // registers these routes only when the config carries the enabled value, the
@@ -157,4 +157,16 @@ func scimRoutes(route *routing.Router, cfg *config.Config) {
 	scim.Get("/ResourceTypes/{id}", ScimDiscoveryResourceType)
 	scim.Get("/Schemas", ScimDiscoverySchemas)
 	scim.Get("/Schemas/{id}", ScimDiscoverySchema)
+
+	// The SCIM Users endpoints (ScimUsersController, task 101417): the list
+	// with filtering and pagination, the POST search variant, the single user
+	// with the conditional-get and the create. They ride the same
+	// ScimAuthenticate and auth:api middleware as the discovery endpoints.
+	// The PHP routes.php registers the Users routes in this order; the
+	// framework routes by specificity, so the static Users/.search wins over
+	// the Users/{id} parameter whichever order they register in.
+	scim.Get("/Users", ScimUserIndex)
+	scim.Post("/Users", ScimUserStore)
+	scim.Post("/Users/.search", ScimUserSearch)
+	scim.Get("/Users/{id}", ScimUserShow)
 }
