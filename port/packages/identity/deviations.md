@@ -1040,6 +1040,48 @@ the SafeHttp fake replaces the PHP `identity.http_handler` binding (deviation
   `iat` is not yet valid — the way firebase/php-jwt does; the PHP client does
   not check `iat`.
 
+## 39. The SAML login, start and metadata tests (task 101424)
+
+The SAML login test ports in `api-go/identity/saml_login_test.go` and the
+twelve SAML start and metadata tests in
+`api-go/identity/saml_start_metadata_test.go`. `SamlSettingsTest` (9) and
+`SamlAssertionQwenTest` (5) already ported in task 101404
+(`saml_settings_test.go`, `saml_assertion_test.go`); the settings test's
+SamlContext.run swap/restore assertions ride the Go SAML implementation
+chosen in task 101404 (deviation 17). The start and metadata tests ride the
+task 101422 harness, so the SafeHttp fake replaces the PHP
+`identity.http_handler` binding (deviation 37), and they use the registered Go
+tenancy hosts `a.test` and `b.test` where the PHP tests use `localhost` and
+`tenant-b.example.test`, because the Go Identify middleware resolves a tenant
+from a registered host (deviation 38). The differences below are deliberate.
+
+- **The encryption certificate is offered only when the provider wants
+  encrypted assertions.** The PHP onelogin metadata carries the encryption
+  KeyDescriptor only when `security.wantAssertionsEncrypted` is true.
+  crewjam/saml's `ServiceProvider.Metadata()` offers the encryption
+  KeyDescriptor when `EncryptionCertificate` is set and otherwise falls back
+  to the signing certificate unless `KeyOnlySigns` is set. The Go port sets
+  `KeyOnlySigns: true` and `EncryptionKey` — so the SP key stays available
+  for decryption — and sets `EncryptionCertificate` only when the provider
+  wants encrypted assertions (`api-go/identity/saml_service.go`,
+  `buildServiceProvider`). The default metadata therefore carries only
+  `use="signing"` and `want_encrypted_assertions=true` carries `use="signing"`
+  and `use="encryption"`, the same conditional offer the PHP test asserts.
+  The metadata test found this gap and the fix;
+  `TestSamlStartMetadataTheCertificateIsOfferedForEncryptionOnlyWhenTheProviderWantsEncryptedAssertions`
+  pins it.
+
+- **The prepared next certificate is published next to the current one.** The
+  PHP metadata carries the `x509certNew` KeyDescriptor when a next key is
+  prepared. crewjam/saml's `Metadata()` publishes only the current
+  certificate. The Go port's `MetadataXml` parses `saml_sp_next_cert` and
+  appends a second signing KeyDescriptor carrying its DER after `sp.Metadata()`
+  (`api-go/identity/saml_service.go`), so an IdP can start encrypting to the
+  next key before the rotation completes. The metadata test found this gap and
+  the fix;
+  `TestSamlStartMetadataThePreparedNextCertificateIsPublishedNextToTheCurrentOne`
+  pins it.
+
 ## Not yet ported
 
 - The full PHPUnit port of the model behaviour and the handler feature tests

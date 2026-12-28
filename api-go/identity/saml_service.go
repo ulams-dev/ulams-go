@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
@@ -378,12 +379,29 @@ func buildServiceProvider(ctx context.Context, provider *IdentityProvider, setti
 		// endpoint per entry of LogoutBindings, and the redirect binding is
 		// the one the PHP configures and the one HandleLogout answers.
 		LogoutBindings: []string{saml.HTTPRedirectBinding},
+
+		// The SP key signs and the metadata publishes it for signing only;
+		// the encryption key is the same key kept in its own field, so the
+		// encryption KeyDescriptor appears only when the provider wants
+		// encrypted assertions (security.wantAssertionsEncrypted below) and
+		// an IdP never starts encrypting by itself. crewjam/saml decrypts with
+		// EncryptionKey first, then DecryptionKeys, which is the PHP
+		// openResponse order (the current key, then the next one).
+		KeyOnlySigns: true,
+		EncryptionKey: key,
+	}
+
+	// The encryption certificate is advertised only when the provider wants
+	// encrypted assertions, the Go counterpart of the PHP metadata's
+	// conditional encryption KeyDescriptor.
+	if settings.Security.WantAssertionsEncrypted {
+		sp.EncryptionCertificate = cert
 	}
 
 	// Key rotation: an assertion the IdP encrypted to the prepared next key
 	// opens with that key. The PHP openResponse tries the current key first and
-	// the next key second; crewjam/saml tries Key first and DecryptionKeys
-	// after, so the next key goes there.
+	// the next key second; crewjam/saml tries EncryptionKey first and
+	// DecryptionKeys after, so the next key goes there.
 	if !nextKey && provider.SAMLSPNextKey != nil && provider.SAMLSPNextKey.Value != "" {
 		if next, err := parsePrivateKeyPEM(provider.SAMLSPNextKey.Value); err == nil {
 			sp.DecryptionKeys = []*rsa.PrivateKey{next}
@@ -454,6 +472,28 @@ func MetadataXml(ctx context.Context, provider *IdentityProvider, samlCtx *SamlC
 	}
 
 	metadata := sp.Metadata()
+
+	// The prepared next certificate is published next to the current one, the
+	// Go counterpart of the PHP metadata's x509certNew KeyDescriptor: an IdP
+	// can start encrypting to the next key before the rotation completes.
+	if provider.SAMLSPNextCert != nil && *provider.SAMLSPNextCert != "" {
+		if next, err := parseCertificatePEM(*provider.SAMLSPNextCert); err == nil {
+			for i := range metadata.SPSSODescriptors {
+				rd := &metadata.SPSSODescriptors[i].RoleDescriptor
+				rd.KeyDescriptors = append(rd.KeyDescriptors, saml.KeyDescriptor{
+					Use: "signing",
+					KeyInfo: saml.KeyInfo{
+						X509Data: saml.X509Data{
+							X509Certificates: []saml.X509Certificate{
+								{Data: base64.StdEncoding.EncodeToString(next.Raw)},
+							},
+						},
+					},
+				})
+			}
+		}
+	}
+
 	body, err := xml.MarshalIndent(metadata, "", "  ")
 	if err != nil {
 		return "", NewSamlException(SamlMisconfigured)
