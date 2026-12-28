@@ -304,10 +304,40 @@ entry and no queued listener for any of it.
   §7 and deviation 3 above): a crash before the response only costs a
   recomputation of the same notification.
 
+## 20. The SCIM value types render and query their own way (task 101407)
+
+- **PHP** — `ScimError` extends `RuntimeException` and the SCIM controllers
+  render it as an `application/scim+json` document; `Schemas::
+  serviceProviderConfig` reads `config('ulams_identity.scim.max_count')`;
+  `ScimDirectory` joins `identity_external_ids` with the provider conditions
+  in the join's ON closure; `ScimPresenter` feeds a `DB::table('group_user')`
+  subquery to a `whereIn`; `UserMapper::parse` returns `provided` in the
+  document's key order; the email check is `filter_var(...,
+  FILTER_VALIDATE_EMAIL)`.
+- **Go** — `identity.ScimError` is a plain error type implementing the
+  framework's `web.Responder`, so `web.Fail(err)` answers the SCIM document
+  with the `application/scim+json` content type instead of the compat
+  envelope; `ScimMaxCount` is a fixed constant (the PHP value is a fixed 200,
+  and the discovery builders take no config); the directory queries put the
+  provider conditions in the WHERE of the inner join (equivalent to the ON
+  closure for an inner join) and carry the soft-delete scopes through
+  `compat.NotDeleted`; the presenter reads the `group_user` pivot ids first
+  and filters with them (the framework has no lazy loading); `provided` is
+  sorted (the Go map has no key order; the provisioner reads it as a set);
+  the email check is the framework's `rule.Email`.
+- **Why** — the framework renders errors through the `Responder` interface,
+  so the SCIM format rides on it; the fixed config value needs no config
+  plumbing; the join, pivot and ordering differences are the framework's
+  query shapes, and the email validator is the one the rest of the API uses.
+  The `rule.Email` check is stricter than `FILTER_VALIDATE_EMAIL` in a few
+  corners (IDNA domain validation), which no SCIM client hits in practice.
+
 ## Not yet ported
 
-- The SCIM services, the HTTP layer (providers, audit, SCIM endpoints), the
-  two console commands, the events and their listeners, and the full PHPUnit
-  port of the model behaviour (tasks 101422-101429).
+- The SCIM HTTP layer (providers, audit, SCIM endpoints), the two console
+  commands, the events and their listeners, and the full PHPUnit port of the
+  model behaviour (tasks 101422-101429). The SCIM value types — the error
+  type, the discovery documents, the directory queries, the presenter and the
+  user and group mappers — are ported (task 101407).
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.
