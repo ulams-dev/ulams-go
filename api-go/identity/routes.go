@@ -90,4 +90,11 @@ func adminRoutes(route *routing.Router, cfg *config.Config) {
 	admin.Post("/providers", AdminProviderStore)
 	admin.Get("/providers/{provider}", AdminProviderShow)
 	admin.Put("/providers/{provider}", AdminProviderUpdate)
+
+	// The remaining admin actions (task 101413): deleting a provider, the
+	// SAML metadata refresh and the two-step SP key rotation. They ride the
+	// same middleware, throttle and permission as the rest of the group.
+	admin.Delete("/providers/{provider}", AdminProviderDestroy)
+	admin.Post("/providers/{provider}/metadata/refresh", AdminProviderRefreshMetadata)
+	admin.Post("/providers/{provider}/sp-keys/rotate", AdminProviderRotateSpKeys)
 }

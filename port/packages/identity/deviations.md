@@ -520,9 +520,11 @@ deliberate.
 
 The first four admin provider actions (`ProviderController@index`, `@store`,
 `@show`, `@update`) and their routes are ported in
-`api-go/identity/handlers_provider_admin.go` and `routes.go`. The remaining
-admin actions (destroy, the audit endpoints, the SCIM token endpoints) land
-with the later tasks. The differences below are deliberate.
+`api-go/identity/handlers_provider_admin.go` and `routes.go`. The destroy,
+the metadata refresh and the SP key rotation actions (`@destroy`,
+`@refreshMetadata`, `@rotateSpKeys`) followed in task 101413 (section 28).
+The remaining admin actions (the audit endpoints, the SCIM token endpoints)
+land with the later tasks. The differences below are deliberate.
 
 - **The permission check rides on route middleware, not the controller.** The
   PHP controller checks `$request->user()?->can(IdentityPermissionEnum::PROVIDER_MANAGE)`
@@ -546,6 +548,39 @@ with the later tasks. The differences below are deliberate.
 - **The handlers are in-process.** The controller queues no job and
   dispatches no event: every step runs inside the request through the
   provider service (task 101405). There is no `jobs.go` entry (deviation 3).
+
+## 28. The destroy, the metadata refresh and the SP key rotation handlers (task 101413)
+
+The remaining three admin provider actions (`ProviderController@destroy`,
+`@refreshMetadata`, `@rotateSpKeys`) and their routes are ported in
+`api-go/identity/handlers_provider_admin.go` and `routes.go`, behind the same
+`passport.Auth`, `ulams-identity-admin` throttle and
+`identity_provider_manage` permission as the rest of the admin group. The
+differences below are deliberate.
+
+- **The handlers are in-process.** None of the three actions queues a job:
+  the delete, the metadata refresh and the key rotation run inside the
+  request through the provider service (task 101405). Classification:
+  **in-process** (per `port/LARAVEL-GO-NOTES.md` section 7).
+- **`refreshMetadata` dispatches `SamlMetadataNeedsAttention` in-process.**
+  The PHP controller calls the service, which fires
+  `event(new SamlMetadataNeedsAttention(...))` synchronously when the refresh
+  finds a change it will not apply on its own (a changed entity id,
+  certificates unrelated to the trusted ones). The Go service dispatches the
+  same event with `event.Dispatch` inside the request; **no listener exists
+  yet**, so the dispatch is a no-op — the change is durable anyway in the
+  identity audit trail and in the provider's `last_error`, so a lost dispatch
+  loses nothing durable. See deviation 18.
+- **The refresh refusal is the PHP `sendError` envelope.** A provider that is
+  not a SAML provider with a metadata URL answers
+  `{"success": false, "message": "Only SAML providers with a metadata URL can
+  be refreshed."}` with the 422, through `compat.Error` — the same body the
+  PHP `sendError(..., 422)` builds.
+- **The destroy answers the `sendSuccess` confirmation envelope.**
+  `{"success": true, "message": "Identity provider deleted."}` with no data
+  key, through `compat.OK(nil, ...)`, the same body the PHP `sendSuccess`
+  builds. The SCIM token revocation and the cascading account links run in
+  the provider service's `Delete` (task 101405).
 
 ## Not yet ported
 

@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -585,6 +586,120 @@ func AdminProviderUpdate(r *web.Request) *web.Response {
 	}
 
 	return compat.OK(presented, compat.T(r.Context(), "Identity provider updated.", nil))
+}
+
+// --- the remaining admin actions (task 101413) --------------------------------
+
+// RefreshProviderMetadata is the input the PHP refreshMetadata() validates
+// into: accept_changes, an optional boolean. An administrator's decision:
+// apply a changed entity id and replace the trusted certificates with the
+// ones the metadata lists.
+type RefreshProviderMetadata struct {
+	AcceptChanges *bool `json:"accept_changes"`
+}
+
+// Rules validates the input the way the PHP rule does: accept_changes an
+// optional boolean. The pointer keeps the absent key apart from an explicit
+// false; the handler treats both as "do not accept".
+func (f *RefreshProviderMetadata) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.AcceptChanges, rule.Boolean),
+	)
+}
+
+// RotateSpKeysInput is the input the PHP rotateSpKeys() validates into: the
+// step of the two-step service provider key rotation, prepare or promote.
+type RotateSpKeysInput struct {
+	Step string `json:"step"`
+}
+
+// Rules validates the input the way the PHP rule does: step a required
+// prepare or promote.
+func (f *RotateSpKeysInput) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Step, rule.Required, rule.In("prepare", "promote")),
+	)
+}
+
+// AdminProviderDestroy answers DELETE api/admin/identity/providers/{provider},
+// the Go port of ProviderController@destroy: it deletes the route provider
+// through the provider service — its SCIM tokens stop working with it and the
+// account links cascade, the accounts themselves stay — and answers the PHP
+// sendSuccess confirmation envelope: the message without a data key.
+func AdminProviderDestroy(r *web.Request) *web.Response {
+	provider, err := model.FromRoute[IdentityProvider](r, "provider")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	if err := Delete(r, &provider); err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(nil, compat.T(r.Context(), "Identity provider deleted.", nil))
+}
+
+// AdminProviderRefreshMetadata answers POST
+// api/admin/identity/providers/{provider}/metadata/refresh, the Go port of
+// ProviderController@refreshMetadata: it loads the route provider, validates
+// the optional accept_changes flag, refuses the refresh of a provider that is
+// not a SAML provider with a metadata URL (the PHP sendError 422), and
+// otherwise re-fetches the IdP metadata through the provider service and
+// answers the {status, added, removed, reason} shape behind the PHP success
+// envelope with the "Metadata refreshed." message. The service dispatches
+// SamlMetadataNeedsAttention in-process when the refresh finds a change it
+// will not apply on its own; no listener exists yet
+// (port/packages/identity/deviations.md).
+func AdminProviderRefreshMetadata(r *web.Request) *web.Response {
+	provider, err := model.FromRoute[IdentityProvider](r, "provider")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	form, err := r.Validate[RefreshProviderMetadata]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	if provider.Protocol != ProtocolSAML || samlString(providerSaml(&provider), "metadata_url") == "" {
+		return compat.Error(http.StatusUnprocessableEntity, "Only SAML providers with a metadata URL can be refreshed.", nil)
+	}
+
+	acceptChanges := form.AcceptChanges != nil && *form.AcceptChanges
+	result, err := RefreshMetadata(r, &provider, acceptChanges, "user")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(result, compat.T(r.Context(), "Metadata refreshed.", nil))
+}
+
+// AdminProviderRotateSpKeys answers POST
+// api/admin/identity/providers/{provider}/sp-keys/rotate, the Go port of
+// ProviderController@rotateSpKeys: it loads the route provider, validates the
+// step and runs the two-step service provider key rotation through the
+// provider service — prepare generates the next key pair and publishes it in
+// the SP metadata next to the current one, promote makes it the current pair
+// once the identity provider has imported it — and answers the
+// {fingerprint, step} shape behind the PHP success envelope with the
+// "Service provider keys rotated." message.
+func AdminProviderRotateSpKeys(r *web.Request) *web.Response {
+	provider, err := model.FromRoute[IdentityProvider](r, "provider")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	form, err := r.Validate[RotateSpKeysInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	result, err := RotateSpKeys(r, &provider, form.Step)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(result, compat.T(r.Context(), "Service provider keys rotated.", nil))
 }
 
 // --- the presentation ---------------------------------------------------------

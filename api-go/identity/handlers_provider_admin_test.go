@@ -3,8 +3,10 @@ package identity_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -27,6 +29,10 @@ import (
 // max-providers limit and the permission denial, plus the two-tenant
 // isolation proof. The full 1:1 port of ProviderAdminApiTest happens in task
 // 101429; this file covers these routes' main behaviour.
+//
+// The destroy, the metadata refresh and the SP key rotation handlers (task
+// 101413) are covered at the end of this file, together with the refresh and
+// rotation two-tenant isolation proof.
 
 // adminProviderBase is the admin provider endpoint the PHP test's BASE
 // constant carries.
@@ -651,4 +657,392 @@ func TestAdminProviderTwoTenantIsolation(t *testing.T) {
 	// B's token does not work on a: the guard answers the 401.
 	crossA := client.Do(apiRequest(http.MethodGet, adminProviderBase, tenancytest.HostA, tokenB, nil))
 	crossA.AssertStatus(http.StatusUnauthorized)
+}
+
+// --- the destroy, the metadata refresh and the SP key rotation (task 101413) --
+
+// adminRefreshData decodes the compat.OK body around the metadata refresh
+// result: the {status, added, removed, reason} shape.
+type adminRefreshData struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+	Data    struct {
+		Status  string   `json:"status"`
+		Added   []string `json:"added"`
+		Removed []string `json:"removed"`
+		Reason  *string  `json:"reason"`
+	} `json:"data"`
+}
+
+// adminRotateData decodes the compat.OK body around the SP key rotation
+// result: the {fingerprint, step} shape.
+type adminRotateData struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+	Data    struct {
+		Fingerprint string `json:"fingerprint"`
+		Step        string `json:"step"`
+	} `json:"data"`
+}
+
+// adminRefreshSeq numbers the SAML providers the refresh tests create so the
+// unique slug constraint holds when one tenant carries several.
+var adminRefreshSeq atomic.Int64
+
+// adminRefreshProvider creates a SAML provider in tenant that trusts the
+// given certificates and points at the given metadata URL, and answers it.
+func adminRefreshProvider(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant, metadataURL string, certPEMs []string) *identity.IdentityProvider {
+	t.Helper()
+
+	certs := make([]map[string]any, 0, len(certPEMs))
+	for _, pem := range certPEMs {
+		body := identity.SamlCertBody(pem)
+		certs = append(certs, map[string]any{"pem": body, "fingerprint": identity.SamlFingerprint(body)})
+	}
+
+	var provider *identity.IdentityProvider
+	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
+		provider = &identity.IdentityProvider{
+			Slug:         fmt.Sprintf("acme-saml-%d", adminRefreshSeq.Add(1)),
+			Name:         "Acme SAML",
+			Protocol:     identity.ProtocolSAML,
+			SAML:         &db.JSON[map[string]any]{V: map[string]any{"entity_id": fakeIdpEntityID, "sso_url": fakeIdpSSOURL, "metadata_url": metadataURL}},
+			SAMLIDPCerts: &db.JSON[[]map[string]any]{V: certs},
+		}
+
+		return model.Create(ctx, provider)
+	}); err != nil {
+		t.Fatalf("creating the saml provider: %v", err)
+	}
+
+	return provider
+}
+
+// adminCertFingerprints answers the fingerprints of a provider's stored IdP
+// certificates.
+func adminCertFingerprints(p identity.IdentityProvider) []string {
+	if p.SAMLIDPCerts == nil {
+		return nil
+	}
+
+	fingerprints := make([]string, 0, len(p.SAMLIDPCerts.V))
+	for _, cert := range p.SAMLIDPCerts.V {
+		if fingerprint, ok := cert["fingerprint"].(string); ok {
+			fingerprints = append(fingerprints, fingerprint)
+		}
+	}
+
+	return fingerprints
+}
+
+// adminReloadProvider re-reads the provider with the given primary key from
+// tenant's database. The key is an any: the model's uuid package and the
+// github.com/google/uuid one are distinct types.
+func adminReloadProvider(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant, id any) identity.IdentityProvider {
+	t.Helper()
+
+	var provider identity.IdentityProvider
+	if err := tenancy.Run(client.Context(), tenant, func(ctx context.Context) error {
+		var err error
+		provider, err = model.Find[identity.IdentityProvider](ctx, id)
+		return err
+	}); err != nil {
+		t.Fatalf("reloading the provider: %v", err)
+	}
+
+	return provider
+}
+
+// TestAdminProviderDestroyPortsTheDestroyAction ports the PHP destroy
+// behaviour: the admin deletes a provider and gets the sendSuccess
+// confirmation envelope — the message without a data key — the provider is
+// gone, and a second delete answers the 404 the PHP find() does.
+func TestAdminProviderDestroyPortsTheDestroyAction(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	token := setupAdminUser(t, client, a, "Alice", "alice@a.test", identity.PermissionProviderManage)
+
+	provider := createProvider(t, client, a, nil)
+
+	res := client.Do(apiRequest(http.MethodDelete, adminProviderBase+"/"+provider.ID.String(), tenancytest.HostA, token, nil))
+	res.AssertOK()
+
+	deleted := res.JSON[adminProviderData]()
+	if !deleted.Success {
+		t.Errorf("the destroy envelope success = %v, want true", deleted.Success)
+	}
+	if deleted.Message != "Identity provider deleted." {
+		t.Errorf("the destroy envelope message = %q, want the PHP sendSuccess message", deleted.Message)
+	}
+	if deleted.Data != nil {
+		t.Errorf("the destroy envelope carries data = %+v, want the data key left out", deleted.Data)
+	}
+
+	if count := adminProviderCount(t, client, a); count != 0 {
+		t.Errorf("the provider count after the destroy = %d, want 0", count)
+	}
+
+	missing := client.Do(apiRequest(http.MethodDelete, adminProviderBase+"/"+provider.ID.String(), tenancytest.HostA, token, nil))
+	missing.AssertNotFound()
+}
+
+// TestAdminProviderRefreshMetadataPortsTheRefreshAction ports the PHP
+// refreshMetadata behaviour over HTTP: the 422 for a provider that is not a
+// SAML provider with a metadata URL, and the refresh policy — unchanged when
+// the metadata still lists exactly the trusted certificates, updated when a
+// new certificate is added or an unpublished one is removed while a trusted
+// one stays, and attention with the entity_id_changed reason when the entity
+// id changed and no administrator accepted it.
+func TestAdminProviderRefreshMetadataPortsTheRefreshAction(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	token := setupAdminUser(t, client, a, "Alice", "alice@a.test", identity.PermissionProviderManage)
+
+	// An OIDC provider cannot be refreshed: the PHP sendError 422.
+	oidc := createProvider(t, client, a, nil)
+	oidcRes := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+oidc.ID.String()+"/metadata/refresh", tenancytest.HostA, token, map[string]any{}))
+	oidcRes.AssertStatus(http.StatusUnprocessableEntity)
+	oidcRes.AssertJSONPath("success", false)
+	oidcRes.AssertJSONPath("message", "Only SAML providers with a metadata URL can be refreshed.")
+
+	// A SAML provider without a metadata URL cannot be refreshed either.
+	noURL := adminRefreshProvider(t, client, a, "", nil)
+	noMeta := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+noURL.ID.String()+"/metadata/refresh", tenancytest.HostA, token, map[string]any{}))
+	noMeta.AssertStatus(http.StatusUnprocessableEntity)
+	noMeta.AssertJSONPath("message", "Only SAML providers with a metadata URL can be refreshed.")
+
+	// Unchanged: the IdP metadata still lists exactly the trusted certificate.
+	idpPair := fakePair(t, "idp", 2048)
+	unchangedProvider := adminRefreshProvider(t, client, a, fakeIdpMetadataURL, []string{idpPair.cert})
+	mockSamlMetadataFetch(t, fakeIdpMetadataURL, idpMetadataXML(fakeIdpEntityID, fakeIdpSSOURL, []string{idpPair.cert}))
+
+	unchanged := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+unchangedProvider.ID.String()+"/metadata/refresh", tenancytest.HostA, token, map[string]any{}))
+	unchanged.AssertOK()
+
+	unchangedResult := unchanged.JSON[adminRefreshData]()
+	if !unchangedResult.Success || unchangedResult.Message != "Metadata refreshed." {
+		t.Errorf("the refresh envelope = %+v, want the PHP success envelope", unchangedResult)
+	}
+	if unchangedResult.Data.Status != "unchanged" {
+		t.Errorf("the refresh status = %q, want unchanged", unchangedResult.Data.Status)
+	}
+	if len(unchangedResult.Data.Added) != 0 || len(unchangedResult.Data.Removed) != 0 {
+		t.Errorf("the refresh added = %v, removed = %v, want both empty", unchangedResult.Data.Added, unchangedResult.Data.Removed)
+	}
+	if unchangedResult.Data.Reason != nil {
+		t.Errorf("the refresh reason = %v, want nil", *unchangedResult.Data.Reason)
+	}
+
+	// A new certificate: the refresh adds it by itself and answers updated.
+	newPair := fakePair(t, "idp-new", 2048)
+	newFingerprint := identity.SamlFingerprint(identity.SamlCertBody(newPair.cert))
+	mockSamlMetadataFetch(t, fakeIdpMetadataURL, idpMetadataXML(fakeIdpEntityID, fakeIdpSSOURL, []string{idpPair.cert, newPair.cert}))
+
+	added := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+unchangedProvider.ID.String()+"/metadata/refresh", tenancytest.HostA, token, map[string]any{}))
+	added.AssertOK()
+
+	addedResult := added.JSON[adminRefreshData]()
+	if addedResult.Data.Status != "updated" {
+		t.Errorf("the refresh status = %q, want updated", addedResult.Data.Status)
+	}
+	if len(addedResult.Data.Added) != 1 || addedResult.Data.Added[0] != newFingerprint {
+		t.Errorf("the refresh added = %v, want [%s]", addedResult.Data.Added, newFingerprint)
+	}
+	if len(addedResult.Data.Removed) != 0 {
+		t.Errorf("the refresh removed = %v, want empty", addedResult.Data.Removed)
+	}
+
+	// An unpublished certificate is removed while a trusted one stays.
+	stayingPair := fakePair(t, "idp-stay", 2048)
+	leavingPair := fakePair(t, "idp-leave", 2048)
+	leavingFingerprint := identity.SamlFingerprint(identity.SamlCertBody(leavingPair.cert))
+	removalProvider := adminRefreshProvider(t, client, a, fakeIdpMetadataURL, []string{stayingPair.cert, leavingPair.cert})
+	mockSamlMetadataFetch(t, fakeIdpMetadataURL, idpMetadataXML(fakeIdpEntityID, fakeIdpSSOURL, []string{stayingPair.cert}))
+
+	removed := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+removalProvider.ID.String()+"/metadata/refresh", tenancytest.HostA, token, map[string]any{}))
+	removed.AssertOK()
+
+	removedResult := removed.JSON[adminRefreshData]()
+	if removedResult.Data.Status != "updated" {
+		t.Errorf("the refresh status = %q, want updated", removedResult.Data.Status)
+	}
+	if len(removedResult.Data.Removed) != 1 || removedResult.Data.Removed[0] != leavingFingerprint {
+		t.Errorf("the refresh removed = %v, want [%s]", removedResult.Data.Removed, leavingFingerprint)
+	}
+	if len(removedResult.Data.Added) != 0 {
+		t.Errorf("the refresh added = %v, want empty", removedResult.Data.Added)
+	}
+	if got := adminCertFingerprints(adminReloadProvider(t, client, a, removalProvider.ID)); len(got) != 1 ||
+		got[0] != identity.SamlFingerprint(identity.SamlCertBody(stayingPair.cert)) {
+		t.Errorf("the stored fingerprints = %v, want only the staying one", got)
+	}
+
+	// A changed entity id needs an administrator: the refresh answers
+	// attention with the reason; with accept_changes the administrator
+	// accepts it and the entity id is applied.
+	entityPair := fakePair(t, "idp-entity", 2048)
+	entityProvider := adminRefreshProvider(t, client, a, fakeIdpMetadataURL, []string{entityPair.cert})
+	otherEntityID := "https://idp.example.test/saml/metadata-other"
+	mockSamlMetadataFetch(t, fakeIdpMetadataURL, idpMetadataXML(otherEntityID, fakeIdpSSOURL, []string{entityPair.cert}))
+
+	attention := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+entityProvider.ID.String()+"/metadata/refresh", tenancytest.HostA, token, map[string]any{}))
+	attention.AssertOK()
+
+	attentionResult := attention.JSON[adminRefreshData]()
+	if attentionResult.Data.Status != "attention" {
+		t.Errorf("the refresh status = %q, want attention", attentionResult.Data.Status)
+	}
+	if attentionResult.Data.Reason == nil || *attentionResult.Data.Reason != "entity_id_changed" {
+		t.Errorf("the refresh reason = %v, want entity_id_changed", attentionResult.Data.Reason)
+	}
+
+	accepted := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+entityProvider.ID.String()+"/metadata/refresh", tenancytest.HostA, token, map[string]any{"accept_changes": true}))
+	accepted.AssertOK()
+
+	acceptedResult := accepted.JSON[adminRefreshData]()
+	if acceptedResult.Data.Status != "updated" {
+		t.Errorf("the accepted refresh status = %q, want updated", acceptedResult.Data.Status)
+	}
+
+	reloaded := adminReloadProvider(t, client, a, entityProvider.ID)
+	if reloaded.SAML == nil || reloaded.SAML.V["entity_id"] != otherEntityID {
+		t.Errorf("the stored entity id = %v, want the one from the metadata", reloaded.SAML)
+	}
+}
+
+// TestAdminProviderRotateSpKeysPortsTheRotationAction ports the PHP
+// rotateSpKeys behaviour over HTTP: prepare generates the next key pair and
+// publishes it beside the current one, promote makes it the current pair and
+// clears the next one, a promote without a prepared pair and a rotation of a
+// non-SAML provider answer the 422, and a missing step answers the validation
+// 422.
+func TestAdminProviderRotateSpKeysPortsTheRotationAction(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	token := setupAdminUser(t, client, a, "Alice", "alice@a.test", identity.PermissionProviderManage)
+
+	provider := adminRefreshProvider(t, client, a, fakeIdpMetadataURL, nil)
+
+	// prepare: the next key pair is generated and published beside the
+	// current one.
+	prepared := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+provider.ID.String()+"/sp-keys/rotate", tenancytest.HostA, token, map[string]any{"step": "prepare"}))
+	prepared.AssertOK()
+
+	preparedResult := prepared.JSON[adminRotateData]()
+	if !preparedResult.Success || preparedResult.Message != "Service provider keys rotated." {
+		t.Errorf("the rotation envelope = %+v, want the PHP success envelope", preparedResult)
+	}
+	if preparedResult.Data.Step != "prepare" {
+		t.Errorf("the rotation step = %q, want prepare", preparedResult.Data.Step)
+	}
+	if preparedResult.Data.Fingerprint == "" {
+		t.Error("the rotation answered an empty fingerprint")
+	}
+	nextFingerprint := preparedResult.Data.Fingerprint
+
+	reloaded := adminReloadProvider(t, client, a, provider.ID)
+	if reloaded.SAMLSPNextKey == nil || reloaded.SAMLSPNextKey.Value == "" {
+		t.Error("the prepare did not store the next key")
+	}
+	if reloaded.SAMLSPNextCert == nil || *reloaded.SAMLSPNextCert == "" {
+		t.Error("the prepare did not store the next certificate")
+	}
+
+	// promote: the next pair becomes the current one and the next is cleared.
+	promoted := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+provider.ID.String()+"/sp-keys/rotate", tenancytest.HostA, token, map[string]any{"step": "promote"}))
+	promoted.AssertOK()
+
+	promotedResult := promoted.JSON[adminRotateData]()
+	if promotedResult.Data.Step != "promote" {
+		t.Errorf("the rotation step = %q, want promote", promotedResult.Data.Step)
+	}
+	if promotedResult.Data.Fingerprint != nextFingerprint {
+		t.Errorf("the promote fingerprint = %q, want the prepared %q", promotedResult.Data.Fingerprint, nextFingerprint)
+	}
+
+	reloaded = adminReloadProvider(t, client, a, provider.ID)
+	if reloaded.SAMLSPKey == nil || reloaded.SAMLSPKey.Value == "" {
+		t.Error("the promote did not activate the next key")
+	}
+	if reloaded.SAMLSPNextKey != nil || reloaded.SAMLSPNextCert != nil {
+		t.Error("the promote did not clear the next pair")
+	}
+
+	// A promote without a prepared pair answers the 422.
+	other := adminRefreshProvider(t, client, a, fakeIdpMetadataURL, nil)
+	noPrep := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+other.ID.String()+"/sp-keys/rotate", tenancytest.HostA, token, map[string]any{"step": "promote"}))
+	noPrep.AssertStatus(http.StatusUnprocessableEntity)
+
+	// A non-SAML provider has no service provider keys: the 422.
+	oidc := createProvider(t, client, a, nil)
+	oidcRes := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+oidc.ID.String()+"/sp-keys/rotate", tenancytest.HostA, token, map[string]any{"step": "prepare"}))
+	oidcRes.AssertStatus(http.StatusUnprocessableEntity)
+
+	// A missing step answers the validation 422.
+	noStep := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+provider.ID.String()+"/sp-keys/rotate", tenancytest.HostA, token, map[string]any{}))
+	noStep.AssertStatus(http.StatusUnprocessableEntity)
+}
+
+// TestAdminProviderRefreshAndRotateTwoTenantIsolation proves the refresh and
+// the rotation of a provider in tenant a do not touch tenant b: b's provider
+// keeps its own certificates, its own metadata URL answers its own refresh,
+// it carries no service provider key pair and no refresh timestamp, and a's
+// provider is invisible to b.
+func TestAdminProviderRefreshAndRotateTwoTenantIsolation(t *testing.T) {
+	client := tests.New(t)
+	a, b := tenancytest.TwoTenants(t, client)
+	tokenA := setupAdminUser(t, client, a, "Alice", "alice@a.test", identity.PermissionProviderManage)
+	tokenB := setupAdminUser(t, client, b, "Bea", "bea@b.test", identity.PermissionProviderManage)
+
+	certA := fakePair(t, "idp-a", 2048)
+	certB := fakePair(t, "idp-b", 2048)
+	newCert := fakePair(t, "idp-new", 2048)
+
+	providerA := adminRefreshProvider(t, client, a, fakeIdpMetadataURL, []string{certA.cert})
+	const metadataURLB = "https://idp.example.test/saml/metadata-b"
+	providerB := adminRefreshProvider(t, client, b, metadataURLB, []string{certB.cert})
+
+	// The fake IdPs answer their own metadata: a's lists a new certificate,
+	// b's lists exactly what b trusts.
+	transport := &fakeTransport{responses: map[string]string{
+		fakeIdpMetadataURL: idpMetadataXML(fakeIdpEntityID, fakeIdpSSOURL, []string{certA.cert, newCert.cert}),
+		metadataURLB:       idpMetadataXML(fakeIdpEntityID, fakeIdpSSOURL, []string{certB.cert}),
+	}}
+	identity.SetSamlHttpClientFactory(func(ctx context.Context) *http.Client {
+		return &http.Client{Transport: transport}
+	})
+	t.Cleanup(func() { identity.SetSamlHttpClientFactory(nil) })
+
+	// Refresh and rotate a's provider over HTTP.
+	refreshed := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+providerA.ID.String()+"/metadata/refresh", tenancytest.HostA, tokenA, map[string]any{}))
+	refreshed.AssertOK()
+	refreshed.AssertJSONPath("data.status", "updated")
+
+	prepared := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+providerA.ID.String()+"/sp-keys/rotate", tenancytest.HostA, tokenA, map[string]any{"step": "prepare"}))
+	prepared.AssertOK()
+
+	promoted := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+providerA.ID.String()+"/sp-keys/rotate", tenancytest.HostA, tokenA, map[string]any{"step": "promote"}))
+	promoted.AssertOK()
+
+	// b's provider is untouched.
+	reloadedB := adminReloadProvider(t, client, b, providerB.ID)
+	if got := adminCertFingerprints(reloadedB); len(got) != 1 ||
+		got[0] != identity.SamlFingerprint(identity.SamlCertBody(certB.cert)) {
+		t.Errorf("the b provider's certificates = %v, want only its own", got)
+	}
+	if reloadedB.SAMLSPKey != nil || reloadedB.SAMLSPNextKey != nil || reloadedB.SAMLSPNextCert != nil {
+		t.Error("the b provider carries a service provider key pair, want none")
+	}
+	if reloadedB.MetadataRefreshedAt != nil {
+		t.Error("the b provider was refreshed, want it untouched")
+	}
+
+	// a's provider is invisible to b: the refresh answers the 404.
+	cross := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+providerA.ID.String()+"/metadata/refresh", tenancytest.HostB, tokenB, map[string]any{}))
+	cross.AssertNotFound()
+
+	// b's own refresh works on b's own metadata URL and changes nothing.
+	refreshB := client.Do(apiRequest(http.MethodPost, adminProviderBase+"/"+providerB.ID.String()+"/metadata/refresh", tenancytest.HostB, tokenB, map[string]any{}))
+	refreshB.AssertOK()
+	refreshB.AssertJSONPath("data.status", "unchanged")
 }
