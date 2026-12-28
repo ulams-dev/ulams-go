@@ -7,6 +7,7 @@ import (
 
 	"app/auth"
 	"app/passport"
+	"app/permissions"
 )
 
 // routes registers the identity package's public sign-in routes, the way
@@ -64,4 +65,29 @@ func routes(route *routing.Router, cfg *config.Config) {
 	)
 
 	signedOut.Post("/saml/{slug}/logout", Logout)
+}
+
+// adminRoutes registers the identity package's admin provider routes, the way
+// api/packages/identity/src/routes.php registers the admin group: the provider
+// list and the single provider under /api/admin/identity/providers behind the
+// auth:api middleware, the throttle:ulams-identity-admin limiter (per user, 60
+// per minute) and the identity_provider_manage permission the controller's
+// authorizeManage checks. The tenant is already resolved by the time they run:
+// the tenancy package's Identify middleware is global.
+//
+// The admin group stays registered whatever the ulams_identity.enabled config
+// carries, the way the PHP routes.php registers the admin group outside the
+// enabled check (see port/packages/identity/deviations.md). The PHP routes
+// carry no names, so the port registers none either.
+func adminRoutes(route *routing.Router, cfg *config.Config) {
+	admin := route.Prefix("/admin/identity").Middleware(
+		passport.Auth,
+		auth.TenantThrottle{Bucket: "ulams-identity-admin", Limit: rate.PerMinute(60)},
+		permissions.Require(PermissionProviderManage),
+	)
+
+	admin.Get("/providers", AdminProviderIndex)
+	admin.Post("/providers", AdminProviderStore)
+	admin.Get("/providers/{provider}", AdminProviderShow)
+	admin.Put("/providers/{provider}", AdminProviderUpdate)
 }

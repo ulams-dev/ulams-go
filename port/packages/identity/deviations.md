@@ -516,6 +516,37 @@ deliberate.
   dispatches no event: every step runs inside the request. There is no
   `jobs.go` entry and no queued listener for any of it (deviation 3).
 
+## 27. The admin provider handlers and routes (task 101412)
+
+The first four admin provider actions (`ProviderController@index`, `@store`,
+`@show`, `@update`) and their routes are ported in
+`api-go/identity/handlers_provider_admin.go` and `routes.go`. The remaining
+admin actions (destroy, the audit endpoints, the SCIM token endpoints) land
+with the later tasks. The differences below are deliberate.
+
+- **The permission check rides on route middleware, not the controller.** The
+  PHP controller checks `$request->user()?->can(IdentityPermissionEnum::PROVIDER_MANAGE)`
+  inside `authorizeManage` and throws an `AccessDeniedHttpException` carrying
+  "Identity providers need the identity_provider_manage permission." The Go
+  port runs the same check through `permissions.Require` on the route group,
+  which answers the generic `{"error": "This action is unauthorized."}` 403
+  the application's exception handler renders a denied check with. The check
+  itself — the user must hold `identity_provider_manage` directly or through
+  a role — is the same.
+- **The admin group stays registered whatever the config carries.** The PHP
+  `routes.php` registers the admin group outside the
+  `config('ulams_identity.enabled')` check; the Go port registers
+  `adminRoutes` unconditionally and gates only the public sign-in routes on
+  the enabled config, the same split.
+- **The throttle counts per tenant and user.** The PHP
+  `throttle:ulams-identity-admin` limiter counts per user; the Go port rides
+  on `auth.TenantThrottle{Bucket: "ulams-identity-admin", Limit:
+  rate.PerMinute(60)}`, the same per-tenant counterpart deviation 25 records
+  for the public limiter.
+- **The handlers are in-process.** The controller queues no job and
+  dispatches no event: every step runs inside the request through the
+  provider service (task 101405). There is no `jobs.go` entry (deviation 3).
+
 ## Not yet ported
 
 - The SCIM HTTP layer (providers, audit, SCIM endpoints), the two console
