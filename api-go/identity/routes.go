@@ -27,16 +27,17 @@ import (
 // minute (ulams_identity.public_rate_limit), counted per IP address. The Go
 // counterpart is the auth package's TenantThrottle, which counts per tenant
 // and per IP — the tenant joins the key the way the PHP per-tenant cache
-// prefix keeps the counters apart. The admin limiter (ulams-identity-admin)
-// rides on the admin routes, a later task.
+// prefix keeps the counters apart. The limit reads the ulams_identity
+// config (ic.PublicRateLimit); Register passes the config it read. The admin
+// limiter (ulams-identity-admin) rides on the admin routes.
 //
 // The whole group is skipped when ulams_identity.enabled is false: the
 // package's Register registers these routes only when the config carries the
 // enabled value, the way the PHP routes.php skips the group. See
 // port/packages/identity/deviations.md.
-func routes(route *routing.Router, cfg *config.Config) {
+func routes(route *routing.Router, cfg *config.Config, ic Config) {
 	sso := route.Prefix("/identity").Middleware(
-		auth.TenantThrottle{Bucket: "ulams-identity", Limit: rate.PerMinute(30)},
+		auth.TenantThrottle{Bucket: "ulams-identity", Limit: rate.PerMinute(ic.PublicRateLimit)},
 	)
 
 	sso.Get("/providers", Providers)
@@ -61,7 +62,7 @@ func routes(route *routing.Router, cfg *config.Config) {
 	// a second group behind auth:api and the same throttle.
 	signedOut := route.Prefix("/identity").Middleware(
 		passport.Auth,
-		auth.TenantThrottle{Bucket: "ulams-identity", Limit: rate.PerMinute(30)},
+		auth.TenantThrottle{Bucket: "ulams-identity", Limit: rate.PerMinute(ic.PublicRateLimit)},
 	)
 
 	signedOut.Post("/saml/{slug}/logout", Logout)
@@ -79,10 +80,16 @@ func routes(route *routing.Router, cfg *config.Config) {
 // carries, the way the PHP routes.php registers the admin group outside the
 // enabled check (see port/packages/identity/deviations.md). The PHP routes
 // carry no names, so the port registers none either.
-func adminRoutes(route *routing.Router, cfg *config.Config) {
+//
+// The ulams-identity-admin limiter is the PHP named rate limiter
+// (RateLimiter::for in UlamsIdentityServiceProvider::boot): 60 requests per
+// minute (ulams_identity.admin_rate_limit), counted per user. The limit
+// reads the ulams_identity config (ic.AdminRateLimit); Register passes the
+// config it read.
+func adminRoutes(route *routing.Router, cfg *config.Config, ic Config) {
 	admin := route.Prefix("/admin/identity").Middleware(
 		passport.Auth,
-		auth.TenantThrottle{Bucket: "ulams-identity-admin", Limit: rate.PerMinute(60)},
+		auth.TenantThrottle{Bucket: "ulams-identity-admin", Limit: rate.PerMinute(ic.AdminRateLimit)},
 		permissions.Require(PermissionProviderManage),
 	)
 
@@ -105,7 +112,7 @@ func adminRoutes(route *routing.Router, cfg *config.Config) {
 	// checks, so they register in their own group.
 	scimTokens := route.Prefix("/admin/identity").Middleware(
 		passport.Auth,
-		auth.TenantThrottle{Bucket: "ulams-identity-admin", Limit: rate.PerMinute(60)},
+		auth.TenantThrottle{Bucket: "ulams-identity-admin", Limit: rate.PerMinute(ic.AdminRateLimit)},
 		permissions.Require(PermissionScimManage),
 	)
 
@@ -119,7 +126,7 @@ func adminRoutes(route *routing.Router, cfg *config.Config) {
 	// checks, so they register in their own group.
 	audit := route.Prefix("/admin/identity").Middleware(
 		passport.Auth,
-		auth.TenantThrottle{Bucket: "ulams-identity-admin", Limit: rate.PerMinute(60)},
+		auth.TenantThrottle{Bucket: "ulams-identity-admin", Limit: rate.PerMinute(ic.AdminRateLimit)},
 		permissions.Require(PermissionAuditRead),
 	)
 

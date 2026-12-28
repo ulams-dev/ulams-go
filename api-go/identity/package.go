@@ -8,7 +8,12 @@
 package identity
 
 import (
+	"context"
+
 	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/routing"
+	"go.laravel.com/schedule"
 
 	"app/identity/migrations"
 	"app/permissions"
@@ -49,9 +54,9 @@ func New() *Package {
 // Register installs the package's components. Laravel may call it more than
 // once; every call produces the same registrations: the migration list is
 // fixed, the seeder list is fixed and the seeder is idempotent,
-// permissions.Define deduplicates the names it is given, and the config is
-// read from the environment once and registered as a service so ConfigFrom
-// reads it.
+// permissions.Define deduplicates the names it is given, the config is read
+// from the environment once and registered as a service so ConfigFrom reads
+// it, and the commands and the schedule entries are fixed.
 func (p *Package) Register(app *laravel.Registrar) error {
 	app.Migrations(migrations.All...)
 	app.Seeders(seeders...)
@@ -65,18 +70,36 @@ func (p *Package) Register(app *laravel.Registrar) error {
 
 	// The admin provider routes stay registered whatever the config carries,
 	// the way the PHP routes.php registers the admin group outside the enabled
-	// check.
-	app.API(adminRoutes)
+	// check. The route functions read the ulams_identity config the closure
+	// carries: the two named rate limiters (ulams-identity-admin, per user,
+	// admin_rate_limit per minute) ride on the groups below with the config's
+	// limits, the Go counterpart of the PHP RateLimiter::for registrations
+	// (port/packages/identity/deviations.md).
+	app.API(func(route *routing.Router, cfg *config.Config) { adminRoutes(route, cfg, p.config) })
 
 	// The public sign-in routes and the SCIM server's routes ride on the
 	// ulams_identity.enabled config the way the PHP routes.php skips the groups
 	// when it is false: the routes are registered only when the config carries
 	// the enabled value, so a request to them answers the 404 the route
-	// mismatch does when it is off.
+	// mismatch does when it is off. The public group carries the
+	// ulams-identity limiter (per IP, public_rate_limit per minute) the same
+	// way.
 	if p.config.Enabled {
-		app.API(routes)
+		app.API(func(route *routing.Router, cfg *config.Config) { routes(route, cfg, p.config) })
 		app.API(scimRoutes)
 	}
+
+	// The two console commands and their schedule (UlamsIdentityServiceProvider::boot):
+	// the metadata refresh daily at ulams_identity.saml.metadata_refresh_at
+	// ('03:30') and the prune daily at '03:50', both without overlapping. The
+	// commands are scheduled tasks, not queue jobs, and they visit every
+	// active tenant themselves (tenancy.Each; port/packages/identity/
+	// deviations.md).
+	app.Commands(Commands...)
+	app.Schedule(func(ctx context.Context, s *schedule.Schedule) {
+		s.Command("identity:refresh-metadata").DailyAt(p.config.SAML.MetadataRefreshAt).WithoutOverlapping()
+		s.Command("identity:prune").DailyAt("03:50").WithoutOverlapping()
+	})
 
 	return nil
 }

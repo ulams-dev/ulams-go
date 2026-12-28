@@ -104,24 +104,6 @@ type RotateSpKeysResult struct {
 	Step string `json:"step"`
 }
 
-// SamlMetadataNeedsAttention is the Go port of
-// Ulams\Identity\Events\SamlMetadataNeedsAttention
-// (api/packages/identity/src/Events/SamlMetadataNeedsAttention.php): the
-// metadata refresh found a change it will not apply on its own (a different
-// entity id, certificates with nothing in common with the trusted ones): an
-// administrator has to look. The PHP synchronous event(new …) has no Go
-// equivalent; the Go port dispatches it in-process with event.Dispatch and no
-// listener exists yet (see port/packages/identity/deviations.md). The change
-// is also in the identity audit trail and in the provider's last_error.
-type SamlMetadataNeedsAttention struct {
-	// ProviderID is the provider the change concerns.
-	ProviderID string
-	// Slug is the provider's slug.
-	Slug string
-	// Reason is the fixed reason code.
-	Reason string
-}
-
 // Create is the Go port of ProviderService::create: it makes a new identity
 // provider. It enforces the tenant's max_providers limit, and for a SAML
 // provider it imports the metadata and generates the service provider key pair

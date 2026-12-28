@@ -65,6 +65,10 @@ type SAMLConfig struct {
 	// SLOTTl is ulams_identity.saml.slo_ttl (fixed 600): how long a
 	// LogoutRequest we sent waits for the IdP's answer, in seconds.
 	SLOTTl time.Duration
+	// MetadataRefreshAt is ulams_identity.saml.metadata_refresh_at (fixed
+	// '03:30'): the time of day the daily identity:refresh-metadata schedule
+	// entry runs.
+	MetadataRefreshAt string
 }
 
 // SCIMConfig holds the ulams_identity.scim settings. The PHP config carries
@@ -115,6 +119,14 @@ type Config struct {
 	// IDENTITY_ALLOW_INSECURE_URLS, default false): lifts the SSRF guard for
 	// provider URLs in development.
 	AllowInsecureURLs bool
+	// PublicRateLimit is ulams_identity.public_rate_limit (fixed 30): requests
+	// per minute on the public sign-in routes, counted per IP address — the
+	// PHP ulams-identity named rate limiter's limit.
+	PublicRateLimit int
+	// AdminRateLimit is ulams_identity.admin_rate_limit (fixed 60): requests
+	// per minute on the admin routes, counted per user — the PHP
+	// ulams-identity-admin named rate limiter's limit.
+	AdminRateLimit int
 }
 
 // readConfig reads the ulams_identity settings from the environment, the way
@@ -140,6 +152,8 @@ func readConfig(env *config.Env) Config {
 			SPKeyBits:        3072,
 			SPCertYears:      5,
 			SLOTTl:           600 * time.Second,
+
+			MetadataRefreshAt: "03:30",
 		},
 		SCIM: SCIMConfig{
 			RateLimit:       env.Int("IDENTITY_SCIM_RATE", 600),
@@ -151,6 +165,8 @@ func readConfig(env *config.Env) Config {
 		},
 		MaxProviders:      env.Int("IDENTITY_MAX_PROVIDERS", 10),
 		AllowInsecureURLs: env.Bool("IDENTITY_ALLOW_INSECURE_URLS", false),
+		PublicRateLimit:   30,
+		AdminRateLimit:    60,
 	}
 }
 

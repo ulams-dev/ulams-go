@@ -878,11 +878,73 @@ below are deliberate.
   middleware), the same group and middleware the PHP `api/scim/v2` group
   carries, in the PHP routes.php order (PUT, PATCH, DELETE after the GET).
 
+## 36. The wiring: the two commands, the event, the service provider and the config (task 101421)
+
+The package's wiring — the two scheduled commands, the
+`SamlMetadataNeedsAttention` event, the service provider's registrations
+(config, rate limiters, routes, migrations, commands, schedule) and the
+config file — is ported in `api-go/identity/commands.go`, `events.go`,
+`package.go`, `config.go` and `routes.go`. The differences below are
+deliberate.
+
+- **The two commands are scheduled tasks, not queue jobs.** PHP schedules
+  `identity:refresh-metadata` (daily at `ulams_identity.saml.metadata_refresh_at`,
+  '03:30') and `identity:prune` (daily at '03:50') with
+  `UlamsIdentityServiceProvider::boot`'s `callAfterResolving(Schedule::class, …)`.
+  The Go port registers them with `app.Commands` and `app.Schedule`
+  (`DailyAt`, `WithoutOverlapping`), the same frequencies. Classification
+  per `port/LARAVEL-GO-NOTES.md` §7: **the scheduler** — neither command is
+  queued work; they run on the schedule.
+- **The commands visit every active tenant themselves.** The PHP commands
+  run inside each domain's scheduler loop, so every tenant is refreshed and
+  pruned daily. The Go port has one scheduler process, so the commands wrap
+  their work in `tenancy.Each` (the `csp-reports:prune` precedent in the
+  core package, port/packages/core/deviations.md). The prune command sums
+  the deleted rows across the tenants and prints one info line
+  ("Deleted N replay record(s) and M session(s).") where PHP prints one line
+  per domain run; the counts are the same.
+- **`SamlMetadataNeedsAttention` is dispatched with `event.Dispatch` and has
+  no listener.** The PHP event is raised synchronously (`event(new …)`) by
+  the provider service; the Go port dispatches the same struct (provider ID,
+  slug, reason) with `event.Dispatch` in-process and registers no listener —
+  the PHP package registers none either. Classification: **in-process**
+  (deviations 3 and 18). The event type lives in `api-go/identity/events.go`
+  (moved from `provider_service.go`; same package, no behaviour change).
+- **The two named rate limiters are `auth.TenantThrottle` middleware on the
+  route groups, with the limits read from the ulams_identity config.** The
+  PHP `RateLimiter::for('ulams-identity', …)` counts
+  `ulams_identity.public_rate_limit` (30) per minute per IP and
+  `RateLimiter::for('ulams-identity-admin', …)` counts
+  `ulams_identity.admin_rate_limit` (60) per minute per user. The Go port
+  attaches `auth.TenantThrottle{Bucket: "ulams-identity", Limit:
+  rate.PerMinute(ic.PublicRateLimit)}` to the public sign-in groups and
+  `auth.TenantThrottle{Bucket: "ulams-identity-admin", Limit:
+  rate.PerMinute(ic.AdminRateLimit)}` to the admin groups — the framework
+  has no named-limiter registry, and TenantThrottle is the house counterpart
+  of the PHP named limiters (deviations 25 and 27); the limits now ride on
+  the config the way the PHP closures read `config(…)` per request.
+- **The config carries `public_rate_limit`, `admin_rate_limit` and
+  `saml.metadata_refresh_at` as fixed defaults.** The PHP config file carries
+  them as fixed values (30, 60, '03:30'); the Go `Config` carries the same
+  fixed defaults (deviation 14 records the env-driven shape). The schedule
+  entry reads `p.config.SAML.MetadataRefreshAt`, the PHP
+  `config('ulams_identity.saml.metadata_refresh_at', '03:30')`.
+- **The refresh command exits 1 when a refresh fails or needs attention.**
+  The PHP command returns `self::FAILURE` when any provider's refresh
+  answered `failed` or `attention`; the Go command returns `console.Exit(1)`
+  on the same condition. The per-provider console lines match the PHP
+  `$this->line` format (slug, status, reason, certificate counts).
+- **The wiring tests** (`api-go/identity/wiring_test.go`) cover the config
+  defaults, the two rate limiters (a burst over each limit answers 429 with
+  Retry-After), the schedule registration (both entries at the PHP cron
+  expressions, each exactly once) and the prune command (the expired replay
+  rows and the sessions older than 60 days are deleted, the fresh ones stay).
+  The full feature tests port in tasks 101423-101429.
+
 ## Not yet ported
 
-- The SCIM HTTP layer (the SCIM 2.0 server endpoints), the two console
-  commands, the events and their listeners, and the full PHPUnit port of the
-  model behaviour (tasks 101422-101429). The SCIM value types — the error
+- The full PHPUnit port of the model behaviour and the handler feature tests
+  (tasks 101422-101429). The SCIM value types — the error
   type, the discovery documents, the directory queries, the presenter and the
   user and group mappers — are ported (task 101407). The SCIM filter parser,
   the filter compiler and the patch applier — the pure algorithms with no
