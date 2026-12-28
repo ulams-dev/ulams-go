@@ -55,6 +55,18 @@ type auditState struct {
 // under.
 type auditStateKey struct{}
 
+// MarkRateLimited sets the shared audit state's rateLimited flag, the PHP
+// $request->attributes->set('ulams.rate_limited', true): a middleware that
+// enforces its own rate limit (the identity package's ScimAuthenticate) marks
+// the request so the usage counters count the refusal as rate_limited, not as
+// an error. A request whose audit middleware did not run carries no state and
+// the mark is a no-op.
+func MarkRateLimited(r *web.Request) {
+	if state, ok := r.Value(auditStateKey{}).(*auditState); ok {
+		state.rateLimited = true
+	}
+}
+
 // touchAfterSeconds is the PHP RecordAgentAudit::TOUCH_AFTER_SECONDS: the
 // last-used touch skips the write when the stored touch is younger than this
 // and comes from the same IP.

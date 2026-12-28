@@ -641,6 +641,62 @@ below are deliberate.
   service (task 101402). Classification: **in-process** (per
   `port/LARAVEL-GO-NOTES.md` section 7).
 
+## 30. The SCIM controller base and the ScimAuthenticate middleware (task 101415)
+
+The SCIM controller base (`ScimController`) and the authentication middleware
+(`ScimAuthenticate`) are ported in `api-go/identity/scim_controller.go` and
+`api-go/identity/middleware_scim_authenticate.go`. The differences below are
+deliberate.
+
+- **The SCIM error responses use `application/scim+json`, not the compat
+  envelope.** Every SCIM failure — the middleware's 401/403/404/429 and the
+  controllers' ScimError — renders the RFC 7644 3.12 error document
+  (`{"schemas": [...], "status": "...", "detail": ...}`) with the
+  `application/scim+json` content type, never the `{"success", "message",
+  "data"}` envelope the rest of the API uses. The PHP content type carries a
+  `; charset=utf-8` suffix; the Go port answers the bare media type (the PHP
+  test asserts a prefix, so both pass).
+- **The per-token rate limit uses the framework rate limiter keyed by the
+  token.** The PHP `RateLimiter::tooManyAttempts`/`hit` on `'scim:<token id>'`
+  with the `ulams_identity.scim.rate_limit` limit becomes one
+  `rate.Attempt(r, "scim:"+tokenID, rate.PerMinute(limit))`: the framework
+  records the attempt and checks the limit in one step, and its token bucket
+  refills steadily instead of resetting the whole window. The 429 carries the
+  same `Retry-After` (the framework's wait, rounded up, minimum 1) and the
+  same detail; the limit is the same config value.
+- **The request attributes are context values.** The framework has no request
+  attribute bag: the PHP `ulams.scim.provider` attribute is a context value
+  (`WithScimProvider`/`ScimProviderFrom`, the constant
+  `ScimProviderAttribute` documents the name), and the PHP
+  `ulams.rate_limited` attribute is `auth.MarkRateLimited` — a new exported
+  helper in the auth package that sets the shared audit state's flag the
+  usage counters read, the way `EnforceTokenScopes` does for the token-level
+  limit.
+- **The middleware resolves the user lazily, the way the PHP api guard does.**
+  The PHP reads `Auth::guard('api')->user()`, which authenticates the bearer
+  token whether or not the route attached the guard. The Go port reads
+  `passport.User(r)` first (the route guard's user) and falls back to
+  `passport.Verify` plus the users lookup — the same lazy resolution the auth
+  package's `TokenContext::build` carries. A token of another tenant's key, an
+  expired or a revoked token fails verification and answers the 401, as the
+  PHP guard does.
+- **The `run()` wrapper collapses into `web.Fail`.** The PHP `run()` catches
+  `ScimError`, `ValidationException` and `ModelNotFoundException` and renders
+  each in the SCIM format. The Go `ScimError` implements `web.Responder`, so
+  `web.Fail` renders every SCIM error as the SCIM document; the directory
+  queries raise `ScimError` themselves (`ScimNotFound`, not
+  `ModelNotFoundException`) and the mappers raise `ScimError` for every
+  invalid value, so the `ValidationException` catch has no trigger left. The
+  SCIM controllers of the later tasks return `web.Fail(err)` directly.
+- **The body decoder carries no nesting cap.** The PHP `json_decode` caps the
+  nesting at 32 levels; the Go `encoding/json` decoder does not. The
+  `max_body_bytes` cap (413) and the JSON-object check (invalidSyntax) match;
+  a body nested deeper than 32 levels decodes where PHP refuses it.
+- **The middleware is not registered on any route yet.** The SCIM routes land
+  with the HTTP layer tasks (101427); the middleware tests register a probe
+  route behind it the way the auth package's middleware tests register their
+  fixtures.
+
 ## Not yet ported
 
 - The SCIM HTTP layer (the SCIM 2.0 server endpoints), the two console
@@ -652,6 +708,8 @@ below are deliberate.
   routes — are ported (task 101408); their feature tests land with task
   101428. The SCIM provisioners — the user, group and role provisioners and
   the SCIM token service — are ported (task 101409); their SCIM handlers and
-  routes land with the HTTP layer tasks.
+  routes land with the HTTP layer tasks. The SCIM controller base and the
+  ScimAuthenticate middleware are ported (task 101415); the SCIM controllers
+  and their routes land with task 101427.
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.
