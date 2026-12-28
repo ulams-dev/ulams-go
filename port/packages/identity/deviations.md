@@ -798,6 +798,44 @@ below are deliberate.
   middleware), the same group and middleware the PHP `api/scim/v2` group
   carries, in the PHP routes.php order (PUT, PATCH, DELETE after the GET).
 
+## 34. The SCIM Groups read and create handlers and routes (task 101419)
+
+The first four Groups endpoints of `ScimGroupsController` — `index`,
+`search`, `show` and `store` — and their routes are ported in
+`api-go/identity/handlers_scim_groups.go` and `routes.go`. The differences
+below are deliberate.
+
+- **The SCIM responses use `application/scim+json`, not the compat
+  envelope.** Every answer of these routes — the ListResponse, the single
+  resource, the created resource and every error — carries the SCIM media
+  type and the SCIM document shapes (RFC 7643/7644), never the
+  `{"success", "message", "data"}` envelope the rest of the API uses. The
+  responses go through the SCIM controller base (`ScimResource`,
+  `ScimListing`), which sets the media type, the ETag and Location headers
+  the way the PHP `resource()` and `listing()` do.
+- **The GET list reads the query string as its parameters.** The PHP index
+  passes `$request->query()` to the search; the Go port builds the parameters
+  map from `r.URL.Query()`, the first value of each key, and hands it to the
+  same listing the POST search uses (the shared `scimQueryParams`).
+- **The POST search body helper is shared with the Users controller.** The
+  two PHP controllers carry the same private `searchBody` (the SearchRequest
+  schema check and the projection-array join); the Go port keeps one helper,
+  `scimSearchBody` (handlers_scim_users.go), which both call.
+- **The 304 conditional-get is an empty response with the ETag.** The PHP
+  `response('', 304, ['ETag' => ...])` becomes
+  `web.NoContent().WithStatus(304).WithHeader("ETag", ...)`, the house
+  pattern for a status with an empty body.
+- **The four routes ride the existing SCIM group.** They register in
+  `scimRoutes` behind `ScimAuthenticate` and `passport.Auth` (the `auth:api`
+  middleware), the same group and middleware the PHP `api/scim/v2` group
+  carries, in the PHP routes.php order. The framework routes by specificity,
+  so the static `Groups/.search` wins over the `Groups/{id}` parameter.
+- **No new queued work.** The four actions dispatch nothing in PHP and
+  nothing in the Go port: the group create writes run synchronously in the
+  provisioner (task 101409), the membership events are the auth package's
+  in-process listeners (port/packages/auth/deviations.md) and the audit row
+  is a synchronous database write.
+
 ## Not yet ported
 
 - The SCIM HTTP layer (the SCIM 2.0 server endpoints), the two console
@@ -813,9 +851,11 @@ below are deliberate.
   ScimAuthenticate middleware are ported (task 101415). The SCIM discovery
   controller and its five routes are ported (task 101416). The seven Users
   endpoints — the list, the POST search, the single user, the create, the
-  replace, the patch and the destroy — are ported (tasks 101417 and 101418);
-  the Groups controller and its routes, and the full PHPUnit ports of
-  ScimUsersTest and ScimDiscoveryAndAuthTest land with tasks 101427 and
-  101428.
+  replace, the patch and the destroy — are ported (tasks 101417 and 101418).
+  The first four Groups endpoints — the list, the POST search, the single
+  group and the create — are ported (task 101419); the remaining Groups
+  actions (replace, patch, destroy) and the full PHPUnit ports of
+  ScimUsersTest, ScimGroupsTest and ScimDiscoveryAndAuthTest land with tasks
+  101427 and 101428.
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.

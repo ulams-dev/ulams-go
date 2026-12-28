@@ -34,7 +34,7 @@ import (
 // ScimUserIndex is the Go port of ScimUsersController::index: the user list,
 // the search with the query string as its parameters.
 func ScimUserIndex(r *web.Request) *web.Response {
-	return scimUserSearch(r, scimUserQueryParams(r))
+	return scimUserSearch(r, scimQueryParams(r))
 }
 
 // ScimUserSearch is the Go port of ScimUsersController::search: the POST
@@ -42,7 +42,7 @@ func ScimUserIndex(r *web.Request) *web.Response {
 // attributes and excludedAttributes arrays are joined into the comma-separated
 // strings the listing reads (the PHP searchBody).
 func ScimUserSearch(r *web.Request) *web.Response {
-	params, err := scimUserSearchBody(r)
+	params, err := scimSearchBody(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -278,9 +278,10 @@ func scimUserSearch(r *web.Request, params map[string]any) *web.Response {
 	return res
 }
 
-// scimUserQueryParams answers the request's query string as the parameters map
+// scimQueryParams answers the request's query string as the parameters map
 // the listing reads: the PHP $request->query(), the first value of each key.
-func scimUserQueryParams(r *web.Request) map[string]any {
+// The SCIM controllers' index actions all read their parameters this way.
+func scimQueryParams(r *web.Request) map[string]any {
 	values := r.URL.Query()
 	params := make(map[string]any, len(values))
 	for key, vals := range values {
@@ -292,13 +293,14 @@ func scimUserQueryParams(r *web.Request) map[string]any {
 	return params
 }
 
-// scimUserSearchBody is the Go port of ScimUsersController::searchBody: the
-// JSON object of the POST search body. The body must list the SearchRequest
-// schema URN (the PHP in_array over the schemas, strict), and the attributes
-// and excludedAttributes arrays are joined into comma-separated strings (the
-// PHP implode of the string entries); a value that is already a string passes
-// through untouched.
-func scimUserSearchBody(r *web.Request) (map[string]any, error) {
+// scimSearchBody is the Go port of the SCIM controllers' searchBody
+// (ScimUsersController and ScimGroupsController carry the same private
+// method): the JSON object of the POST search body. The body must list the
+// SearchRequest schema URN (the PHP in_array over the schemas, strict), and
+// the attributes and excludedAttributes arrays are joined into
+// comma-separated strings (the PHP implode of the string entries); a value
+// that is already a string passes through untouched.
+func scimSearchBody(r *web.Request) (map[string]any, error) {
 	body, err := ScimBody(r)
 	if err != nil {
 		return nil, err
