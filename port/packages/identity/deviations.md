@@ -836,6 +836,48 @@ below are deliberate.
   in-process listeners (port/packages/auth/deviations.md) and the audit row
   is a synchronous database write.
 
+## 35. The SCIM Groups replace, patch and destroy handlers and routes (task 101420)
+
+The three remaining Groups endpoints of `ScimGroupsController` — `replace`
+(PUT), `patch` (PATCH) and `destroy` (DELETE) — and their routes are ported
+in `api-go/identity/handlers_scim_groups.go` and `routes.go`. The differences
+below are deliberate.
+
+- **The SCIM responses use `application/scim+json`, not the compat
+  envelope.** Every answer of these routes — the replaced and patched
+  resource and every error — carries the SCIM media type and the SCIM
+  document shapes (RFC 7643/7644), never the `{"success", "message", "data"}`
+  envelope the rest of the API uses. The responses go through the SCIM
+  controller base (`ScimResource`), which sets the media type and the ETag
+  header the way the PHP `resource()` does.
+- **The destroy answers the empty 204.** The PHP `response('', 204)` becomes
+  `web.NoContent()`, the house pattern for a status with an empty body; the
+  group deletion itself runs in the group provisioner
+  (`GroupProvisioner::delete`, task 101409): the group is soft-deleted, its
+  external id row is hard-deleted, the membership is removed and the people
+  stay.
+- **The patch normalises an empty members list.** The PHP patch sets
+  `$changed['members'] = $changed['members'] ?? []` so a PATCH that empties
+  the members says so (a missing key means "keep", an empty list means
+  "none"); the Go port sets `changed["members"] = []any{}` the same way
+  before the mapper parses the changed representation.
+- **The group mapper reads the typed list shapes.** The presenter builds the
+  resource's `members` as `[]map[string]any` while the request bodies decode
+  to `[]any`; the PHP arrays carry no type (`is_array` accepts both), so
+  `ScimParseGroup` accepts both shapes — the same bridge the user mapper's
+  `scimEmail` and the applier's `scimAttrList` already carry (deviation 33).
+  A PATCH that does not touch `members` (a pathless rename) would otherwise
+  hand the untouched typed shape to the mapper.
+- **No new queued work.** The three actions dispatch nothing in PHP and
+  nothing in the Go port: the group writes run synchronously in the
+  provisioner (task 101409), the membership events are the auth package's
+  in-process listeners (port/packages/auth/deviations.md) and the audit rows
+  are synchronous database writes.
+- **The three routes ride the existing SCIM group.** They register in
+  `scimRoutes` behind `ScimAuthenticate` and `passport.Auth` (the `auth:api`
+  middleware), the same group and middleware the PHP `api/scim/v2` group
+  carries, in the PHP routes.php order (PUT, PATCH, DELETE after the GET).
+
 ## Not yet ported
 
 - The SCIM HTTP layer (the SCIM 2.0 server endpoints), the two console
@@ -852,10 +894,10 @@ below are deliberate.
   controller and its five routes are ported (task 101416). The seven Users
   endpoints — the list, the POST search, the single user, the create, the
   replace, the patch and the destroy — are ported (tasks 101417 and 101418).
-  The first four Groups endpoints — the list, the POST search, the single
-  group and the create — are ported (task 101419); the remaining Groups
-  actions (replace, patch, destroy) and the full PHPUnit ports of
-  ScimUsersTest, ScimGroupsTest and ScimDiscoveryAndAuthTest land with tasks
-  101427 and 101428.
+  The seven Groups endpoints — the list, the POST search, the single group,
+  the create, the replace, the patch and the destroy — are ported (tasks
+  101419 and 101420); the full PHPUnit ports of ScimUsersTest,
+  ScimGroupsTest and ScimDiscoveryAndAuthTest land with tasks 101427 and
+  101428.
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.

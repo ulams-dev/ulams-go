@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -22,14 +23,16 @@ import (
 )
 
 // This file ports the main behaviour of the PHP ScimGroupsTest
-// (api/packages/identity/tests/Feature/ScimGroupsTest.php) for the four
-// endpoints of task 101419: the create (the members, the Location and ETag
+// (api/packages/identity/tests/Feature/ScimGroupsTest.php) for the endpoints
+// of tasks 101419 and 101420: the create (the members, the Location and ETag
 // headers, the group row, the external id row and the audit row, the
 // uniqueness conflicts, the members-must-be-managed-users rules), the list
-// with filtering and pagination, the single group with the conditional-get
-// and the POST search. The full 1:1 port of ScimGroupsTest happens in task
-// 101428; this file covers these routes' main behaviour plus the two-tenant
-// isolation proof the house style requires.
+// with filtering and pagination, the single group with the conditional-get,
+// the POST search, the full replace (PUT), the RFC 7644 PATCH (the Okta and
+// Entra member styles, the failing operation) and the destroy (the group goes,
+// the people stay), plus the If-Match precondition and the two-tenant
+// isolation proof the house style requires. The full 1:1 port of
+// ScimGroupsTest happens in task 101428.
 
 // --- helpers -----------------------------------------------------------------
 
@@ -538,5 +541,524 @@ func TestScimGroupsIsolatesTenants(t *testing.T) {
 	listA.AssertOK()
 	if total := listA.JSON[map[string]any]()["totalResults"]; total != float64(1) {
 		t.Errorf("tenant a's list totalResults = %v, want 1", total)
+	}
+}
+
+// --- replace (task 101420) ------------------------------------------------------
+
+// TestScimGroupsReplaceReplacesNameAndMembers ports
+// testPutReplacesNameAndMembersAndFiresTheMembershipEvents: the PUT replaces
+// the name and the membership, the answer carries the new representation with
+// a moved version, and the audit row records the membership change.
+func TestScimGroupsReplaceReplacesNameAndMembers(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	ann := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ann@example.com", nil)
+	bob := createScimUser(t, client, tenancytest.HostA, issued.Secret, "bob@example.com", nil)
+	annID := scimString(ann["id"])
+	bobID := scimString(bob["id"])
+
+	group := createScimGroup(t, client, tenancytest.HostA, issued.Secret, "Nurses", []string{annID})
+	id := scimString(group["id"])
+	groupID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the group id %q: %v", id, err)
+	}
+	oldVersion := scimString(group["meta"].(map[string]any)["version"])
+
+	// The PUT with the id in the body (the PHP groupBody carries it): the
+	// full replace.
+	res := client.Do(scimGroupsRequest(http.MethodPut, "/Groups/"+id, tenancytest.HostA, issued.Secret,
+		scimGroupBody("Night nurses", []string{bobID}, map[string]any{"id": id}), nil))
+	res.AssertOK()
+	assertScimContentType(t, res)
+
+	doc := res.JSON[map[string]any]()
+	if got := scimString(doc["displayName"]); got != "Night nurses" {
+		t.Errorf("the displayName = %q, want Night nurses", got)
+	}
+	members, _ := doc["members"].([]any)
+	if len(members) != 1 {
+		t.Fatalf("the members = %v, want one entry", members)
+	}
+	first, _ := members[0].(map[string]any)
+	if got := scimString(first["value"]); got != bobID {
+		t.Errorf("the member value = %q, want %q", got, bobID)
+	}
+
+	// The membership in the database.
+	if got := scimGroupMembers(t, client, a, groupID); len(got) != 1 || got[0] != bobID {
+		t.Errorf("the group's members = %v, want %s", got, bobID)
+	}
+
+	// The version moved on.
+	newVersion := scimString(doc["meta"].(map[string]any)["version"])
+	if newVersion == oldVersion {
+		t.Error("the meta.version did not move after the replace")
+	}
+
+	// The audit row records the membership change.
+	audit := scimAuditRow(t, client, a, "scim.group_members_changed")
+	if audit.Data == nil {
+		t.Fatal("the audit row carries no data")
+	}
+	if audit.Data.V["added"] != float64(1) || audit.Data.V["removed"] != float64(1) {
+		t.Errorf("the audit data = %v, want added 1 and removed 1", audit.Data.V)
+	}
+}
+
+// TestScimGroupsReplaceWithoutMembersKeepsTheMembership ports
+// testPutWithoutMembersKeepsTheMembership: a PUT whose body carries no
+// members key renames the group and leaves the membership alone.
+func TestScimGroupsReplaceWithoutMembersKeepsTheMembership(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	ann := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ann@example.com", nil)
+	annID := scimString(ann["id"])
+
+	group := createScimGroup(t, client, tenancytest.HostA, issued.Secret, "Nurses", []string{annID})
+	id := scimString(group["id"])
+	groupID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the group id %q: %v", id, err)
+	}
+
+	body := scimGroupBody("Renamed", nil, nil)
+	delete(body, "members")
+
+	res := client.Do(scimGroupsRequest(http.MethodPut, "/Groups/"+id, tenancytest.HostA, issued.Secret, body, nil))
+	res.AssertOK()
+
+	if got := scimGroupMembers(t, client, a, groupID); len(got) != 1 || got[0] != annID {
+		t.Errorf("the group's members = %v, want %s", got, annID)
+	}
+	name, _ := scimGroupRow(t, client, a, groupID)
+	if name != "Renamed" {
+		t.Errorf("the group row's name = %q, want Renamed", name)
+	}
+}
+
+// TestScimGroupsReplaceEmptyMemberListEmptiesTheGroup ports
+// testPutWithAnEmptyMemberListEmptiesTheGroupButNotAdminAddedMembers: an
+// empty members list empties the group of the members this provider
+// provisioned, but a member an administrator attached by hand stays.
+func TestScimGroupsReplaceEmptyMemberListEmptiesTheGroup(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	ann := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ann@example.com", nil)
+	annID := scimString(ann["id"])
+
+	group := createScimGroup(t, client, tenancytest.HostA, issued.Secret, "Nurses", []string{annID})
+	id := scimString(group["id"])
+	groupID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the group id %q: %v", id, err)
+	}
+
+	// An administrator attaches an account the provider does not manage.
+	outsiderEmail := "outsider@a.test"
+	outsider := createUser(t, client, a, auth.UserSaveDto{
+		FirstName: "Out", LastName: "Sider", Email: &outsiderEmail,
+		IsActive: true, Roles: []string{string(core.UserRoleStudent)}, Verified: true,
+	})
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		return model.Create(ctx, &auth.GroupUser{ID: outsider.ID, GroupID: groupID})
+	}); err != nil {
+		t.Fatalf("attaching the outsider to the group: %v", err)
+	}
+
+	res := client.Do(scimGroupsRequest(http.MethodPut, "/Groups/"+id, tenancytest.HostA, issued.Secret,
+		scimGroupBody("Nurses", nil, nil), nil))
+	res.AssertOK()
+
+	// The SCIM-managed member is gone; the admin-added member stays.
+	outsiderID := strconv.FormatInt(outsider.ID, 10)
+	if got := scimGroupMembers(t, client, a, groupID); len(got) != 1 || got[0] != outsiderID {
+		t.Errorf("the group's members = %v, want only %s", got, outsiderID)
+	}
+}
+
+// TestScimGroupsReplaceIdAndNameConflicts ports
+// testPutCannotChangeTheIdOrTakeANameInUse: the id cannot change (the
+// mutability error), the name and the externalId of another group conflict
+// (the uniqueness error), and the group's own name in another case is fine.
+func TestScimGroupsReplaceIdAndNameConflicts(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	alpha := createScimGroup(t, client, tenancytest.HostA, issued.Secret, "Alpha", nil)
+	createScimGroup(t, client, tenancytest.HostA, issued.Secret, "Beta", nil)
+	alphaID := scimString(alpha["id"])
+
+	// The id cannot change.
+	client.Do(scimGroupsRequest(http.MethodPut, "/Groups/"+alphaID, tenancytest.HostA, issued.Secret,
+		scimGroupBody("Alpha", nil, map[string]any{"id": "999999"}), nil)).
+		AssertStatus(http.StatusBadRequest)
+	// The name is in use by another group.
+	client.Do(scimGroupsRequest(http.MethodPut, "/Groups/"+alphaID, tenancytest.HostA, issued.Secret,
+		scimGroupBody("Beta", nil, nil), nil)).AssertStatus(http.StatusConflict)
+	// The externalId is in use by another group.
+	client.Do(scimGroupsRequest(http.MethodPut, "/Groups/"+alphaID, tenancytest.HostA, issued.Secret,
+		scimGroupBody("Alpha", nil, map[string]any{"externalId": "g-Beta"}), nil)).
+		AssertStatus(http.StatusConflict)
+	// Its own name in another case is fine.
+	client.Do(scimGroupsRequest(http.MethodPut, "/Groups/"+alphaID, tenancytest.HostA, issued.Secret,
+		scimGroupBody("alpha", nil, nil), nil)).AssertOK()
+}
+
+// --- patch (task 101420) ---------------------------------------------------------
+
+// TestScimGroupsPatchAsOktaAndEntra ports testPatchAsOktaAndEntraSendIt: the
+// Okta and Entra ID PATCH styles — the members add by value list, the remove
+// by value path, the capitalised ops, the remove by listing the members to
+// remove, the pathless rename, the members replace and the remove of all
+// members.
+func TestScimGroupsPatchAsOktaAndEntra(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	ann := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ann@example.com", nil)
+	bob := createScimUser(t, client, tenancytest.HostA, issued.Secret, "bob@example.com", nil)
+	annID := scimString(ann["id"])
+	bobID := scimString(bob["id"])
+
+	group := createScimGroup(t, client, tenancytest.HostA, issued.Secret, "Nurses", nil)
+	id := scimString(group["id"])
+	groupID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the group id %q: %v", id, err)
+	}
+	path := "/Groups/" + id
+
+	// Okta: add members.
+	res := client.Do(scimGroupsRequest(http.MethodPatch, path, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "add", "path": "members", "value": []any{
+			map[string]any{"value": annID}, map[string]any{"value": bobID},
+		}}), nil))
+	res.AssertOK()
+	if got := scimGroupMembers(t, client, a, groupID); len(got) != 2 || got[0] != annID || got[1] != bobID {
+		t.Errorf("the group's members = %v, want %s and %s", got, annID, bobID)
+	}
+
+	// Okta: remove one member by value path.
+	res = client.Do(scimGroupsRequest(http.MethodPatch, path, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "remove", "path": `members[value eq "` + annID + `"]`}), nil))
+	res.AssertOK()
+	if got := scimGroupMembers(t, client, a, groupID); len(got) != 1 || got[0] != bobID {
+		t.Errorf("the group's members = %v, want %s", got, bobID)
+	}
+
+	// Entra: capitalised ops, add the member back.
+	res = client.Do(scimGroupsRequest(http.MethodPatch, path, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "Add", "path": "members", "value": []any{
+			map[string]any{"value": annID},
+		}}), nil))
+	res.AssertOK()
+
+	// Entra: remove by listing the members to remove, rename without a path.
+	res = client.Do(scimGroupsRequest(http.MethodPatch, path, tenancytest.HostA, issued.Secret,
+		scimPatchBody(
+			map[string]any{"op": "Remove", "path": "members", "value": []any{map[string]any{"value": bobID}}},
+			map[string]any{"op": "Replace", "value": map[string]any{"displayName": "Day nurses"}},
+		), nil))
+	res.AssertOK()
+	doc := res.JSON[map[string]any]()
+	if got := scimString(doc["displayName"]); got != "Day nurses" {
+		t.Errorf("the displayName = %q, want Day nurses", got)
+	}
+	if got := scimGroupMembers(t, client, a, groupID); len(got) != 1 || got[0] != annID {
+		t.Errorf("the group's members = %v, want %s", got, annID)
+	}
+
+	// Replace all members.
+	res = client.Do(scimGroupsRequest(http.MethodPatch, path, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "replace", "path": "members", "value": []any{
+			map[string]any{"value": bobID},
+		}}), nil))
+	res.AssertOK()
+	if got := scimGroupMembers(t, client, a, groupID); len(got) != 1 || got[0] != bobID {
+		t.Errorf("the group's members = %v, want %s", got, bobID)
+	}
+
+	// Remove all members: the empty list means "none".
+	res = client.Do(scimGroupsRequest(http.MethodPatch, path, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "remove", "path": "members"}), nil))
+	res.AssertOK()
+	if got := scimGroupMembers(t, client, a, groupID); len(got) != 0 {
+		t.Errorf("the group's members = %v, want none", got)
+	}
+}
+
+// TestScimGroupsPatchFailingOperationChangesNothing ports
+// testAFailingPatchOperationChangesNothing: one failing operation leaves the
+// whole request unwritten — the representation and the membership are the
+// ones before the PATCH.
+func TestScimGroupsPatchFailingOperationChangesNothing(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	ann := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ann@example.com", nil)
+	bob := createScimUser(t, client, tenancytest.HostA, issued.Secret, "bob@example.com", nil)
+	annID := scimString(ann["id"])
+	bobID := scimString(bob["id"])
+
+	group := createScimGroup(t, client, tenancytest.HostA, issued.Secret, "Nurses", []string{annID})
+	id := scimString(group["id"])
+	groupID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the group id %q: %v", id, err)
+	}
+
+	before := client.Do(scimGroupsRequest(http.MethodGet, "/Groups/"+id, tenancytest.HostA, issued.Secret, nil, nil))
+	before.AssertOK()
+	beforeDoc := before.JSON[map[string]any]()
+
+	// The third operation names a member that is not a user of this
+	// provider: the whole PATCH fails.
+	res := client.Do(scimGroupsRequest(http.MethodPatch, "/Groups/"+id, tenancytest.HostA, issued.Secret,
+		scimPatchBody(
+			map[string]any{"op": "add", "path": "members", "value": []any{map[string]any{"value": bobID}}},
+			map[string]any{"op": "replace", "path": "displayName", "value": "Changed"},
+			map[string]any{"op": "add", "path": "members", "value": []any{map[string]any{"value": "99999"}}},
+		), nil))
+	assertScimErrorType(t, res, http.StatusBadRequest, "invalidValue")
+
+	after := client.Do(scimGroupsRequest(http.MethodGet, "/Groups/"+id, tenancytest.HostA, issued.Secret, nil, nil))
+	after.AssertOK()
+	if !reflect.DeepEqual(beforeDoc, after.JSON[map[string]any]()) {
+		t.Error("the representation changed although the PATCH failed")
+	}
+	if got := scimGroupMembers(t, client, a, groupID); len(got) != 1 || got[0] != annID {
+		t.Errorf("the group's members = %v, want %s", got, annID)
+	}
+
+	// A sub-path into a member the group does not carry fails too.
+	client.Do(scimGroupsRequest(http.MethodPatch, "/Groups/"+id, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "remove", "path": `members[value eq "` + bobID + `"].x.y`}), nil)).
+		AssertStatus(http.StatusBadRequest)
+}
+
+// --- if-match (task 101420) -------------------------------------------------------
+
+// TestScimGroupsIfMatchGuardsGroupWrites ports testIfMatchGuardsGroupWrites:
+// the If-Match precondition guards the PUT, the PATCH and the DELETE; a
+// stale entity tag answers the 412 and nothing happens, the matching version
+// passes.
+func TestScimGroupsIfMatchGuardsGroupWrites(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	group := createScimGroup(t, client, tenancytest.HostA, issued.Secret, "Nurses", nil)
+	id := scimString(group["id"])
+	groupID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the group id %q: %v", id, err)
+	}
+	version := scimString(group["meta"].(map[string]any)["version"])
+
+	stale := map[string]string{"If-Match": `W/"000000000000000000dead"`}
+
+	client.Do(scimGroupsRequest(http.MethodPut, "/Groups/"+id, tenancytest.HostA, issued.Secret,
+		scimGroupBody("X", nil, nil), stale)).AssertStatus(http.StatusPreconditionFailed)
+	client.Do(scimGroupsRequest(http.MethodPatch, "/Groups/"+id, tenancytest.HostA, issued.Secret,
+		scimPatchBody(map[string]any{"op": "replace", "path": "displayName", "value": "X"}), stale)).
+		AssertStatus(http.StatusPreconditionFailed)
+	client.Do(scimGroupsRequest(http.MethodDelete, "/Groups/"+id, tenancytest.HostA, issued.Secret, nil, stale)).
+		AssertStatus(http.StatusPreconditionFailed)
+
+	name, _ := scimGroupRow(t, client, a, groupID)
+	if name != "Nurses" {
+		t.Errorf("the group row's name = %q, want Nurses after the refused requests", name)
+	}
+
+	// The matching version passes.
+	client.Do(scimGroupsRequest(http.MethodDelete, "/Groups/"+id, tenancytest.HostA, issued.Secret, nil,
+		map[string]string{"If-Match": version})).AssertStatus(http.StatusNoContent)
+}
+
+// --- destroy (task 101420) ---------------------------------------------------------
+
+// TestScimGroupsDestroyDeletesTheGroupButNotThePeople ports
+// testDeleteRemovesTheGroupButNotThePeople: the DELETE soft-deletes the group
+// and its external id row, the people stay active, the group answers the 404
+// afterwards, its name and externalId can be used again, and the audit row
+// records the deletion.
+func TestScimGroupsDestroyDeletesTheGroupButNotThePeople(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+
+	provider := createProvider(t, client, a, nil)
+	issued := issueScimToken(t, client, a, provider)
+
+	ann := createScimUser(t, client, tenancytest.HostA, issued.Secret, "ann@example.com", nil)
+	annID := scimString(ann["id"])
+	annUserID, err := strconv.ParseInt(annID, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the user id %q: %v", annID, err)
+	}
+
+	group := createScimGroup(t, client, tenancytest.HostA, issued.Secret, "Nurses", []string{annID})
+	id := scimString(group["id"])
+	groupID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("parsing the group id %q: %v", id, err)
+	}
+
+	res := client.Do(scimGroupsRequest(http.MethodDelete, "/Groups/"+id, tenancytest.HostA, issued.Secret, nil, nil))
+	res.AssertStatus(http.StatusNoContent)
+
+	// The group row is soft-deleted, the way the admin API deletes it.
+	var deletedAt *time.Time
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		row, err := model.Query[auth.Group]().WhereEq("id", groupID).First(ctx)
+		if err != nil {
+			return err
+		}
+		deletedAt = row.DeletedAt
+
+		return nil
+	}); err != nil {
+		t.Fatalf("reading the group row: %v", err)
+	}
+	if deletedAt == nil {
+		t.Error("the group row is not soft-deleted")
+	}
+
+	// The people stay.
+	_, _, _, isActive, _, _ := scimUserRow(t, client, a, annUserID)
+	if !isActive {
+		t.Error("the member is inactive after the group deletion, want it active")
+	}
+
+	// The group answers the 404 on the read and on a second delete.
+	assertScimError(t, client.Do(scimGroupsRequest(http.MethodGet, "/Groups/"+id, tenancytest.HostA, issued.Secret, nil, nil)),
+		http.StatusNotFound, "Group "+id+" not found.")
+	client.Do(scimGroupsRequest(http.MethodDelete, "/Groups/"+id, tenancytest.HostA, issued.Secret, nil, nil)).
+		AssertStatus(http.StatusNotFound)
+
+	// The list carries none of it, and the user's groups attribute is gone.
+	list := client.Do(scimGroupsRequest(http.MethodGet, "/Groups", tenancytest.HostA, issued.Secret, nil, nil))
+	list.AssertOK()
+	if total := list.JSON[map[string]any]()["totalResults"]; total != float64(0) {
+		t.Errorf("the list totalResults = %v, want 0", total)
+	}
+	userDoc := client.Do(scimGroupsRequest(http.MethodGet, "/Users/"+annID, tenancytest.HostA, issued.Secret, nil, nil))
+	userDoc.AssertOK()
+	userBody := userDoc.JSON[map[string]any]()
+	if _, ok := userBody["groups"]; ok {
+		t.Error("the user representation still carries a groups attribute")
+	}
+
+	// The audit row records the deletion with the member count.
+	audit := scimAuditRow(t, client, a, "scim.group_deleted")
+	if audit.SubjectType == nil || *audit.SubjectType != "group" {
+		t.Errorf("the audit subject_type = %v, want group", audit.SubjectType)
+	}
+	if audit.Data == nil || audit.Data.V["members"] != float64(1) {
+		t.Errorf("the audit data = %v, want the one member", audit.Data)
+	}
+
+	// The name and the externalId can be used again.
+	createScimGroup(t, client, tenancytest.HostA, issued.Secret, "Nurses", nil)
+}
+
+// --- isolation of the writes (task 101420) ------------------------------------------
+
+// TestScimGroupsPatchAndDeleteIsolatesTenants is the two-tenant isolation
+// proof for the writes: a group patched or deleted in tenant a leaves
+// tenant b's group untouched — its name, its membership and its existence.
+func TestScimGroupsPatchAndDeleteIsolatesTenants(t *testing.T) {
+	client := tests.New(t)
+	a, b := tenancytest.TwoTenants(t, client)
+	setupScimTenant(t, client, &a)
+	setupScimTenant(t, client, &b)
+
+	providerA := createProvider(t, client, a, nil)
+	issuedA := issueScimToken(t, client, a, providerA)
+	providerB := createProvider(t, client, b, nil)
+	issuedB := issueScimTokenFor(t, client, b, tenancytest.HostB, providerB)
+
+	ann := createScimUser(t, client, tenancytest.HostA, issuedA.Secret, "ann@a.test", nil)
+	groupA := createScimGroup(t, client, tenancytest.HostA, issuedA.Secret, "Nurses", []string{scimString(ann["id"])})
+
+	bobB := createScimUser(t, client, tenancytest.HostB, issuedB.Secret, "bob@b.test", nil)
+	groupB := createScimGroup(t, client, tenancytest.HostB, issuedB.Secret, "Staff", []string{scimString(bobB["id"])})
+
+	// Patch the group of tenant a.
+	res := client.Do(scimGroupsRequest(http.MethodPatch, "/Groups/"+scimString(groupA["id"]), tenancytest.HostA, issuedA.Secret,
+		scimPatchBody(map[string]any{"op": "replace", "value": map[string]any{"displayName": "Day nurses"}}), nil))
+	res.AssertOK()
+
+	// Tenant b's group is untouched.
+	showB := client.Do(scimGroupsRequest(http.MethodGet, "/Groups/"+scimString(groupB["id"]), tenancytest.HostB, issuedB.Secret, nil, nil))
+	showB.AssertOK()
+	docB := showB.JSON[map[string]any]()
+	if got := scimString(docB["displayName"]); got != "Staff" {
+		t.Errorf("tenant b's group displayName = %q, want Staff", got)
+	}
+	bobBID := scimString(bobB["id"])
+	membersB, _ := docB["members"].([]any)
+	if len(membersB) != 1 {
+		t.Fatalf("tenant b's group members = %v, want one entry", membersB)
+	}
+	firstB, _ := membersB[0].(map[string]any)
+	if got := scimString(firstB["value"]); got != bobBID {
+		t.Errorf("tenant b's group member = %q, want %q", got, bobBID)
+	}
+
+	// Delete the group of tenant a.
+	client.Do(scimGroupsRequest(http.MethodDelete, "/Groups/"+scimString(groupA["id"]), tenancytest.HostA, issuedA.Secret, nil, nil)).
+		AssertStatus(http.StatusNoContent)
+
+	// Tenant b's group still exists.
+	showB2 := client.Do(scimGroupsRequest(http.MethodGet, "/Groups/"+scimString(groupB["id"]), tenancytest.HostB, issuedB.Secret, nil, nil))
+	showB2.AssertOK()
+	showB2Doc := showB2.JSON[map[string]any]()
+	if got := scimString(showB2Doc["displayName"]); got != "Staff" {
+		t.Errorf("tenant b's group displayName = %q after tenant a's delete, want Staff", got)
+	}
+
+	// Tenant a's list is empty now; tenant b's still carries its group.
+	listA := client.Do(scimGroupsRequest(http.MethodGet, "/Groups", tenancytest.HostA, issuedA.Secret, nil, nil))
+	listA.AssertOK()
+	if total := listA.JSON[map[string]any]()["totalResults"]; total != float64(0) {
+		t.Errorf("tenant a's list totalResults = %v, want 0", total)
+	}
+	listB := client.Do(scimGroupsRequest(http.MethodGet, "/Groups", tenancytest.HostB, issuedB.Secret, nil, nil))
+	listB.AssertOK()
+	if total := listB.JSON[map[string]any]()["totalResults"]; total != float64(1) {
+		t.Errorf("tenant b's list totalResults = %v, want 1", total)
 	}
 }

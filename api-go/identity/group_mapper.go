@@ -43,8 +43,19 @@ func ScimParseGroup(doc map[string]any, requireSchema bool) (*GroupParse, error)
 
 	var members []string
 	if value, ok := doc["members"]; ok && value != nil {
-		list, ok := value.([]any)
-		if !ok {
+		// The request body decodes to the untyped list shape; the presenter
+		// and the PATCH applier build the typed one (the PHP arrays carry no
+		// type, is_array accepts both). Both are lists.
+		var list []any
+		switch typed := value.(type) {
+		case []any:
+			list = typed
+		case []map[string]any:
+			list = make([]any, 0, len(typed))
+			for _, entry := range typed {
+				list = append(list, entry)
+			}
+		default:
 			return nil, ScimInvalidValue("members must be a list.")
 		}
 		if len(list) > ScimMaxMembers {

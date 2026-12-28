@@ -141,8 +141,8 @@ func adminRoutes(route *routing.Router, cfg *config.Config) {
 //
 // The PHP group registers the whole SCIM server; the discovery endpoints
 // (task 101416), the seven Users endpoints of tasks 101417 and 101418 and the
-// first four Groups endpoints of task 101419 are registered here, the
-// remaining Groups actions a later task. The PHP Schemas/{id} route
+// seven Groups endpoints of tasks 101419 and 101420 are registered here. The
+// PHP Schemas/{id} route
 // constrains its id with `.*` because a URN carries colons; the Go route
 // parameter matches any text in its segment, so no Where constraint is needed
 // (port/packages/identity/deviations.md).
@@ -175,16 +175,19 @@ func scimRoutes(route *routing.Router, cfg *config.Config) {
 	scim.Patch("/Users/{id}", ScimUserPatch)
 	scim.Delete("/Users/{id}", ScimUserDestroy)
 
-	// The SCIM Groups endpoints (ScimGroupsController, task 101419): the
-	// list with filtering and pagination, the POST search variant, the single
-	// group with the conditional-get and the create. They ride the same
+	// The SCIM Groups endpoints (ScimGroupsController, tasks 101419 and
+	// 101420): the list with filtering and pagination, the POST search
+	// variant, the single group with the conditional-get, the create, the
+	// full replace, the RFC 7644 PATCH and the destroy. They ride the same
 	// ScimAuthenticate and auth:api middleware as the Users endpoints. The
 	// PHP routes.php registers the Groups routes in this order; the framework
 	// routes by specificity, so the static Groups/.search wins over the
-	// Groups/{id} parameter whichever order they register in. The replace,
-	// patch and destroy actions register in a later task.
+	// Groups/{id} parameter whichever order they register in.
 	scim.Get("/Groups", ScimGroupIndex)
 	scim.Post("/Groups", ScimGroupStore)
 	scim.Post("/Groups/.search", ScimGroupSearch)
 	scim.Get("/Groups/{id}", ScimGroupShow)
+	scim.Put("/Groups/{id}", ScimGroupReplace)
+	scim.Patch("/Groups/{id}", ScimGroupPatch)
+	scim.Delete("/Groups/{id}", ScimGroupDestroy)
 }
