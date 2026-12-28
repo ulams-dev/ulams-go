@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/routing"
 
 	"app/auth"
+	"app/passport"
 )
 
 // routes registers the identity package's public sign-in routes, the way
@@ -41,4 +42,26 @@ func routes(route *routing.Router, cfg *config.Config) {
 	sso.Get("/sso/{slug}/start", Start)
 	sso.Get("/oidc/{slug}/callback", Callback)
 	sso.Post("/sso/exchange", Exchange)
+
+	// The SAML 2.0 service provider endpoints (SamlController): the SP
+	// metadata an administrator gives the identity provider, the assertion
+	// consumer service the IdP's browser posts to and the single logout
+	// service. The PHP routes.php registers the ACS and the SLO in this same
+	// public group; the core package's ulams.core.security.origin_exempt
+	// lists api/identity/saml/*/acs and api/identity/saml/*/slo, so the
+	// IdP's cross-origin browser POST passes the trusted-origin middleware
+	// without a route middleware change (core/config.go).
+	sso.Get("/saml/{slug}/metadata", Metadata)
+	sso.Post("/saml/{slug}/acs", Acs)
+	sso.Get("/saml/{slug}/slo", Slo)
+	sso.Post("/saml/{slug}/slo", Slo)
+
+	// The sign-out call needs the user's token: the PHP routes.php puts it in
+	// a second group behind auth:api and the same throttle.
+	signedOut := route.Prefix("/identity").Middleware(
+		passport.Auth,
+		auth.TenantThrottle{Bucket: "ulams-identity", Limit: rate.PerMinute(30)},
+	)
+
+	signedOut.Post("/saml/{slug}/logout", Logout)
 }

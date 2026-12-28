@@ -483,6 +483,39 @@ deliberate.
   no event: every step runs inside the request. There is no `jobs.go` entry
   and no queued listener for any of it (deviation 3).
 
+## 26. The SAML handlers and routes (task 101411)
+
+The four SAML service provider endpoints (`SamlController@metadata`,
+`@acs`, `@slo`, `@logout`) and their routes are ported in
+`api-go/identity/handlers_saml.go` and `routes.go`. The differences below are
+deliberate.
+
+- **The metadata handler returns XML, not the compat envelope.** The PHP
+  controller answers `response($metadata)->header('Content-Type',
+  'application/samlmetadata+xml; charset=UTF-8')->header('Cache-Control',
+  'no-cache')` — the SP metadata document itself. The Go handler answers
+  `web.Text(xml)` with the same two headers. An unknown provider, a provider
+  that is not SAML and a provider whose settings cannot be built answer the
+  PHP `sendError` envelope with the 404 the controller maps them to, so only
+  the success answer is a different shape.
+- **The acs/slo origin exemption is a core config reference, not a route
+  middleware change.** The PHP `routes.php` registers the ACS and the SLO in
+  the public group; the trusted-origin exemption lives in the fixed
+  `ulams.core.security.origin_exempt` config list
+  (`api/identity/saml/*/acs`, `api/identity/saml/*/slo`), which the core
+  middleware reads. The Go port does the same: the routes carry no extra
+  middleware and the exemption rides on the core package's
+  `originExempt` list (`api-go/core/config.go`), the same config value the
+  PHP application reads.
+- **The logout route sits behind `passport.Auth`.** The PHP `routes.php`
+  puts the sign-out call in a second group behind `auth:api` and the same
+  throttle; the Go port registers it in its own group with `passport.Auth`
+  and `auth.TenantThrottle{Bucket: "ulams-identity", Limit: rate.PerMinute(30)}`,
+  the same guard and the same limiter (deviation 25 records the throttle).
+- **The handlers are in-process.** The controller queues no job and
+  dispatches no event: every step runs inside the request. There is no
+  `jobs.go` entry and no queued listener for any of it (deviation 3).
+
 ## Not yet ported
 
 - The SCIM HTTP layer (providers, audit, SCIM endpoints), the two console

@@ -45,6 +45,11 @@ import (
 // Constants::NAMEID_UNSPECIFIED.
 const nameIDUnspecified = "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified"
 
+// The bearer SubjectConfirmation method, the onelogin Constants::CM_BEARER.
+// crewjam/saml keeps the Method attribute as it was sent, the full URN, so the
+// strict check compares against the URN and not against its short name.
+const subjectConfirmationBearer = "urn:oasis:names:tc:SAML:2.0:cm:bearer"
+
 // The signature and digest algorithms the SP signs and digests with, the
 // onelogin security.signatureAlgorithm and security.digestAlgorithm. They are
 // the same URIs the SamlXml allow-lists accept.
@@ -366,6 +371,13 @@ func buildServiceProvider(ctx context.Context, provider *IdentityProvider, setti
 		SignatureMethod:   rsaSHA256Signature,
 		MaxClockSkew:      cfg.ClockSkew,
 		MaxIssueDelay:     cfg.MaxAge,
+
+		// The SP metadata carries the single logout service the way the PHP
+		// settings do (SamlService.php: sp.singleLogoutService,
+		// Constants::BINDING_HTTP_REDIRECT): crewjam/saml publishes an SLO
+		// endpoint per entry of LogoutBindings, and the redirect binding is
+		// the one the PHP configures and the one HandleLogout answers.
+		LogoutBindings: []string{saml.HTTPRedirectBinding},
 	}
 
 	// Key rotation: an assertion the IdP encrypted to the prepared next key
@@ -681,7 +693,7 @@ func assertStrict(ctx context.Context, received *etree.Document, assertion *saml
 	confirmed := false
 	if assertion.Subject != nil {
 		for _, confirmation := range assertion.Subject.SubjectConfirmations {
-			if confirmation.Method != "bearer" {
+			if confirmation.Method != subjectConfirmationBearer {
 				continue
 			}
 			data := confirmation.SubjectConfirmationData
