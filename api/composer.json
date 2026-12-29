@@ -60,7 +60,7 @@
     "league/flysystem-aws-s3-v3": "^3.0",
     "league/html-to-markdown": "^5.1",
     "league/omnipay": "^3",
-    "maatwebsite/excel": "^3.1.70",
+    "maatwebsite/excel": "^4.0.8",
     "mailerlite/mailerlite-api-v2-php-sdk": "^0.3.2",
     "nesbot/carbon": "^3.8",
     "omnipay/stripe": "^3.1",
