@@ -2,7 +2,7 @@
 name: ulams-port
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17.11-alpine
     command: ["postgres", "-c", "max_connections=300"]
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
