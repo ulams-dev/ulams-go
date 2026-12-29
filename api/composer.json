@@ -50,7 +50,7 @@
     "gnello/php-mattermost-driver": "^2.19",
     "google/apiclient": "^2.0",
     "guzzlehttp/guzzle": "^7.6",
-    "intervention/image": "^2",
+    "intervention/image": "^4",
     "kreait/laravel-firebase": "^7.2",
     "laravel/framework": "^13.35",
     "laravel/horizon": "^5.50",
