@@ -116,6 +116,7 @@ The index below is generated from each record's title and `Status:` line: run `n
 | [0102](0102-one-command-docker-kubernetes-stack.md) | One-command Docker and Kubernetes stack launcher | Proposed |
 | [0103](0103-outgoing-webhooks-package.md) | Outgoing webhooks as a package with Stripe-style signatures and the shared SSRF-safe client | Proposed |
 | [0104](0104-machine-readable-docs-and-public-schemas.md) | Machine-readable documentation: llms.txt, Markdown pages and public JSON Schemas | Proposed |
+| [0104](0104-port-api-to-laravel-go.md) | Port the API to Laravel Go, executed by a local model | Accepted |
 | [0105](0105-stream-tutor-answers-over-the-sse-event-log.md) | Stream tutor answers over the SSE event log | Accepted |
 | [0106](0106-learner-interface-language-follows-the-course.md) | The learner interface language follows the course language | Accepted (2026-10-21), amended 2026-10-21 (P5R-1) |
 | [0107](0107-visual-email-editor-library.md) | Visual e-mail editor: GrapesJS with grapesjs-mjml on top of MJML | Accepted |
