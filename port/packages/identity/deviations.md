@@ -1127,6 +1127,38 @@ The differences below are deliberate.
   (`findParentElement`) and detaches it by index (`RemoveChildAt`) — the PHP
   `appendChild` move — before appending it to `Status`.
 
+## 41. The SAML logout, metadata refresh and admin API tests (task 101426)
+
+The three remaining SAML feature test files port in
+`api-go/identity/saml_logout_test.go` (18 tests),
+`api-go/identity/saml_metadata_refresh_test.go` (14 tests) and
+`api-go/identity/saml_admin_api_test.go` (18 tests). They ride the task 101422
+harness (`identitytest.New`), so every IdP HTTP call is faked in memory
+(`FakeSamlIdp`), the SP key generator cycles through three pre-generated
+pairs, and the tests use the registered Go tenancy hosts `a.test` and `b.test`
+where the PHP tests use `localhost` (deviation 38). The differences below are
+deliberate.
+
+- **The SamlMetadataNeedsAttention event assertion uses eventtest; the event
+  has no listener.** The PHP tests fake the event with
+  `Event::fake([SamlMetadataNeedsAttention::class])` and assert it with
+  `Event::assertDispatched`. The Go port asserts it with
+  `eventtest.New(client, eventtest.Only(identity.SamlMetadataNeedsAttention{}))`
+  and `AssertDispatched`
+  (`api-go/identity/saml_metadata_refresh_test.go`), the framework's event
+  recorder. No listener is registered for the event (deviations 18 and 36), so
+  the assertion records the dispatch itself — the same fact the PHP assertion
+  asserts.
+
+- **The SSRF guard test restores the default guarded client and pins the
+  resolver.** The PHP test forgets the `identity.http_handler` binding so the
+  real HTTP client runs behind the SSRF guard, and points the metadata URL at
+  a private address. The Go port has no container: the test calls
+  `identity.SetSamlHttpClientFactory(nil)` (restoring the SafeHttp default
+  client, deviation 37) and pins `core.UseResolver` to a private address, so
+  the guard refuses the URL the same way. The harness restores both seams on
+  cleanup.
+
 ## Not yet ported
 
 - The full PHPUnit port of the model behaviour and the handler feature tests
