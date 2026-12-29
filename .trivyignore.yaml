@@ -25,9 +25,6 @@ vulnerabilities:
   - id: CVE-2022-21681
     statement: "Accepted until the owner dependency moves (reviewed 2026-10-22, yarn.lock, fix available): marked 0.6.2 is pinned exactly by umi-core 1.9.10 (umi-serve dev server); dev-only, no release of umi-core accepts a newer marked."
     expired_at: 2027-04-30
-  - id: CVE-2024-21538
-    statement: "Accepted until the owner dependency moves (reviewed 2026-10-22, yarn.lock, fix available): cross-spawn 5.1.0 is required by execa 0.7 (yeoman tooling inside @ant-design/pro-cli); dev-only, runs on the developer machine with trusted arguments."
-    expired_at: 2027-04-30
   - id: CVE-2024-4367
     statement: "Accepted until the owner dependency moves (reviewed 2026-10-22, yarn.lock, fix available): pdfjs-dist 3.11.174 is pinned by react-pdf 8; moving react-pdf to 9+ changes the admin PDF viewer API and is tracked separately. Fix is 4.2.67+."
     expired_at: 2027-04-30
@@ -199,3 +196,57 @@ vulnerabilities:
   - id: CVE-2026-118664
     statement: "Accepted until the owner dependency moves (reviewed 2026-11-02, yarn.lock, fix available): decode-uri-component 0.2.2 (CommonJS) is required by query-string 6.14 and 0.4.1 by query-string 9.2.1; the only fixed release is 0.5.1, which is ESM-only like 0.4.1, and no query-string release accepts it (latest 10.0.0 pulls other majors). Forcing 0.5.1 under the CommonJS query-string 6 would break require(). Used to parse URL query strings in admin and front tooling; the finding is a denial of service on malformed percent-encoded input."
     expired_at: 2027-04-30
+  - id: CVE-2026-145164
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock and deploy/stack/mjml, fix available): domutils 1.x to 3.x are required by cheerio, css-select and htmlparser2 (also under mjml 5); the fix is 4.1.0, which needs domhandler 6 and cannot be forced under them. The bug is in getFeed() (RSS/Atom parsing), which none of these consumers call."
+    expired_at: 2027-03-29
+  - id: CVE-2026-145165
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock and deploy/stack/mjml, fix available): domutils 1.x to 3.x are required by cheerio, css-select and htmlparser2 (also under mjml 5); the fix is 4.1.0, which needs domhandler 6 and cannot be forced under them. CPU exhaustion only: the input is build-time and test markup, or e-mail templates written by tenant administrators, sent to the internal MJML service (1 MiB cap)."
+    expired_at: 2027-03-29
+  - id: CVE-2026-133245
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock and deploy/stack/mjml, fix available): parse5 7.x is required by jsdom, cheerio and hast-util-* (also under mjml 5); the fix is 8.1.1, a major they do not accept. The crash needs lone UTF-16 surrogates: text decoded from UTF-8 files cannot contain them, and the MJML service catches the error and answers 400."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140010
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, deploy/stack/mjml, fix available): html-minifier 4.0.0 is required by mjml-core 4; html-minifier 5 is an unrelated rewrite with another API, and mjml 5 is a breaking upgrade of e-mail rendering. mjml calls the minifier only with the minify option, which server.mjs does not set."
+    expired_at: 2027-03-29
+  - id: CVE-2026-139998
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): react-router 6.3.0 is pinned exactly by @umijs/preset-umi 4 and 6.30.6 by @alita/plugins (admin); the fix is react-router 7, which umi 4 does not support. The admin is a client-side app, so a long path only slows the browser tab that opened it."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140118
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140119
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140229
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140230
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140231
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140234
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140236
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140238
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140239
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140240
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140244
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140246
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
+  - id: CVE-2026-140247
+    statement: "Accepted until the owner dependency moves (reviewed 2026-12-29, yarn.lock, fix available): tar 6.2.1 is required by @capacitor/cli, @mapbox/node-pre-gyp, node-gyp, cacache and pacote (install-time tooling); the fix is tar 8 (major, different API). Used only to unpack trusted npm tarballs on the developer machine or in CI."
+    expired_at: 2027-03-29
