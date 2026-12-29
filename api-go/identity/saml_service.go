@@ -689,11 +689,23 @@ func assertStrict(ctx context.Context, received *etree.Document, assertion *saml
 		return NewSamlException(SamlDestination)
 	}
 
-	// exactly one assertion: a plain one or an encrypted one, not several
+	// exactly one assertion: a plain one or an encrypted one, not several.
+	// EncryptedAssertion lives in the SAML assertion namespace, not the
+	// XML-encryption namespace (crewjam/saml and both fakes agree).
 	assertionCount := len(findByNamespace(root, samlNS, "Assertion")) +
-		len(findByNamespace(root, xencNS, "EncryptedAssertion"))
+		len(findByNamespace(root, samlNS, "EncryptedAssertion"))
 	if assertionCount != 1 {
 		return NewSamlException(SamlAssertionCount)
+	}
+
+	// the provider may require the assertion to arrive encrypted: a plain
+	// assertion is then refused. The PHP library raises NO_ENCRYPTED_ASSERTION
+	// during parsing and reasonFor maps it to encryption_required; crewjam/saml
+	// returns the plain assertion without complaint, so the port checks it here
+	// on the document as received (deviations.md).
+	if samlBool(providerSaml(provider), "want_encrypted_assertions") &&
+		len(findByNamespace(root, samlNS, "EncryptedAssertion")) == 0 {
+		return NewSamlException(SamlEncryptionRequired)
 	}
 
 	idpEntity := samlString(providerSaml(provider), "entity_id")

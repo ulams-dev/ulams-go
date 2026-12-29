@@ -35,7 +35,7 @@ import (
 // constants, the identity package names them the way it names
 // nameIDUnspecified in saml_service.go.
 const (
-	nameIDTransient    = "urn:oasis:names:tc:SAML:1.1:nameid-format:transient"
+	nameIDTransient    = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"
 	nameIDEmailAddress = "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
 )
 

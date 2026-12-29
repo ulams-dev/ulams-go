@@ -49,7 +49,16 @@ const (
 const (
 	sigAlgRSASHA1   = "http://www.w3.org/2000/09/xmldsig#rsa-sha1"
 	sigAlgRSASHA256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+	sigAlgRSASHA384 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384"
 	sigAlgRSASHA512 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"
+)
+
+// The RSA key transport algorithm URIs the PHP XMLSecurityKey constants name.
+// RSA 1.5 is the Bleichenbacher-prone transport the service provider refuses;
+// the two OAEP variants are on the allow-list.
+const (
+	keyTransportRSA15      = "http://www.w3.org/2001/04/xmlenc#rsa-1_5"
+	keyTransportRSAOAEPMGF = "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"
 )
 
 // KeyPair is a generated RSA key pair and its self-signed certificate, the Go
@@ -238,8 +247,9 @@ type ResponseOptions struct {
 	// removes the attribute.
 	Destination *string
 	Recipient   *string
-	// Audiences lists the AudienceRestrictions, each a list of audiences; the
-	// default is one restriction carrying SP.
+	// Audiences lists the AudienceRestrictions, each a list of audiences; nil
+	// takes the default of one restriction carrying SP, and a non-nil empty
+	// slice writes no AudienceRestriction at all (the PHP `audience => []`).
 	Audiences [][]string
 	// Issued, NotBefore, NotOnOrAfter and ScdNotOnOrAfter are unix seconds;
 	// they default to now, now-5, now+300 and now+300. A pointer to zero
@@ -256,9 +266,19 @@ type ResponseOptions struct {
 	Key *KeyPair
 	// SigAlg is the signature algorithm URI; the default is RSA-SHA256.
 	SigAlg string
+	// DigestAlg rewrites the declared DigestMethod algorithm after signing;
+	// empty leaves the digest the signature algorithm implies. The Go signing
+	// stack derives the digest from the signature hash, so a document whose
+	// declared digest differs from its signature hash can only be produced
+	// this way (deviations.md).
+	DigestAlg string
 	// EncryptFor is the SP certificate PEM the assertion is encrypted for;
 	// empty leaves the assertion in the clear.
 	EncryptFor string
+	// KeyTransport is the RSA key transport algorithm URI the session key is
+	// wrapped with; empty takes the default RSA-OAEP-MGF1P. The RSA 1.5 URI
+	// produces the Bleichenbacher-prone transport the allow-list refuses.
+	KeyTransport string
 	// InResponseTo and ResponseInResponseTo default to RequestID; a pointer to
 	// the empty string removes the attribute.
 	InResponseTo         *string
@@ -303,7 +323,7 @@ func (f *FakeSamlIdp) ResponseXml(o ResponseOptions) string {
 	}
 
 	audiences := o.Audiences
-	if len(audiences) == 0 {
+	if audiences == nil {
 		audiences = [][]string{{o.SP}}
 	}
 
@@ -373,7 +393,7 @@ func (f *FakeSamlIdp) ResponseXml(o ResponseOptions) string {
 
 	nameIDText := xmlEscape(nameID)
 	if o.NameIDComment != nil {
-		nameIDText = xmlEscape(nameID) + "<!--" + *o.NameIDComment + "-->" + xmlEscape("attacker.test")
+		nameIDText = xmlEscape(nameID) + "<!--" + *o.NameIDComment + "-->" + xmlEscape(".attacker.test")
 	}
 
 	var audienceXML strings.Builder
@@ -465,8 +485,17 @@ func (f *FakeSamlIdp) ResponseXml(o ResponseOptions) string {
 		root = doc.Root()
 	}
 
+	// The Go signing stack derives the digest algorithm from the signature
+	// hash, so a declared digest that differs from it can only be written
+	// after the fact (deviations.md).
+	if o.DigestAlg != "" {
+		for _, el := range findAllByLocalName(root, "DigestMethod") {
+			el.CreateAttr("Algorithm", o.DigestAlg)
+		}
+	}
+
 	if o.EncryptFor != "" {
-		f.encryptAssertion(doc, o.EncryptFor)
+		f.encryptAssertion(doc, o.EncryptFor, o.KeyTransport)
 	}
 
 	if o.Mutate != nil {
@@ -524,7 +553,14 @@ func signingContextFor(key KeyPair, sigAlg string) *dsig.SigningContext {
 	}
 
 	ctx.Hash = hashForSigAlg(sigAlg)
-	ctx.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList("")
+	// Inclusive canonicalisation: the exclusive canonicaliser rewrites the
+	// signed element in place (it strips comments and re-declares namespaces
+	// on the very tree it digests), so a comment smuggled into a value would
+	// be gone before SignEnveloped copies the element and the service could
+	// never see it. The inclusive canonicaliser works on a copy, leaving the
+	// original tree — comments included — intact, and its algorithm is on the
+	// service's allow-list (deviations.md).
+	ctx.Canonicalizer = dsig.MakeC14N10RecCanonicalizer()
 
 	return ctx
 }
@@ -535,6 +571,8 @@ func hashForSigAlg(sigAlg string) crypto.Hash {
 	switch sigAlg {
 	case sigAlgRSASHA1:
 		return crypto.SHA1
+	case sigAlgRSASHA384:
+		return crypto.SHA384
 	case sigAlgRSASHA512:
 		return crypto.SHA512
 	default:
@@ -544,8 +582,10 @@ func hashForSigAlg(sigAlg string) crypto.Hash {
 
 // encryptAssertion replaces the assertion by its EncryptedData inside an
 // EncryptedAssertion, encrypted for the SP certificate with AES-128-CBC and
-// RSA-OAEP-MGF1P, the PHP FakeSamlIdp::encryptAssertion.
-func (f *FakeSamlIdp) encryptAssertion(doc *etree.Document, spCertPEM string) {
+// the RSA key transport keyTransport names (the default RSA-OAEP-MGF1P; the
+// RSA 1.5 URI produces the transport the allow-list refuses), the PHP
+// FakeSamlIdp::encryptAssertion.
+func (f *FakeSamlIdp) encryptAssertion(doc *etree.Document, spCertPEM string, keyTransport string) {
 	root := doc.Root()
 	assertion := findChild(root, "Assertion")
 	if assertion == nil {
@@ -568,11 +608,19 @@ func (f *FakeSamlIdp) encryptAssertion(doc *etree.Document, spCertPEM string) {
 		panic(fmt.Sprintf("fake saml idp: parsing the SP certificate: %v", err))
 	}
 
-	oaep := xmlenc.OAEP()
-	oaep.DigestMethod = &xmlenc.SHA1
-	oaep.BlockCipher = xmlenc.AES128CBC
+	var encrypter xmlenc.Encrypter
+	if keyTransport == keyTransportRSA15 {
+		rsa15 := xmlenc.PKCS1v15()
+		rsa15.BlockCipher = xmlenc.AES128CBC
+		encrypter = rsa15
+	} else {
+		oaep := xmlenc.OAEP()
+		oaep.DigestMethod = xmlenc.SHA256
+		oaep.BlockCipher = xmlenc.AES128CBC
+		encrypter = oaep
+	}
 
-	encryptedData, err := oaep.Encrypt(spCert, []byte(plain), nil)
+	encryptedData, err := encrypter.Encrypt(spCert, []byte(plain), nil)
 	if err != nil {
 		panic(fmt.Sprintf("fake saml idp: encrypting the assertion: %v", err))
 	}
@@ -774,6 +822,20 @@ func findChild(root *etree.Element, tag string) *etree.Element {
 	}
 
 	return nil
+}
+
+// findAllByLocalName answers every element in the tree whose tag equals name,
+// in document order.
+func findAllByLocalName(root *etree.Element, name string) []*etree.Element {
+	var found []*etree.Element
+	if root.Tag == name {
+		found = append(found, root)
+	}
+	for _, child := range root.ChildElements() {
+		found = append(found, findAllByLocalName(child, name)...)
+	}
+
+	return found
 }
 
 // replaceChild swaps old by replacement inside root, keeping the position.

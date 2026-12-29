@@ -1082,6 +1082,51 @@ from a registered host (deviation 38). The differences below are deliberate.
   `TestSamlStartMetadataThePreparedNextCertificateIsPublishedNextToTheCurrentOne`
   pins it.
 
+## 40. The SAML response validation matrix (task 101425)
+
+The 67 SAML response validation tests port in
+`api-go/identity/saml_response_validation_test.go`. They ride the task 101422
+harness, so the IdP HTTP and the assertion signing are faked in memory
+(`FakeSamlIdp`), the way the PHP tests fake the IdP, and they use the
+registered Go tenancy hosts `a.test` and `b.test` where the PHP tests use
+`localhost` (deviation 38). The signature and encryption checks are tested
+against the Go SAML implementation chosen in task 101404 (crewjam/saml,
+deviation 15); the RSA15 refusal and the OAEP/next-key behaviour match the PHP.
+The differences below are deliberate.
+
+- **The encryption-required refusal is a port check, not a library error.** The
+  PHP onelogin library raises `NO_ENCRYPTED_ASSERTION` during parsing when the
+  provider wants encrypted assertions and the response carries a plain one, and
+  `SamlService::reasonFor` maps it to `encryption_required`. crewjam/saml
+  returns the plain assertion without complaint, so the port checks it in
+  `assertStrict` on the document as received
+  (`api-go/identity/saml_service.go`): when `want_encrypted_assertions` is set
+  and no `EncryptedAssertion` is present, it refuses with `encryption_required`.
+  `TestSamlResponseValidationEncryptedAssertionsAreRequiredWhenTheProviderSaysSo`
+  pins it.
+
+- **An unsigned or moved-signature response is reported as `invalid_response`.**
+  When a signature the service provider requires is absent — the PHP library
+  raises `NO_SIGNED_ASSERTION` / `NO_SIGNATURE_FOUND`, which `reasonFor` maps to
+  `unsigned` — crewjam/saml returns its private `errSignatureElementNotPresent`
+  ("signature element not present"), which carries no exported sentinel, so
+  `errors.Is` cannot match it. crewjam returns this same error for a fully
+  unsigned message and for a message whose signature has been moved out of its
+  element (it looks for a direct-child `Signature` only), so the two cases are
+  indistinguishable from the error alone. `ReasonFor` therefore lets the error
+  fall through to its default and reports `invalid_response` for both, where
+  PHP reports `unsigned`.
+  `TestSamlResponseValidationAnUnsignedResponseIsRefused` and
+  `TestSamlResponseValidationASignatureMovedOutOfItsElementIsRefused` pin it.
+
+- **The moved-signature test detaches the signature by walking the tree.** The
+  fake signs the assertion with goxmldsig, which appends the `Signature` with a
+  raw slice append, and the fake's `replaceChild` with a raw slice assignment,
+  so the signature's `parent` pointer is nil and etree's `Remove()` is a no-op.
+  The test finds the signature's real parent by walking the tree
+  (`findParentElement`) and detaches it by index (`RemoveChildAt`) — the PHP
+  `appendChild` move — before appending it to `Status`.
+
 ## Not yet ported
 
 - The full PHPUnit port of the model behaviour and the handler feature tests
