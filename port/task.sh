@@ -123,6 +123,8 @@ escalate_interrupted() { # id, attempts; prints the supervisor prompt path
 
 finish_task() {
   local id="$1" f="port/tasks/$1.md" a gate glog grc msg n
+  # A task can be finished twice (worker and orchestrator both call finish). Once done, stay done.
+  if [ -f "port/done/$id" ]; then echo PASS; return; fi
   if [ -f "port/state/$id.supmode" ]; then
     local m; m=$(cat "port/state/$id.supmode"); rm -f "port/state/$id.supmode"
     [ "$m" = parked ] && { echo PARKED; return; }
