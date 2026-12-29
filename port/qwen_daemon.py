@@ -5,6 +5,8 @@ Usage:
   qwen_daemon.py start <name> <approval mode>   prompt on stdin; prints the session id, does not wait
   qwen_daemon.py state <session id>             prints active, idle, error, gone or unreachable
   qwen_daemon.py cancel <session id>
+  qwen_daemon.py close <session id>             cancel, then delete the session, so its scheduled
+                                                wakeups cannot start work again later
   qwen_daemon.py log <session id> <file>        writes the transcript as text
 Exit code 3 means the daemon is unreachable.
 The bearer token comes from QWEN_SERVER_TOKEN or ~/.config/qwen-serve.env and is never printed.
@@ -101,6 +103,18 @@ def state(sid):
     return "error" if st.get("hasTurnError") else "idle"
 
 
+def close(sid):
+    # A cancelled session stays alive in the daemon, and a loop wakeup it scheduled can start a
+    # second worker next to the next orchestrator's. Deleting it drops those wakeups. A session
+    # that is already gone counts as closed.
+    for method, path, body in (("POST", "/session/%s/cancel" % sid, {}), ("DELETE", "/session/%s" % sid, None)):
+        try:
+            call(method, path, body)
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+
+
 def main():
     cmd, args = sys.argv[1], sys.argv[2:]
     try:
@@ -110,6 +124,8 @@ def main():
             print(state(args[0]))
         elif cmd == "cancel":
             call("POST", "/session/%s/cancel" % args[0], {})
+        elif cmd == "close":
+            close(args[0])
         elif cmd == "log":
             write_log(args[0], args[1])
         else:

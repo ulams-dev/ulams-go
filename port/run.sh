@@ -81,7 +81,7 @@ while true; do
       if [ "$ia" -gt "$STALL_S" ] || [ "$wa" -gt "$MAX_ITEM_S" ] \
          || { [ "$ca" -gt "$NOWRITE_S" ] && [ "$wa" -gt "$NOWRITE_S" ]; }; then
         log "orchestrator $n stopped: no file change for ${ia}s, no repo change for ${ca}s, work item running ${wa}s; cancelling"
-        $D cancel "$sid"; sleep 10
+        $D close "$sid"; sleep 10
         start_orchestrator
       fi
       sleep 60 ;;
@@ -91,7 +91,7 @@ while true; do
     *) # none, idle, error, gone
       # Cancel before letting go: a session dropped without a cancel can wake up later and run a
       # second worker next to the new orchestrator's.
-      [ -n "$sid" ] && { $D log "$sid" "port/logs/orch.$n.log"; log "orchestrator $n is $st"; $D cancel "$sid" 2>/dev/null || true; rm -f port/state/orch.session; }
+      [ -n "$sid" ] && { $D log "$sid" "port/logs/orch.$n.log"; log "orchestrator $n is $st"; $D close "$sid" 2>/dev/null || true; rm -f port/state/orch.session; }
       if [ -z "$(next_work)" ]; then
         echo "idle: nothing runnable (see parked)" > port/state/current
         sleep 300
