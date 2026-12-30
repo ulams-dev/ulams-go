@@ -663,7 +663,11 @@ deliberate.
   records the attempt and checks the limit in one step, and its token bucket
   refills steadily instead of resetting the whole window. The 429 carries the
   same `Retry-After` (the framework's wait, rounded up, minimum 1) and the
-  same detail; the limit is the same config value.
+  same detail; the limit is the same config value. The feature test freezes
+  the clock across the four requests so the bucket cannot refill between
+  them, and asserts only that the `Retry-After` header is present, not its
+  exact value — the timing is asserted with a tolerance rather than pinned
+  to the framework's computed wait.
 - **The request attributes are context values.** The framework has no request
   attribute bag: the PHP `ulams.scim.provider` attribute is a context value
   (`WithScimProvider`/`ScimProviderFrom`, the constant
