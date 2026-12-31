@@ -159,6 +159,16 @@ func (ScimAuthenticate) Handle(r *web.Request, next web.Next) *web.Response {
 		})
 	}
 
+	// The router parses the body before the route handler, and a malformed
+	// body would then fail with the framework's generic error document
+	// before the SCIM handler is reached. Parse it here instead, so a
+	// malformed body answers the SCIM invalidSyntax error the PHP ScimBody
+	// answers. ParseInput caches its result, so the router's later call is a
+	// no-op and the handler still reads the buffered body through ScimBody.
+	if err := r.ParseInput(); err != nil {
+		return scimRefuse(r, ScimInvalidSyntax("The body must be a JSON object."))
+	}
+
 	return next(r.WithContext(WithScimProvider(r.Context(), &provider)))
 }
 

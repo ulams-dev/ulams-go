@@ -696,6 +696,15 @@ deliberate.
   nesting at 32 levels; the Go `encoding/json` decoder does not. The
   `max_body_bytes` cap (413) and the JSON-object check (invalidSyntax) match;
   a body nested deeper than 32 levels decodes where PHP refuses it.
+- **The middleware parses the body before the handler.** The framework's
+  router calls `r.ParseInput()` before the route handler, so a malformed body
+  would fail with the framework's generic `{"message": ...}` document before
+  the SCIM handler is reached. The `ScimAuthenticate` middleware therefore
+  calls `r.ParseInput()` after authenticating and answers the SCIM
+  `invalidSyntax` error itself when it fails; `ParseInput` caches its result,
+  so the router's later call is a no-op and the handler still reads the
+  buffered body through `ScimBody`. The PHP parses the body in the controller
+  (`ScimBody`); the answer is the same.
 - **The middleware is not registered on any route yet.** The SCIM routes land
   with the HTTP layer tasks (101427); the middleware tests register a probe
   route behind it the way the auth package's middleware tests register their
@@ -1163,6 +1172,30 @@ deliberate.
   the guard refuses the URL the same way. The harness restores both seams on
   cleanup.
 
+## 42. The SCIM users and groups feature tests (task 101428)
+
+The two largest SCIM feature test files port in
+`api-go/identity/scim_users_test.go` (ScimUsersTest, 38 tests) and
+`api-go/identity/scim_groups_test.go` (ScimGroupsTest, 20 tests). They ride the
+task 101422 harness (`identitytest.New`), so every IdP HTTP call is faked in
+memory and the tests use the registered Go tenancy hosts `a.test` and `b.test`
+where the PHP tests use `localhost` (deviation 38). The differences below are
+deliberate.
+
+- **The enterprise-attribute tests ride the contracts.ModelFields fake.**
+  `TestScimUsersEnterpriseAttributesAreMirroredIntoDefinedModelFieldsOnly`
+  provides the `scimModelFields` fake (provisioner_test.go) through
+  `contracts.Provide` and asserts the mirroring against it, the same way the
+  provisioner tests do, until the model-fields package is ported and the real
+  provider replaces the fake (the deviation above).
+
+- **The role assertions read the model_has_roles pivot.** The PHP tests read a
+  user's roles through `getRoleNames()` on the loaded relation. The framework
+  has no lazy loading and `identity.FindUser` does not eager-load the roles
+  relation, so the `scimUserRoles` test helper reads the names through the
+  `model_has_roles` pivot the way the production `GroupRoleMapper::userRoleNames`
+  reads them; the sorted names are the same fact the PHP assertion asserts.
+
 ## Not yet ported
 
 - The full PHPUnit port of the model behaviour and the handler feature tests
@@ -1180,8 +1213,8 @@ deliberate.
   replace, the patch and the destroy — are ported (tasks 101417 and 101418).
   The seven Groups endpoints — the list, the POST search, the single group,
   the create, the replace, the patch and the destroy — are ported (tasks
-  101419 and 101420); the full PHPUnit ports of ScimUsersTest,
-  ScimGroupsTest and ScimDiscoveryAndAuthTest land with tasks 101427 and
-  101428.
+  101419 and 101420); the full PHPUnit ports of ScimUsersTest and
+  ScimGroupsTest land with task 101428, and ScimDiscoveryAndAuthTest with
+  task 101427.
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.

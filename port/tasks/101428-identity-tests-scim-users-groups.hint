@@ -1,0 +1,105 @@
+# Hint — 101428-identity-tests-scim-users-groups
+
+## The port is essentially complete. Do NOT rewrite it.
+
+The working tree already holds the finished port (uncommitted):
+
+- `api-go/identity/scim_users_test.go` — 2010 lines, 38 `TestScimUsers*` functions
+- `api-go/identity/scim_groups_test.go` — 1037 lines, 20 `TestScimGroups*` functions
+- `port/packages/identity/deviations.md` — modified
+
+Both compile (`go vet ./identity/` is clean). A full `go test ./identity/...` run on
+2026-12-31 passed **465 of 467** tests: all 20 ScimGroups tests pass, and 36 of 38
+ScimUsers tests pass. Only two ScimUsers tests fail, both with small, concrete causes
+diagnosed below. The earlier attempts were cancelled by the watchdog for running out
+of time — the full identity suite takes ~27 minutes per run — not because the port is
+wrong. Fix the two failures, then run the gate once. Make your first edit within your
+first 25 tool calls.
+
+## Failure 1 — `TestScimUsersAdoptionRefusesAdminsTutorsInactiveUnverifiedAndOtherDomains`
+
+```
+scim_users_test.go:600: want status 409 Conflict
+    the response is 201 Created ... "userName":"gone@example.com" ...
+scim_users_test.go:604: the external ids = 1, want 0
+```
+
+The test deactivates the local "Gone" account with:
+
+```go
+model.Update(ctx, &models.User{ID: inactive.ID}, map[string]any{"is_active": false})
+```
+
+That writes nothing. `model.Update` (go.laravel.com `model/write.go`, "Update writes
+only the columns in values whose new value differs from m's current field") compares
+against the instance you pass. `&models.User{ID: inactive.ID}` is fresh, so its
+`IsActive` is already `false` (the zero value); setting `is_active` to `false` is seen
+as "no change", the column is skipped, and the row keeps `is_active = true`. The
+handler then adopts the still-active account (201) instead of refusing it (409), and
+one external-id row is created instead of zero.
+
+Fix the deactivation to write unconditionally — the query-builder pattern
+`oidc_login_test.go` already uses and passes:
+
+```go
+_, err := model.Query[models.User]().
+    WhereEq("id", inactive.ID).
+    Update(ctx, db.Values{"is_active": false})
+```
+
+(Loading the user first so the instance carries `IsActive: true`, then `model.Update`,
+also works.) The handler needs no change: `mayAdopt` (`user_provisioner.go`,
+`!existing.IsActive`) already matches PHP `UserProvisioner::mayAdopt`
+(`api/packages/identity/src/Services/Scim/UserProvisioner.php`). Verify the other four
+refusals (admin, tutor, unverified, other domain) still answer 409.
+
+## Failure 2 — `TestScimUsersBodiesThatAreNotJsonObjectsOrTooLargeAreRefused`
+
+```
+scim_users_test.go:654: the JSON body has nothing at "scimType"
+    the response is 400 Bad Request
+    body: {"message":"The request body is not valid JSON."}
+```
+
+The test posts the raw body `{nope` with `Content-Type: application/scim+json` and
+expects the SCIM error `scimType: invalidSyntax`. The handler's `ScimBody`
+(`scim_controller.go`) would return exactly that — but it never runs. The framework's
+router calls `r.ParseInput()` before the route handler (`routing/table.go`), and
+`readBody` (`web/body.go`) parses any `+json` content type (`isJSON` matches
+`application/scim+json`). `readJSON` fails on `{nope` with the framework's generic
+`*web.Error` "The request body is not valid JSON.", which renders as `{"message": ...}`
+before the SCIM handler is reached. (`[1,2]` is valid JSON, so it reaches `ScimBody`
+and passes; the oversized body is valid JSON too, so its 413 passes. Only truly
+malformed JSON hits this.)
+
+The test is faithful to PHP
+(`testBodiesThatAreNotJsonObjectsOrTooLargeAreRefused` asserts `scimType=invalidSyntax`
+for `{nope`), so fix the Go code, not the test. Make the SCIM routes answer a malformed
+body in the SCIM format. `ScimError` already implements `web.Responder`, so once the
+error is a `*ScimError` it renders as the SCIM document automatically. Options, roughly
+in order of preference:
+
+1. In the `ScimAuthenticate` middleware (`middleware_scim_authenticate.go`), after
+   authenticating, call `r.ParseInput()`; when it fails, answer
+   `scimRefuse(r, ScimInvalidSyntax("The body must be a JSON object."))` before calling
+   `next`. `ParseInput` caches its result, so the router's later call is a no-op and the
+   handler still reads the buffered body through `ScimBody`.
+2. Register a global `web.Errors.Render`/`.Respond` hook (bootstrap) that, for SCIM
+   routes, renders a body-parse `*web.Error` as `ScimInvalidSyntax`.
+3. Register the SCIM write routes with `routing.Router.Handle`, which leaves the body to
+   the handler without automatic parsing — but those handlers take `*web.Request`, so
+   this needs an adapter.
+
+Keep the 413 (oversized) and the `[1,2]` invalidSyntax answers working.
+
+## Efficiency — why the attempts timed out
+
+Do not run the full suite repeatedly; it takes ~27 minutes. Iterate on the two tests:
+
+```
+go test -count=1 -run 'TestScimUsersAdoptionRefusesAdminsTutorsInactiveUnverifiedAndOtherDomains|TestScimUsersBodiesThatAreNotJsonObjectsOrTooLargeAreRefused' ./identity/
+```
+
+That answers in seconds. Once both pass, run the gate `port/gates/go.sh identity` once
+and fix whatever it reports. Record any deliberate difference in
+`port/packages/identity/deviations.md`.
