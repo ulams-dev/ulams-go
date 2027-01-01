@@ -76,10 +76,52 @@ dispatches, so there is nothing to classify in this task. The package's
 command (`MergeTranslationsOfPermissionsCommand`) and the translation
 loader belong to later tasks.
 
+## Task 101602 (services): deviations
+
+## 5. The repository, criteria and DTO layers collapse into service functions
+
+- **PHP** — `LanguageLineService` delegates to `LanguageLineRepository`,
+  which extends the core `BaseRepository`; the list queries are built from
+  criteria objects (`OrderCriterion`, `EqualCriterion`, `InCriterion`)
+  assembled by `PublicTranslationListCriteriaDto`, and the retrieve endpoint
+  answers `Dto\TranslationDto` objects.
+- **Go** — `api-go/translations/service.go` holds the queries and writes
+  directly over the `LanguageLine` model (`List`, `PublicList`, `Create`,
+  `Update`, `Delete`, `Retrieve`); the criteria become plain query-builder
+  calls (`WhereEq`, `WhereIn`, `OrderBy`/`OrderByDesc` with the
+  `ConstantEnum` defaults) and `TranslationDto` becomes the `Translation`
+  struct. There is no separate repository or criteria layer.
+- **Why** — the house pattern (`api-go/example/service.go`,
+  `api-go/permissions/admin_service.go`): the framework's query builder
+  already provides what the criteria classes express, so the extra layers
+  would carry no behaviour.
+
+## 6. The `__()` merge is reproduced by the Retrieve resolver
+
+- **PHP** — `TranslationService::retrieve` calls `__($key, $replace)`; the
+  `TranslationLoaderManager` merges the converted language files with the
+  tenant's database translations via `array_replace_recursive`, so a database
+  translation overrides a file translation for the same key.
+- **Go** — `Retrieve` reproduces that observable behaviour: it reads the
+  converted language files through `compat.Load` (with the `en` fallback the
+  way `compat.T` falls back), reads `language_lines` at the resolved locale,
+  and lets the database value win. `compat.T` itself still reads only the
+  converted language files; there is no framework translation-loader hook.
+- **Why** — the Go port has no translation-loader registration step; the
+  resolver is the one place that answers translations, so it performs the
+  merge itself. Laravel namespace prefixes (`translation::key`) are stripped
+  for the file lookup while the answer keeps the original key.
+
+## Durable or in-process (task 101602)
+
+The services carry no PHP jobs, queued listeners or `afterResponse`
+dispatches, so there is nothing to classify in this task.
+
 ## Not yet ported
 
 - The `translation-loader.*` and `ulams_translations.*` config keys
   (`api/packages/translations/config/translation-loader.php` and
   `config/config.php`, merged by `UlamsTranslationsServiceProvider`) have no
   Go counterpart yet; task 101606 records how they are replaced.
-- The package's routes, handlers, service and command are later tasks.
+- The package's routes, handlers and command are later tasks; the service
+  layer is ported by task 101602.

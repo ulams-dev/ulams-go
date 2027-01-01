@@ -94,6 +94,25 @@ func T(ctx context.Context, key string, replacements map[string]string) string {
 	return replacePlaceholders(key, replacements)
 }
 
+// Load returns the parsed language file for locale, the way T reads it: the
+// region of a locale never names a language file, so "pl-PL" reads the "pl"
+// files, and a locale without a file yields an empty map. The result is
+// cached; the files are build artifacts that lang:convert writes. Packages
+// that merge file translations with database translations use it to read a
+// whole locale at once, which T's single-key lookup cannot express.
+func Load(locale string) map[string]string {
+	return loadLang(locale)
+}
+
+// Replace fills the ":name" placeholders of line, the way T does: every
+// replacement key also matches its ucfirst (":Name") and upper (":NAME")
+// variants, and the longest placeholder wins at each position. Packages that
+// translate values they did not read from a language file use it to apply
+// the same replacements T applies.
+func Replace(line string, replacements map[string]string) string {
+	return replacePlaceholders(line, replacements)
+}
+
 // lookup returns the translation key holds in one locale's language file.
 func lookup(key, locale string) (string, bool) {
 	lines := loadLang(locale)
