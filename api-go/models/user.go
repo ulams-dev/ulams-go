@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/mail"
 
 	"app/tenancy"
@@ -18,8 +19,8 @@ import (
 // their JSON exposure is the consuming resources' job (the auth package's
 // UserResource, not yet ported); see port/packages/core/deviations.md.
 type User struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 	// Email is nullable in the PHP users table
 	// (string('email', 120)->nullable()): users created through a social
 	// login may hold no email. The migration
@@ -31,7 +32,7 @@ type User struct {
 	// Phone and the columns below complete the PHP users table
 	// (Ulams\Core\Models\User); the migration
 	// 0001_01_01_000007_add_ulams_user_columns adds them.
-	Phone     *string `json:"phone"`
+	Phone *string `json:"phone"`
 	// IsActive carries the PHP column default through db:",default": an
 	// insert that leaves it out gets the database default (true), the way
 	// the PHP users table's boolean default(true) applies.
@@ -46,15 +47,15 @@ type User struct {
 	// token UserService::initProfileDeletion stores and
 	// confirmDeletionProfile verifies. The auth user service reads and
 	// writes it, so the model maps it (task 101303).
-	DeleteUserToken *string `json:"-"`
-	Gender             *int64     `json:"gender"`
-	Age                *int64     `json:"age"`
-	Country            *string    `json:"country"`
-	City               *string    `json:"city"`
-	Street             *string    `json:"street"`
-	Postcode           *string    `json:"postcode"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+	DeleteUserToken *string   `json:"-"`
+	Gender          *int64    `json:"gender"`
+	Age             *int64    `json:"age"`
+	Country         *string   `json:"country"`
+	City            *string   `json:"city"`
+	Street          *string   `json:"street"`
+	Postcode        *string   `json:"postcode"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 	// DeletedAt is the soft-delete column the PHP users table carries
 	// (Ulams\Core\Models\User uses Eloquent's SoftDeletes trait); the
 	// compat package's soft-delete helpers read and write it.
@@ -68,6 +69,15 @@ type User struct {
 	// 0001_01_01_000007_add_ulams_user_columns adds it. See
 	// port/packages/core/deviations.md.
 	OnboardingCompleted bool `json:"onboarding_completed"`
+
+	// AccessToDirectories carries the access_to_directories column the
+	// files package's migration 2022_04_05_120000 adds: the JSON array of
+	// directory paths the user may access (for example ["avatars/1",
+	// "course/5"]). The PHP FileService reads it with json_decode and
+	// writes it back with json_encode; the Go files service reads and
+	// writes it through this field. No endpoint returns it, so it carries
+	// json:"-" (task 101701).
+	AccessToDirectories *db.JSON[[]string] `json:"-"`
 
 	// Roles carries the roles the user holds through the model_has_roles
 	// pivot, the Go counterpart of the PHP User's HasRoles relation

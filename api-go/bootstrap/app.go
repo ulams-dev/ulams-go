@@ -17,6 +17,7 @@ import (
 	"app/database/schema"
 	"app/database/seeders"
 	"app/example"
+	"app/files"
 	"app/identity"
 	"app/jobs"
 	"app/listeners"
@@ -47,7 +48,7 @@ func Options() laravel.Options {
 			m.Proxies = []string{"*"}
 		},
 
-		Packages: []laravel.Package{core.New(), tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New(), tags.New(), pages.New(), bookmarksnotes.New(), settings.New(), ulamsauth.New(), identity.New(), translations.New()},
+		Packages: []laravel.Package{core.New(), tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New(), tags.New(), pages.New(), bookmarksnotes.New(), settings.New(), ulamsauth.New(), identity.New(), translations.New(), files.New()},
 
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,
