@@ -1,0 +1,59 @@
+# Retry hint — the port is complete; three failures remain, all diagnosed
+
+## Current state (verified by the supervisor)
+
+All five test files are written and compile (`go vet ./identity/` is clean). A full
+`go test ./identity/` run (~27 min) shows **53 of the 56 new tests pass**: account_linking
+(18), audit_log (7), isolation (12) and sso_refused (5) are all green. Only **three fail**,
+all in `api-go/identity/provider_admin_api_test.go`. The watchdog cancelled the earlier
+attempts on time — the identity suite takes ~27 min per run — not because the port is wrong.
+
+## Do not rewrite the files
+
+They are complete and mostly correct. Fix the three failures below, verify each with
+`go test -run <TestName> ./identity/` (~4 s each), then run the gate
+`port/gates/go.sh identity` **once** (~27 min, the 40 m timeout is ample), then commit with
+the task's commit message. Do not run the full suite more than once.
+
+## The three failures
+
+1. `TestProviderAdminApiAnAdminCreatesAProviderAndTheSecretIsWriteOnly` (line 164) expects
+   `client_secret_hint == "9f3a1c"` but the handler answers `"3a1c"`. **The handler is
+   correct.** PHP asserts `substr(FakeIdp::CLIENT_SECRET, -4)` (ProviderAdminApiTest.php:44)
+   — the last four characters of `correct-horse-battery-staple-9f3a1c`, i.e. `"3a1c"`. The
+   test hard-coded six characters. Fix the expectation to the last four characters, ideally
+   derived from `identitytest.ClientSecret` rather than hard-coded.
+
+2. `TestProviderAdminApiDeletingAProviderRemovesItsLinksButNotTheAccounts` (line 379) counts
+   0 links after `h.OIDC.SignIn`, wants 1. **Root cause:** `providerAdminTenant` creates the
+   admin as "Ada" `<ada@example.com>` *before* the sign-in, and the fake IdP's default ID
+   token e-mail is also `ada@example.com` (testing/fake_idp.go:258). The AccountResolver
+   therefore finds an existing user and takes the e-mail-link path (`mayLinkByEmail`,
+   account_resolver.go:205), but the harness provider has `TrustEmail: false`
+   (testing/harness.go:349), so the link is refused (`SsoLinkRequired`) and no IdentityLink
+   is created. PHP avoids this: `$this->admin()` uses the User factory's
+   `faker->unique()->safeEmail` (a random address that never collides) and is created
+   *after* `signIn()`. Fix: make the admin's address not collide with `ada@example.com` at
+   sign-in time (e.g. `root@a.test`), or create the admin after the sign-in, so the sign-in
+   takes the JIT path (account_resolver.go step 4) and creates the link. Then confirm the
+   other 13 provider-admin tests still pass (`go test -run TestProviderAdminApi ./identity/`);
+   they do not sign in, and this test's later `findUserByEmail(..., "ada@example.com")`
+   assertion refers to the JIT-created user, not the admin.
+
+3. `TestProviderAdminApiNoSecretReachesTheLogs` (line 696) finds no "OpenID Connect step
+   failed" in the captured logs. **Root cause:** the PHP controller calls `report($e)` on
+   `OidcException|SamlException` before answering the 502 (SsoController.php:88-91), which
+   logs the exception message ("OpenID Connect step failed: <reason>",
+   Exceptions/OidcException.php:35). The Go `Start` handler (handlers_sso.go:120-127) maps
+   the same exceptions to the 502 with `compat.Error` but never logs them. Fix: call
+   `r.Report(oidcErr)` / `r.Report(samlErr)` in that branch — `(*web.Request).Report`
+   (go.laravel.com/web/error.go:383) is the Go equivalent of `report($e)` and writes
+   `err.Error()` to the kernel logger the test injects via `options.Logger`. Record a
+   deviation if the logged shape differs from PHP's.
+
+## Then
+
+Run `port/gates/go.sh identity` once and commit:
+`test(identity): port the provider admin, isolation, account linking and audit tests`.
+Deviation 43 is already recorded in `port/packages/identity/deviations.md` — extend it only
+if a fix changes a deviation it records.

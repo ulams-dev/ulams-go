@@ -74,62 +74,6 @@ func TestSamlExceptionCarriesTheReason(t *testing.T) {
 	}
 }
 
-// TestSsoRefusedExceptionConstructorSetsReasonAndDetail ports
-// tests/Unit/SsoRefusedExceptionQwenTest.php::testConstructorSetsReasonAndDetail.
-func TestSsoRefusedExceptionConstructorSetsReasonAndDetail(t *testing.T) {
-	reason := identity.SsoLinkRequired
-	detail := "specific_detail"
-	exception := identity.NewSsoRefusedException(reason, detail)
-
-	if exception.Reason != reason {
-		t.Errorf("Reason = %q, want %q", exception.Reason, reason)
-	}
-
-	if exception.Detail != detail {
-		t.Errorf("Detail = %q, want %q", exception.Detail, detail)
-	}
-}
-
-// TestSsoRefusedExceptionConstructorSetsMessage ports
-// tests/Unit/SsoRefusedExceptionQwenTest.php::testConstructorSetsMessage.
-func TestSsoRefusedExceptionConstructorSetsMessage(t *testing.T) {
-	reason := identity.SsoEmailRequired
-	exception := identity.NewSsoRefusedException(reason, "")
-
-	if want := "Sign-in refused: " + reason; exception.Error() != want {
-		t.Errorf("Error() = %q, want %q", exception.Error(), want)
-	}
-}
-
-// TestSsoRefusedExceptionConstructorWithEmptyDetail ports
-// tests/Unit/SsoRefusedExceptionQwenTest.php::testConstructorWithEmptyDetail.
-func TestSsoRefusedExceptionConstructorWithEmptyDetail(t *testing.T) {
-	exception := identity.NewSsoRefusedException(identity.SsoEmailUnverified, "")
-
-	if exception.Detail != "" {
-		t.Errorf("Detail = %q, want the empty string", exception.Detail)
-	}
-}
-
-// TestSsoRefusedExceptionConstructorWithNonEmptyDetail ports
-// tests/Unit/SsoRefusedExceptionQwenTest.php::testConstructorWithNonEmptyDetail.
-func TestSsoRefusedExceptionConstructorWithNonEmptyDetail(t *testing.T) {
-	reason := identity.SsoAccountUnavailable
-	detail := "user_not_found"
-	exception := identity.NewSsoRefusedException(reason, detail)
-
-	if exception.Detail != detail {
-		t.Errorf("Detail = %q, want %q", exception.Detail, detail)
-	}
-}
-
-// TestSsoRefusedExceptionConstructorSetsDefaultMessage ports
-// tests/Unit/SsoRefusedExceptionQwenTest.php::testConstructorSetsDefaultMessage.
-func TestSsoRefusedExceptionConstructorSetsDefaultMessage(t *testing.T) {
-	reason := identity.SsoSignupDisabled
-	exception := identity.NewSsoRefusedException(reason, "")
-
-	if want := "Sign-in refused: " + reason; exception.Error() != want {
-		t.Errorf("Error() = %q, want %q", exception.Error(), want)
-	}
-}
+// The SsoRefusedException constructor tests live in
+// sso_refused_exception_test.go, the file task 101429 names for
+// tests/Unit/SsoRefusedExceptionQwenTest.php.

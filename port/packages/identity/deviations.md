@@ -1196,6 +1196,57 @@ deliberate.
   `model_has_roles` pivot the way the production `GroupRoleMapper::userRoleNames`
   reads them; the sorted names are the same fact the PHP assertion asserts.
 
+## 43. The provider admin, isolation, account linking, audit log and SsoRefusedException tests (task 101429)
+
+The provider admin CRUD tests port in `api-go/identity/provider_admin_api_test.go`
+(ProviderAdminApiTest, 14), the package-wide two-tenant isolation test in
+`isolation_test.go` (IsolationTest, 12), the account-linking tests in
+`account_linking_test.go` (AccountLinkingTest, 18), the audit-log tests in
+`audit_log_test.go` (AuditLogTest, 7) and the SsoRefusedException constructor
+tests in `sso_refused_exception_test.go` (SsoRefusedExceptionQwenTest, 5). They
+ride the task 101422 harness, so the SafeHttp fake replaces the PHP
+`identity.http_handler` binding (deviation 37), and they use the registered Go
+tenancy hosts `a.test` and `b.test` where the PHP tests use `localhost`
+(deviation 38). The differences below are deliberate.
+
+- **The audit trigger tests run only on PostgreSQL.** The AuditLogTest
+  exercises the append-only triggers that refuse UPDATE, DELETE and TRUNCATE
+  (`identity_audit_no_change`, `identity_audit_no_truncate`). Those triggers
+  are created by the migration's PostgreSQL-only branch (deviation 2), so the
+  tests that edit, remove or truncate a row and expect the trigger to refuse it
+  skip on any other driver (`auditLogSkipUnlessPgsql`), the PHP
+  `skipUnlessPgsql`. The chain-verification tests — the hash chain, the unknown
+  actions, the hash independence of the key order — run on every driver.
+
+- **The claimed account's password is an unusable random hash, not null.** The
+  PHP AccountLinkingTest asserts a claimed account's password is `null` after
+  the claim drops it. The Go schema declares `users.password` NOT NULL, so
+  `AccountResolver::claim` (task 101406) stores an unusable random hash
+  instead; the ported test asserts the old password no longer works
+  (`hash.Check` is false) and the address turned verified, the same fact the
+  PHP assertion asserts. The pattern is the one the auth package's social
+  service carries (port/packages/auth/deviations.md).
+
+- **The superadmin list is set through the process environment.** The PHP test
+  sets `config(['ulams_auth.superadmins' => [...]])` at runtime. The Go auth
+  package reads `AUTH_SUPERADMIN_EMAIL` into the package globals at
+  registration and carries no runtime setter, so the ported test sets the
+  variable with `t.Setenv` before the client is built; both the client
+  registration and the `tenancytest.TwoTenants` throwaway registration re-read
+  the process environment, so both load the same value (the pattern the auth
+  package's social tests carry).
+
+- **The reported SSO start exception is a single log line, not a full
+  exception dump.** The PHP SsoController reports the `OidcException` or
+  `SamlException` before answering the 502 (`report($e)`), which writes the
+  exception class, message, file and stack trace through the exception
+  handler. The Go `Start` handler calls `(*web.Request).Report` on the same
+  exception, which writes one kernel log line carrying the exception message
+  ("OpenID Connect step failed: <reason>"), the request method and path and
+  the error type. The observable fact the ported test asserts — the failure
+  message reaches the logs — is the same; the shape of the log line is the
+  framework's.
+
 ## Not yet ported
 
 - The full PHPUnit port of the model behaviour and the handler feature tests

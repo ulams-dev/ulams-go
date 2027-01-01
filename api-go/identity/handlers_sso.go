@@ -122,7 +122,14 @@ func Start(r *web.Request) *web.Response {
 		switch {
 		case errors.As(err, &invalidReturn):
 			return compat.Error(invalidReturn.Status, invalidReturn.Message, nil)
-		case errors.As(err, &oidcErr), errors.As(err, &samlErr):
+		case errors.As(err, &oidcErr):
+			// The PHP controller reports the exception before answering
+			// the 502 (SsoController@start), which logs its message.
+			r.Report(oidcErr)
+			return compat.Error(http.StatusBadGateway,
+				compat.T(r.Context(), "The sign-in provider is not available. Try again later.", nil), nil)
+		case errors.As(err, &samlErr):
+			r.Report(samlErr)
 			return compat.Error(http.StatusBadGateway,
 				compat.T(r.Context(), "The sign-in provider is not available. Try again later.", nil), nil)
 		default:
