@@ -306,3 +306,93 @@ this task.
 
 The retrieve and public list endpoints carry no PHP jobs, queued listeners or
 `afterResponse` dispatches, so there is nothing to classify in this task.
+
+## Task 101606 (command and translation loader): deviations
+
+## 17. translations:merge-permissions is a thin wrapper over the lang conversion
+
+- **PHP** — `MergeTranslationsOfPermissionsCommand`
+  (`api/packages/translations/src/Console/Command/MergeTranslationsOfPermissionsCommand.php`)
+  is a synchronous artisan command (`translations:merge-permissions`): it reads
+  the `permissions` translations of every registered translation namespace and
+  merges them into per-language PHP files under
+  `ulams_translations.lang_path` (`lang/<language>/permissions.php`).
+- **Go** — `api-go/translations/commands.go` registers the same command name.
+  The Go command is a full `lang:convert` run: it calls `compat.ConvertLang`
+  over the PHP application's language directories and writes the flat
+  `api-go/lang/<locale>.json` files `compat.T` reads, into the directory
+  `compat.LangDir()` returns. Every permission label from every package (the
+  six `permissions.translation_*` keys included) therefore lands in the lang
+  files, which is the observable outcome the PHP command produces.
+- **Why** — the Go language files are build artifacts the `lang:convert`
+  command already produces (`api-go/commands/lang.go`); regenerating them is
+  the straightforward way to reproduce the merge, and the task accepts either a
+  full `lang:convert` run or a permissions-only merge. The PHP command's
+  per-language PHP output has no Go counterpart because the Go app reads the
+  converted JSON files, not PHP files.
+
+### Durable or in-process (task 101606)
+
+`MergeTranslationsOfPermissionsCommand` is **in-process**: it is a synchronous
+artisan command with no `ShouldQueue`, no queue and no `afterResponse`
+dispatch, so the Go command runs inline (notes §7).
+
+## 18. The Spatie TranslationLoaderManager is replaced by the Retrieve resolver
+
+- **PHP** — `Ulams\Translations\Translations\TranslationLoaderManager` extends
+  Spatie's `TranslationLoaderManager` and overrides `load`: it strips the
+  locale region (`pl-PL` → `pl`), loads the file translations, merges the
+  database translations from `language_lines` (`array_replace_recursive`, the
+  database wins) and falls back gracefully when the table is absent.
+  `translation-loader.translation_loaders` registers
+  `Spatie\TranslationLoader\TranslationLoaders\Db`.
+- **Go** — there is no translation-loader hook in the Go framework, so the
+  package does not build a second loader. The `Retrieve` resolver
+  (`api-go/translations/service.go`, task 101602 entry 6) already reproduces
+  the observable behaviour: it strips the region via `compat.Locale`, reads
+  `language_lines` with a direct query, and prefers a database translation over
+  a file translation. The two PHPUnit loader tests (`TranslationLoaderTest`,
+  `TranslationManagerTest`) are ported against the resolver and a direct
+  `language_lines` lookup (`api-go/translations/loader_test.go`).
+- **Why** — the resolver is the one place that answers translations in the Go
+  port, so it performs the merge itself; a second loader would carry no extra
+  behaviour.
+
+## 19. The ulams_translations.* and translation-loader.* config keys have no Go counterpart
+
+- **PHP** — `ulams_translations.lang_path`, `ulams_translations.languages`
+  (default `['en', 'pl']`) and
+  `ulams_translations.permission_translation_file_name` (`permissions`)
+  (`api/packages/translations/config/config.php`), and
+  `translation-loader.translation_loaders`, `.model` and `.translation_manager`
+  (`api/packages/translations/config/translation-loader.php`).
+- **Go** — none of these keys is ported as config:
+  - `ulams_translations.lang_path` → the compat lang directory
+    (`compat.LangDir()`, the `LANG_PATH` env).
+  - `ulams_translations.languages` and
+    `ulams_translations.permission_translation_file_name` → only the merge
+    command used them; the Go command reads `compat.LangDir()` and converts
+    every locale and group it finds.
+  - `translation-loader.*` → Spatie-specific; replaced by the direct
+    `language_lines` query in the `Retrieve` resolver.
+- **Why** — the Go app resolves the lang directory from compat and the loader
+  from a direct query, so the config keys have nothing to configure.
+
+## 20. The package language files reach the Go app through lang:convert
+
+- **PHP** — `api/packages/translations/resources/lang/{en,pl}/permissions.php`
+  are loaded by the translation loader as the `translations::permissions`
+  namespace.
+- **Go** — the files reach the Go app through `lang:convert`
+  (`api-go/commands/lang.go`, `compat.ConvertLang`), which merges them into the
+  flat `permissions.translation_*` keys of `api-go/lang/<locale>.json`; the
+  translations package does not load them itself.
+- **Why** — the converted JSON files are the single source of file
+  translations in the Go port (task 101602 entry 6).
+
+## Durable or in-process (task 101606)
+
+See entry 17: the package's only PHP command
+(`MergeTranslationsOfPermissionsCommand`) is in-process; the translation loader
+is a synchronous resolver, not a job. There are no queued listeners or
+`afterResponse` dispatches in this task.

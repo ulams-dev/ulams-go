@@ -57,6 +57,7 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	app.API(routes)
 	app.Migrations(migrations.All...)
 	app.Seeders(seeders...)
+	app.Commands(&MergeTranslationsOfPermissions{})
 	permissions.Define(allPermissions...)
 
 	return nil
