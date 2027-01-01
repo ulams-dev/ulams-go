@@ -193,6 +193,7 @@ the application's `*contracts.Registry` service.
 | `Categories` (`Exists`, `Data`) | the categories package | interface; the auth user service and user resources consume it (task 101302), the categories task provides the implementation |
 | `FieldMeta` | — | data struct |
 | `ModelFields` (`FieldTypes`, `ValuesForUser`, `SetValuesForUser`) | the model-fields package | interface; the auth user resources, user service and user-list filter consume it (task 101302), the model-fields task provides the implementation |
+| `Files` (`StorePublicly`) | the files package | interface and provider (`api-go/files`, task 101703); no ported package consumes it yet — the unported packages (topic-types, courses, categories, stationary-events, webinar, cart, consultations) call it once they are ported |
 
 Later package tasks add the interfaces they need (`Courses`, `Files`,
 `Settings`, ...) together with their providers.

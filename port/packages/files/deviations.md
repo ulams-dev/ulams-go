@@ -174,3 +174,95 @@ The files package's `FileService` carries no PHP job, queued listener or
 `afterResponse` dispatch, so the durable/in-process classification of
 notes §7 has nothing to record for this task. The package's
 `EventServiceProvider` belongs to a later task.
+
+## 15. The enums are plain string constants (task 101703)
+
+- **PHP** — `Ulams\Files\Enums\FilePermissionsEnum` and
+  `Ulams\Files\Enums\DirectoryNamesEnum` extend
+  `Ulams\Core\Enums\BasicEnum`
+  (`api/packages/files/src/Enums/*.php`).
+- **Go** — `api-go/files/permissions.go` groups the names as plain string
+  constants: `FilePermissions` reuses the five `permissions.Define`
+  constants the package already declares (`seeders.go`), and
+  `DirectoryNames` carries the four directory names.
+- **Why** — the Go port has no `BasicEnum` base class; plain constants carry
+  the same values, and reusing the declared permission constants keeps one
+  source of truth for the five `file_*` names.
+
+## 16. FileOrStringRule is a validation.Rule (task 101703)
+
+- **PHP** — `Ulams\Files\Rules\FileOrStringRule` implements
+  `Illuminate\Contracts\Validation\Rule` (`passes($attribute, $value)` and
+  `message()`, `api/packages/files/src/Rules/FileOrStringRule.php`).
+- **Go** — `api-go/files/rules.go` implements `validation.Rule`
+  (`Validate(ctx, field)`), the framework's custom-rule contract.
+- **Why** — the framework's rule contract is `validation.Rule`; the failure
+  messages are the PHP ones ("File not exist", "Path must start with
+  :pathPrefix"), the prefix placeholder filled through
+  `validation.Failure.Replace`.
+
+## 17. The contracts.Files interface is added ahead of any consumer (task 101703)
+
+- **Go** — `contracts.Files` (`StorePublicly`, the `GetFilePath` upload
+  branch) is added to `api-go/contracts` and the files package provides it
+  with `contracts.Provide[contracts.Files]` in its `Register`. No ported
+  package calls it yet.
+- **Why** — the task adds the contract ahead of its consumers so the
+  unported packages (topic-types, courses, categories, stationary-events,
+  webinar, cart, consultations) can store uploads through it once they are
+  ported; until then `contracts.Use` answers the missing-provider error and
+  nothing reads it.
+
+## 18. The helpers answer the empty string for the PHP null (task 101703)
+
+- **PHP** — `FileHelper::getFilePath` returns `?string`: `null` for a string
+  the disk does not hold, and for a value that is neither an `UploadedFile`
+  nor a string. `FileHelper::getMimesRule` returns `?string`: `null` when
+  the mimes config is falsy.
+- **Go** — `files.GetFilePath` and `files.GetMimesRule` return `string`; the
+  empty string stands for the PHP null.
+- **Why** — Go has no nullable string return. An empty string is never a
+  valid storage path or mimes rule, so it unambiguously stands for "no
+  value"; callers check `path != ""` / `rule != ""`.
+
+## 19. The files config reads the process environment directly (task 101703)
+
+- **PHP** — `api/packages/files/src/config/files.php` reads
+  `env('FILES_MIMES', ...)` and `env('FILES_MAX_SIZE_MB', 512)`.
+- **Go** — `api-go/files/config.go` reads the process environment with
+  `os.LookupEnv` on every call (the tags package's runtime-config pattern),
+  not the settings package's `*config.Env` threaded through a constructor.
+- **Why** — `GetMimesRule` takes a `context.Context`, and a bare context
+  carries no `*config.Env`; the application exports its `.env` into the
+  process environment at startup (`serve.go`), so `os.LookupEnv` sees the
+  same values PHP's `env()` helper does. A variable set to an empty value
+  falls back to the default, the framework's `config.Env` semantics (an
+  empty value counts as unset); PHP's `env()` would answer the empty
+  string, which its `getMimesRule` turns into `null` and its `(int)` cast
+  turns into `0`. Neither deployment sets the variables to an empty value.
+
+## 20. The slugified filename follows the framework str.Slug (task 101703)
+
+- **PHP** — `FileHelper::getFilePath` stores the upload as
+  `Str::slug(pathinfo($name, PATHINFO_FILENAME)) . '.' .
+  $file->getClientOriginalExtension()`.
+- **Go** — `files.StorePublicly` reuses the FileService's
+  `cleanFilenameString` (`api-go/files/service.go`), the framework
+  `str.Slug` of the filename without its extension joined with the original
+  extension.
+- **Why** — reusing `cleanFilenameString` keeps the helper's stored names
+  identical to the FileService's uploads. The framework `str.Slug` preserves
+  accented Unicode letters ("Café" stays "café"), while PHP's `Str::slug`
+  transliterates them to ASCII, so an accented filename can store a different
+  name than the PHP application would. The common ASCII case matches.
+
+## 21. The file-branch failures are joined, not comma-concatenated (task 101703)
+
+- **PHP** — `FileOrStringRule::isValidFile` concatenates the nested
+  validation messages with `","` into one message.
+- **Go** — `files.FileOrStringRule.validateFile` answers the nested failures
+  joined (`errors.Join`), so the validation engine reports each as a separate
+  message for the field.
+- **Why** — the Go engine reports a field's failures as a list of messages;
+  joining the failures preserves every message. With a single nested rule —
+  the common case — the reported message is identical to the PHP one.

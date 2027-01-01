@@ -48,3 +48,13 @@ standard library, so it adds no Go module.
   httpclienttest fake cannot intercept — for no gain. There is no Go
   dependency. The provider endpoints, scopes and request shapes are the
   Socialite v5 defaults; see `port/packages/auth/deviations.md`.
+
+- **league/flysystem + league/flysystem-aws-s3-v3** (MIT, `api/composer.json`)
+  — the PHP files package stores and reads uploads through Flysystem:
+  `FileHelper::getFilePath` calls `storePubliclyAs` and `Storage::exists`
+  (`api/packages/files/src/Helpers/FileHelper.php`), and the S3 disk comes
+  from `flysystem-aws-s3-v3`. The Go port adds no module for it: the
+  framework's storage (`tenancy.Disk`, `storage.From`, `storage.Disk.Put` /
+  `Exists` / `StoreAs`) and the tenancy package's S3 support (task 101106)
+  are the counterparts. There is no Go dependency; see
+  `port/packages/files/deviations.md`.

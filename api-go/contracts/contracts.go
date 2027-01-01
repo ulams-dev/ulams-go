@@ -28,7 +28,11 @@
 // and how to add an interface — live in port/CONTRACTS.md; read it first.
 package contracts
 
-import "context"
+import (
+	"context"
+
+	"go.laravel.com/web"
+)
 
 // UserRef is the small user reference shared between ported packages: the
 // fields one package needs from a user without importing the users package
@@ -300,4 +304,19 @@ type ModelFields interface {
 	// map does not name is left alone (the PHP ModelFields trait's
 	// updateOrCreate per entry).
 	SetValuesForUser(ctx context.Context, userID int64, values map[string]string) error
+}
+
+// Files is the interface the files package provides and the unported
+// packages (topic-types, courses, categories, stationary-events, webinar,
+// cart, consultations) call: the Go counterpart of the upload branch of
+// Ulams\Files\Helpers\FileHelper::getFilePath
+// (api/packages/files/src/Helpers/FileHelper.php). No ported package calls
+// it yet; the unported ones will once they are ported. The files package
+// provides the implementation with contracts.Provide in its Register.
+type Files interface {
+	// StorePublicly stores the uploaded file on the tenant's disk under
+	// dir with its slugified name and original extension, and answers the
+	// stored path — the GetFilePath upload branch, the PHP
+	// storePubliclyAs call. It answers an error when the disk write fails.
+	StorePublicly(ctx context.Context, file *web.Upload, dir string) (string, error)
 }

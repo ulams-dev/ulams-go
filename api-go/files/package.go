@@ -10,6 +10,7 @@ package files
 import (
 	laravel "go.laravel.com"
 
+	"app/contracts"
 	"app/files/migrations"
 	"app/permissions"
 )
@@ -42,6 +43,13 @@ func (p *Package) Register(app *laravel.Registrar) error {
 		PermissionFileDelete,
 		PermissionFileUpdate,
 	)
+
+	// The contracts.Files implementation, the GetFilePath upload branch, so
+	// the unported packages (topic-types, courses, categories,
+	// stationary-events, webinar, cart, consultations) can store uploads
+	// through the contract once they are ported. No ported package consumes
+	// it yet.
+	contracts.Provide[contracts.Files](app, filesService{})
 
 	return nil
 }
