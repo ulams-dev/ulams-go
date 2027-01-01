@@ -1249,23 +1249,10 @@ tenancy hosts `a.test` and `b.test` where the PHP tests use `localhost`
 
 ## Not yet ported
 
-- The full PHPUnit port of the model behaviour and the handler feature tests
-  (tasks 101423-101429; the harness they build on is ported, task 101422). The SCIM value types — the error
-  type, the discovery documents, the directory queries, the presenter and the
-  user and group mappers — are ported (task 101407). The SCIM filter parser,
-  the filter compiler and the patch applier — the pure algorithms with no
-  routes — are ported (task 101408); their feature tests land with task
-  101428. The SCIM provisioners — the user, group and role provisioners and
-  the SCIM token service — are ported (task 101409); their SCIM handlers and
-  routes land with the HTTP layer tasks. The SCIM controller base and the
-  ScimAuthenticate middleware are ported (task 101415). The SCIM discovery
-  controller and its five routes are ported (task 101416). The seven Users
-  endpoints — the list, the POST search, the single user, the create, the
-  replace, the patch and the destroy — are ported (tasks 101417 and 101418).
-  The seven Groups endpoints — the list, the POST search, the single group,
-  the create, the replace, the patch and the destroy — are ported (tasks
-  101419 and 101420); the full PHPUnit ports of ScimUsersTest and
-  ScimGroupsTest land with task 101428, and ScimDiscoveryAndAuthTest with
-  task 101427.
+- Everything the inventory names is ported: the migrations, models, seeder,
+  the twenty-seven services, the middleware, the two commands and the
+  schedule, all routes, and the full PHPUnit port (tasks 101401-101429; the
+  test-file-by-test-file record is in deviations 37-43 and the review report
+  `port/packages/identity/review.md`).
 - Swagger/OpenAPI annotations: the port has no OpenAPI layer yet; record the
   operationIds under this heading for a future OpenAPI task.
