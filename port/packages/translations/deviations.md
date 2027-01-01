@@ -117,11 +117,66 @@ loader belong to later tasks.
 The services carry no PHP jobs, queued listeners or `afterResponse`
 dispatches, so there is nothing to classify in this task.
 
+## Task 101603 (admin list and show): deviations
+
+## 7. AcceptLanguage lives in the compat package
+
+- **PHP** — `UlamsTranslationsServiceProvider::boot` pushes
+  `TranslateRequest` (`AcceptLanguage` middleware) onto the router, and
+  `api/packages/translations/tests/Middleware/AcceptLanguageTest.php` tests
+  it.
+- **Go** — the middleware is already a global compat middleware
+  (`compat/lang_test.go` covers it); the package does not re-port it.
+- **Why** — the skill's provider-registration mapping: the provider's boot
+  work is either already shared or belongs to another task; re-porting the
+  middleware would register it twice.
+
+## 8. A user without translation_read gets 403, not 404, for a missing id
+
+- **PHP** — `ReadLanguageLineRequest::authorize()`
+  (`api/packages/translations/src/Http/Requests/ReadLanguageLineRequest.php`)
+  runs `LanguageLine::findOrFail($this->route('id'))` before the Gate check,
+  so a user without `translation_read` asking for a missing id gets a 404.
+- **Go** — `permissions.Require(PermissionRead)` answers 403 before the
+  handler loads the row, so the same request answers 403.
+- **Why** — the skill's accepted policy-mapping resolution (pages,
+  bookmarks_notes): the permission middleware cannot run after a model load;
+  the 403-first order is the house pattern.
+
+## 9. LanguageLineAdminResource has no Go resource layer
+
+- **PHP** — `LanguageLineAdminResource`
+  (`api/packages/translations/src/Http/Resources/LanguageLineAdminResource.php`)
+  reshapes the model into `{id, group, key, text, public, created_at,
+  updated_at}`.
+- **Go** — the `LanguageLine` model's json tags are exactly those fields, so
+  the model is the response; there is no resource struct.
+- **Why** — the skill's resource mapping: when the PHP resource copies the
+  model's fields without reshaping, the model's json tags are the response.
+
 ## Not yet ported
 
 - The `translation-loader.*` and `ulams_translations.*` config keys
   (`api/packages/translations/config/translation-loader.php` and
   `config/config.php`, merged by `UlamsTranslationsServiceProvider`) have no
   Go counterpart yet; task 101606 records how they are replaced.
-- The package's routes, handlers and command are later tasks; the service
-  layer is ported by task 101602.
+- The package's command (`MergeTranslationsOfPermissionsCommand`) and the
+  public retrieve/list endpoints are later tasks; the admin list and show
+  endpoints are ported by task 101603, the remaining admin endpoints
+  (store, update, delete) by task 101604, the retrieve and public endpoints
+  by task 101605.
+- The Swagger annotation interfaces
+  (`TranslationAdminApiSwagger`,
+  `api/packages/translations/src/Http/Controllers/Swagger/TranslationAdminApiSwagger.php`)
+  have no OpenAPI layer in the port; their operationIds, for a future
+  OpenAPI task: `admin.translations.get` (GET /api/admin/translations),
+  `admin.translations.post` (POST /api/admin/translations),
+  `admin.translations.by-id.get` (GET /api/admin/translations/{id}),
+  `admin.translations.by-id.put` (PUT /api/admin/translations/{id}),
+  `admin.translations.by-id.delete` (DELETE /api/admin/translations/{id}),
+  `admin.translations.retrieve.post` (POST /api/admin/translations/retrieve).
+
+## Durable or in-process (task 101603)
+
+The admin list and show endpoints carry no PHP jobs, queued listeners or
+`afterResponse` dispatches, so there is nothing to classify in this task.

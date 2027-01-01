@@ -2,9 +2,10 @@
 // (api/packages/translations): the language_lines table — one row per
 // translation group and key, its text holding a JSON object mapping a locale
 // code to the translation — the LanguageLine model, the permission seeder
-// (TranslationsPermissionSeeder, as the translations:permissions seeder) and
-// the permission declarations. This is the data layer every later
-// translations task builds on.
+// (TranslationsPermissionSeeder, as the translations:permissions seeder),
+// the permission declarations, the list and show services behind them and
+// the admin list and show endpoints. The remaining admin endpoints and the
+// public endpoints are later tasks.
 package translations
 
 import (
@@ -49,9 +50,11 @@ func New() *Package {
 
 // Register installs the package's components. Laravel may call it more than
 // once; every call produces the same registrations: the migration list is
-// fixed, the seeder list is fixed and the seeder is idempotent, and
-// permissions.Define deduplicates the names it is given.
+// fixed, the seeder list is fixed and the seeder is idempotent,
+// permissions.Define deduplicates the names it is given, and app.API
+// registers the same route table again.
 func (p *Package) Register(app *laravel.Registrar) error {
+	app.API(routes)
 	app.Migrations(migrations.All...)
 	app.Seeders(seeders...)
 	permissions.Define(allPermissions...)
