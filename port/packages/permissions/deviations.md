@@ -199,6 +199,57 @@ deliberate differences from the PHP application.
   - **Why** — the task decision: no seeder dependency; the section 5 note
     anticipated the declaration when the routes land.
 
+## 7. The delete and update handlers (task 101504)
+
+Task 101504 ports the last two `/api/admin/roles` routes — delete and
+update — with their FormRequest validation, permission checks, error mapping
+and events. The decisions below are deliberate differences from the PHP
+application, or parity worth flagging.
+
+- **The update of the "admin" role answers 404, not 403.**
+  - **PHP** — `PermissionsAdminApiController@delete` catches
+    `AdminRoleException` first and answers `sendError($e->getMessage(), 403)`,
+    but `@update` catches it as a generic `Exception` and answers
+    `sendError($e->getMessage())` — sendError's default status 404. The
+    PHPUnit test (`RolesUpdateTest::testAdminThrowUpdateRole`) asserts the
+    fragment `{"success": false, "message": "Admin role cannot be updated"}`
+    with a 404.
+  - **Go** — `Update` answers `compat.Error(404, err.Error(), nil)` for every
+    service error, `ErrAdminRoleUpdated` included; `Delete` answers 403 for
+    `ErrAdminRoleDeleted` and 404 for everything else, the PHP catch order.
+  - **Why** — parity with the PHP catch order; noted because the asymmetry
+    (403 on delete, 404 on update of the same "admin" role) surprises.
+
+- **The PATCH-creates-the-role quirk is reproduced.**
+  - **PHP** — `PermissionsService::updateRolePermissions` runs
+    `Role::findOrCreate` before `syncPermissions`, so a PATCH on a missing
+    role creates the role and the sync then fails on the unknown permissions
+    (404) — the role stays created. `RolesUpdateTest::testAdminMissingRole`
+    relies on this flow.
+  - **Go** — `UpdateRolePermissions` (task 101502) runs `CreateRole` first
+    the same way; the handler test asserts the role row survives the 404.
+  - **Why** — parity; the quirk is observable through the API.
+
+- **The update handler reads the role back for the event.** PHP dispatches
+  `PermissionRoleChanged` inside the service, which holds the `$role` model;
+  the Go service (`UpdateRolePermissions`) returns the permission views
+  only, so the handler re-reads the role by name and guard after a successful
+  sync and dispatches the event with it. The role exists at that point — the
+  find-or-create created it — and the re-read carries the same data the PHP
+  event would.
+
+- **The events are dispatched in-process from the handlers.** No PHP job,
+  queued listener or `afterResponse` dispatch is involved in these routes:
+  PHP's `event()` helper runs the (empty) listeners synchronously within the
+  request, and the Go handlers dispatch with `event.Dispatch` at the same
+  point — after the write, before the response. Both events are in-process
+  (section 5); a dispatch a crash loses costs nothing.
+
+- **The delete answer carries the boolean `true` under data.** The PHP
+  `sendResponse($deleted)` puts the boolean `true` under data; the Go
+  handler answers `compat.OK(true, "role deleted successfully")`, the same
+  shape.
+
 ### Not yet ported
 
 - **The Swagger operationIds.** The port has no OpenAPI layer yet. The

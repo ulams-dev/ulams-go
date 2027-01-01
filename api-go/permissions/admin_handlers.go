@@ -1,10 +1,12 @@
 package permissions
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 
 	"go.laravel.com/event"
+	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -13,17 +15,15 @@ import (
 	"app/models"
 )
 
-// This file ports three of the five /api/admin/roles routes of the PHP
-// permissions admin API (task 101503): PermissionsAdminApiController@index,
-// @show and @create
+// This file ports the five /api/admin/roles routes of the PHP permissions
+// admin API (tasks 101503 and 101504): PermissionsAdminApiController@index,
+// @show, @create, @delete and @update
 // (api/packages/permissions/src/Http/Controllers/PermissionsAdminApiController.php),
-// with the RoleListingRequest, RoleReadRequest and RoleCreateRequest rules
-// and the Gate::check permission checks the PHP requests' authorize()
-// methods carry (the routes carry them as permissions.Require middleware).
-// The service functions come from task 101502 (admin_service.go); this file
-// only wires them to the routes.
-//
-// The delete and update routes come with task 101504.
+// with the RoleListingRequest, RoleCreateRequest, RoleUpdateRequest and
+// RoleDeleteRequest rules and the Gate::check permission checks the PHP
+// requests' authorize() methods carry (the routes carry them as
+// permissions.Require middleware). The service functions come from task
+// 101502 (admin_service.go); this file only wires them to the routes.
 
 // --- GET api/admin/roles -------------------------------------------------------
 
@@ -181,4 +181,103 @@ func Create(r *web.Request) *web.Response {
 	event.Dispatch(r, PermissionRoleChanged{User: models.CurrentUser(r), Role: role})
 
 	return compat.OK(RoleView{ID: role.ID, Name: role.Name, GuardName: role.GuardName}, "role created successfully")
+}
+
+// --- DELETE api/admin/roles/{name} ------------------------------------------------
+
+// Delete answers DELETE api/admin/roles/{name}, the Go port of
+// PermissionsAdminApiController@delete: the service deletes the role on the
+// guard "api" and returns its data as it was before the deletion, the
+// PermissionRoleRemoved event goes out with the authenticated user and the
+// deleted role's data, and the answer is the boolean true under data in the
+// compat.OK envelope with the "role deleted successfully" message — the PHP
+// sendResponse($deleted) puts the boolean true under data.
+//
+// The error mapping follows the PHP controller's catch order: the
+// AdminRoleException (the "admin" role) is caught first and answered with
+// 403 "Admin role cannot be deleted"; every other exception falls into the
+// generic catch and answers sendError's default 404 — a missing role's
+// *db.NotFoundError included. The event goes out only on success: the
+// PHPUnit test (RolesDeleteTest::testAdminCanNotDeleteRole) asserts it is
+// not dispatched when the role is missing.
+func Delete(r *web.Request) *web.Response {
+	role, err := DeleteRole(r, r.PathValue("name"))
+	if err != nil {
+		if errors.Is(err, ErrAdminRoleDeleted) {
+			return compat.Error(http.StatusForbidden, err.Error(), nil)
+		}
+
+		return compat.Error(http.StatusNotFound, err.Error(), nil)
+	}
+
+	// The PHP service dispatches the event after the delete and before the
+	// response; no listener subscribes to it, so the dispatch is
+	// in-process and its error carries no behaviour.
+	event.Dispatch(r, PermissionRoleRemoved{User: models.CurrentUser(r), Role: role})
+
+	return compat.OK(true, "role deleted successfully")
+}
+
+// --- PATCH api/admin/roles/{name} ------------------------------------------------
+
+// RoleUpdate is the input the update validates into, the Go counterpart of
+// Ulams\Permissions\Http\Requests\RoleUpdateRequest: the permissions array,
+// every element a string. The PHP request's rules carry 'permissions.*' =>
+// ['string'] and no required rule; the PHP request's authorize() checks the
+// Gate against permission_role_update, the route carries the same check as
+// permissions.Require middleware.
+type RoleUpdate struct {
+	Permissions []string `json:"permissions"`
+}
+
+// Rules validates the input the way RoleUpdateRequest::rules does: every
+// element of the permissions array a string. A missing permissions key
+// validates too — the PHP rule list carries no required rule — and the
+// service then syncs the role down to no permissions.
+func (f *RoleUpdate) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Permissions, rule.Each(rule.String)),
+	)
+}
+
+// Update answers PATCH api/admin/roles/{name}, the Go port of
+// PermissionsAdminApiController@update: the service syncs the role's
+// permissions — creating the role first, the PHP find-or-create quirk — the
+// PermissionRoleChanged event goes out with the authenticated user and the
+// role, and the answer is the permission list in the compat.OK envelope
+// with the "role permissions list updated successfully" message.
+//
+// Every failure answers the sendError envelope with its default 404: the
+// PHP update catches the AdminRoleException as a generic Exception, so the
+// "admin" role answers 404 "Admin role cannot be updated", not 403
+// (RolesUpdateTest::testAdminThrowUpdateRole asserts the fragment), and an
+// unknown permission name answers 404 with the spatie message.
+func Update(r *web.Request) *web.Response {
+	form, err := r.Validate[RoleUpdate]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	name := r.PathValue("name")
+
+	views, err := UpdateRolePermissions(r, name, form.Permissions)
+	if err != nil {
+		return compat.Error(http.StatusNotFound, err.Error(), nil)
+	}
+
+	// The PHP service dispatches the event after the sync and before the
+	// response; the Go service returns the permission views only, so the
+	// handler reads the role back — it exists, the find-or-create created
+	// it — and dispatches the event with it.
+	role, err := model.Query[Role]().
+		WhereEq("name", name).
+		WhereEq("guard_name", Guard).
+		First(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	event.Dispatch(r, PermissionRoleChanged{User: models.CurrentUser(r), Role: role})
+
+	return compat.OK(views, "role permissions list updated successfully")
 }

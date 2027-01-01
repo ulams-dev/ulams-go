@@ -16,9 +16,8 @@ import (
 // FormRequests' authorize() methods carry (the Gate::check of the
 // PermissionsPermissionsEnum constants).
 //
-// The member parameter is named "name" so the show handler reads the role
-// name from the path with r.PathValue("name"). The delete and update routes
-// come with task 101504.
+// The member parameter is named "name" so the handlers read the role name
+// from the path with r.PathValue("name").
 //
 // The tenant is already resolved by the time the routes run: the tenancy
 // package's Identify middleware is global, so the routes only add the
@@ -35,4 +34,12 @@ func routes(route *routing.Router, cfg *config.Config) {
 	// POST /api/admin/roles — permission_role_create.
 	route.Middleware(passport.Auth, Require(PermissionRoleCreate)).
 		Post("/admin/roles", Create)
+
+	// DELETE /api/admin/roles/{name} — permission_role_delete.
+	route.Middleware(passport.Auth, Require(PermissionRoleDelete)).
+		Delete("/admin/roles/{name}", Delete)
+
+	// PATCH /api/admin/roles/{name} — permission_role_update.
+	route.Middleware(passport.Auth, Require(PermissionRoleUpdate)).
+		Patch("/admin/roles/{name}", Update)
 }

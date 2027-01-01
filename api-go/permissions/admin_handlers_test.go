@@ -75,9 +75,9 @@ func rolesTenant(t *testing.T, client *laraveltest.Client, tenant *tenancy.Tenan
 	return key
 }
 
-// giveRolesPermissions grants the user the three admin-role permissions the
-// index, show and create routes require, the way the PHP tests'
-// authenticateAsAdmin does through the admin role.
+// giveRolesPermissions grants the user the five admin-role permissions the
+// index, show, create, update and delete routes require, the way the PHP
+// tests' authenticateAsAdmin does through the admin role.
 func giveRolesPermissions(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant, user *models.User) {
 	t.Helper()
 
@@ -85,7 +85,9 @@ func giveRolesPermissions(t *testing.T, client *laraveltest.Client, tenant tenan
 		return permissions.GivePermission(ctx, user,
 			permissions.PermissionRoleList,
 			permissions.PermissionRoleRead,
-			permissions.PermissionRoleCreate)
+			permissions.PermissionRoleCreate,
+			permissions.PermissionRoleUpdate,
+			permissions.PermissionRoleDelete)
 	}); err != nil {
 		t.Fatalf("granting the admin-role permissions: %v", err)
 	}
@@ -224,11 +226,13 @@ func TestAdminCanListReadAndCreateRoles(t *testing.T) {
 	}
 }
 
-// TestRolesGuestsAreUnauthorized ports the three tests' guest cases
+// TestRolesGuestsAreUnauthorized ports the five tests' guest cases
 // (RolesListTest::testGuestCannotListRole,
 // RolesReadTest::testGuestCannotReadRole,
-// RolesCreateTest::testGuestCannotCreateRole): a request without a bearer
-// token gets the 401 the API guard answers.
+// RolesCreateTest::testGuestCannotCreateRole,
+// RolesUpdateTest::testGuestCannotUpdateRole and
+// RolesDeleteTest::testGuestCannotDeleteExistingRole): a request without a
+// bearer token gets the 401 the API guard answers.
 func TestRolesGuestsAreUnauthorized(t *testing.T) {
 	client := tests.New(t)
 	tenancytest.TwoTenants(t, client)
@@ -243,12 +247,20 @@ func TestRolesGuestsAreUnauthorized(t *testing.T) {
 		"name": "no token role",
 	}))
 	anonymousCreate.AssertUnauthorized()
+
+	anonymousDelete := client.Do(apiRequest(http.MethodDelete, "/api/admin/roles/any-role", tenancytest.HostA, "", nil))
+	anonymousDelete.AssertUnauthorized()
+
+	anonymousUpdate := client.Do(apiRequest(http.MethodPatch, "/api/admin/roles/any-role", tenancytest.HostA, "", map[string]any{
+		"permissions": []string{"any"},
+	}))
+	anonymousUpdate.AssertUnauthorized()
 }
 
 // TestRolesUsersWithoutThePermissionGet403 ports
-// RolesCreateTest::testTutorCantCreateRole: a user who lacks the
-// permission gets the 403 the PHP application answers a denied check with,
-// on all three routes.
+// RolesCreateTest::testTutorCantCreateRole and the same check on the other
+// routes: a user who lacks the permission gets the 403 the PHP application
+// answers a denied check with, on all five routes.
 func TestRolesUsersWithoutThePermissionGet403(t *testing.T) {
 	client := tests.New(t)
 	a, _ := tenancytest.TwoTenants(t, client)
@@ -269,6 +281,16 @@ func TestRolesUsersWithoutThePermissionGet403(t *testing.T) {
 	}))
 	deniedCreate.AssertForbidden()
 	deniedCreate.AssertExactJSON(map[string]string{"error": "This action is unauthorized."})
+
+	deniedDelete := client.Do(apiRequest(http.MethodDelete, "/api/admin/roles/any-role", tenancytest.HostA, token, nil))
+	deniedDelete.AssertForbidden()
+	deniedDelete.AssertExactJSON(map[string]string{"error": "This action is unauthorized."})
+
+	deniedUpdate := client.Do(apiRequest(http.MethodPatch, "/api/admin/roles/any-role", tenancytest.HostA, token, map[string]any{
+		"permissions": []string{"any"},
+	}))
+	deniedUpdate.AssertForbidden()
+	deniedUpdate.AssertExactJSON(map[string]string{"error": "This action is unauthorized."})
 }
 
 // TestRoleCreateValidatesItsInput ports
@@ -353,4 +375,358 @@ func TestRolesAreInvisibleAcrossTenants(t *testing.T) {
 	// ...and the show on b's host answers 404.
 	missing := client.Do(apiRequest(http.MethodGet, "/api/admin/roles/tenant-a-only-role", tenancytest.HostB, tokenB, nil))
 	missing.AssertNotFound()
+}
+
+// ---------------------------------------------------------------------------
+// The delete and update routes (task 101504).
+// ---------------------------------------------------------------------------
+
+// TestAdminCanDeleteRole ports RolesDeleteTest::testAdminCanDeleteExistingRole
+// and RolesDeleteTest::testAdminCannotDeleteMissingRole: an authenticated
+// user holding the permission deletes an existing role — the answer is the
+// boolean true under data in the compat.OK envelope, the role is gone from
+// the database and the PermissionRoleRemoved event goes out — and a delete
+// of a missing role answers the sendError 404 without the event.
+func TestAdminCanDeleteRole(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+
+	key := rolesTenant(t, client, &a)
+	user, token := tenantUser(t, client, a, key, "Alice", "alice@a.test", "roles-alice-delete")
+	giveRolesPermissions(t, client, a, &user)
+
+	mustRunInTenant(t, client, a, func(ctx context.Context) error {
+		_, err := seedRole(ctx, "lorem-ipsum-test")
+		return err
+	})
+
+	dispatched := eventtest.New(client)
+
+	// The delete answers 200 with the boolean true under data, the PHP
+	// sendResponse($deleted) shape, and the "role deleted successfully"
+	// message.
+	deleted := client.Do(apiRequest(http.MethodDelete, "/api/admin/roles/lorem-ipsum-test", tenancytest.HostA, token, nil))
+	deleted.AssertOK()
+	deleted.AssertJSONPath("success", true)
+	deleted.AssertJSONPath("data", true)
+	deleted.AssertJSONPath("message", "role deleted successfully")
+
+	// The role is gone from the database.
+	var remaining int
+	mustRunInTenant(t, client, a, func(ctx context.Context) error {
+		var err error
+		remaining, err = model.Query[permissions.Role]().WhereEq("name", "lorem-ipsum-test").Count(ctx)
+		return err
+	})
+	if remaining != 0 {
+		t.Errorf("the deleted role still has %d rows in the database, want 0", remaining)
+	}
+
+	// The PermissionRoleRemoved event carries the authenticated user and
+	// the deleted role's data, the PHP Event::assertDispatched assertion.
+	dispatched.AssertDispatched(func(e permissions.PermissionRoleRemoved) bool {
+		return e.User != nil && e.User.ID == user.ID && e.Role.Name == "lorem-ipsum-test"
+	})
+
+	// A delete of a missing role answers the sendError envelope with the
+	// 404 the PHP sendError's default status carries, and the event is not
+	// dispatched (RolesDeleteTest::testAdminCanNotDeleteRole).
+	missing := client.Do(apiRequest(http.MethodDelete, "/api/admin/roles/lorem-ipsum-test-missing", tenancytest.HostA, token, nil))
+	missing.AssertNotFound()
+
+	decoded := missing.JSON[sendErrorEnvelope]()
+	if decoded.Success {
+		t.Error("the missing role's answer carries success true, want false")
+	}
+	if decoded.Message == "" {
+		t.Error("the missing role's answer carries no message")
+	}
+
+	dispatched.AssertNotDispatched(func(e permissions.PermissionRoleRemoved) bool {
+		return e.Role.Name == "lorem-ipsum-test-missing"
+	})
+}
+
+// TestDeleteOfTheAdminRoleAnswers403 ports
+// RolesDeleteTest::testAdminCannotDeleteAdminRole: the "admin" role answers
+// 403 with the AdminRoleException message — the PHP delete controller
+// catches the AdminRoleException first.
+func TestDeleteOfTheAdminRoleAnswers403(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+
+	key := rolesTenant(t, client, &a)
+	user, token := tenantUser(t, client, a, key, "Alice", "alice@a.test", "roles-alice-delete-admin")
+	giveRolesPermissions(t, client, a, &user)
+
+	admin := client.Do(apiRequest(http.MethodDelete, "/api/admin/roles/admin", tenancytest.HostA, token, nil))
+	admin.AssertForbidden()
+
+	decoded := admin.JSON[sendErrorEnvelope]()
+	if decoded.Success {
+		t.Error("the admin role's answer carries success true, want false")
+	}
+	if decoded.Message != "Admin role cannot be deleted" {
+		t.Errorf("the admin role's answer carries message %q, want %q", decoded.Message, "Admin role cannot be deleted")
+	}
+}
+
+// TestAdminCanUpdateRolePermissions ports
+// RolesUpdateTest::testAdminCanUpdateExistingByName: an authenticated user
+// holding the permission reads a role's permissions, syncs two permissions
+// onto it — the answer is the permission list with the assigned flags and
+// the "role permissions list updated successfully" message — and the
+// PermissionRoleChanged event goes out with the authenticated user and the
+// role.
+func TestAdminCanUpdateRolePermissions(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+
+	key := rolesTenant(t, client, &a)
+	user, token := tenantUser(t, client, a, key, "Alice", "alice@a.test", "roles-alice-update")
+	giveRolesPermissions(t, client, a, &user)
+
+	mustRunInTenant(t, client, a, func(ctx context.Context) error {
+		if _, err := seedRole(ctx, "lorem-ipsum-test"); err != nil {
+			return err
+		}
+		if _, err := seedPermission(ctx, "permission_in"); err != nil {
+			return err
+		}
+		_, err := seedPermission(ctx, "permission_out")
+		return err
+	})
+
+	// The role holds no permission before the update: the PHP
+	// testAdminCanUpdateExistingByName reads the role first and asserts
+	// both assigned flags false.
+	before := client.Do(apiRequest(http.MethodGet, "/api/admin/roles/lorem-ipsum-test", tenancytest.HostA, token, nil))
+	before.AssertOK()
+
+	beforeDecoded := before.JSON[rolePermissionsEnvelope]()
+	beforeByName := make(map[string]permissions.RolePermissionView, len(beforeDecoded.Data))
+	for _, view := range beforeDecoded.Data {
+		beforeByName[view.Name] = view
+	}
+	if in, ok := beforeByName["permission_in"]; ok && in.Assigned {
+		t.Error("permission_in holds no permission but answers assigned true before the update")
+	}
+
+	dispatched := eventtest.New(client)
+
+	// The update answers 200 with the permission list and the "role
+	// permissions list updated successfully" message.
+	updated := client.Do(apiRequest(http.MethodPatch, "/api/admin/roles/lorem-ipsum-test", tenancytest.HostA, token, map[string]any{
+		"permissions": []string{"permission_in", "permission_out"},
+	}))
+	updated.AssertOK()
+	updated.AssertJSONPath("success", true)
+	updated.AssertJSONPath("message", "role permissions list updated successfully")
+
+	decoded := updated.JSON[rolePermissionsEnvelope]()
+	byName := make(map[string]permissions.RolePermissionView, len(decoded.Data))
+	for _, view := range decoded.Data {
+		byName[view.Name] = view
+	}
+
+	in, ok := byName["permission_in"]
+	if !ok {
+		t.Fatalf("the role answers no permission_in: %v", decoded.Data)
+	}
+	if !in.Assigned {
+		t.Error("permission_in is synced but answers assigned false")
+	}
+
+	out, ok := byName["permission_out"]
+	if !ok {
+		t.Fatalf("the role answers no permission_out: %v", decoded.Data)
+	}
+	if !out.Assigned {
+		t.Error("permission_out is synced but answers assigned false")
+	}
+
+	// The PermissionRoleChanged event carries the authenticated user and
+	// the updated role, the PHP Event::assertDispatched assertion.
+	dispatched.AssertDispatched(func(e permissions.PermissionRoleChanged) bool {
+		return e.User != nil && e.User.ID == user.ID && e.Role.Name == "lorem-ipsum-test"
+	})
+}
+
+// TestUpdateWithAnUnknownPermissionAnswers404 ports
+// RolesUpdateTest::testAdminCannotUpdateMissingRole: a sync naming a
+// permission no permissions row carries answers the spatie message with the
+// 404 the PHP sendError's default status carries.
+func TestUpdateWithAnUnknownPermissionAnswers404(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+
+	key := rolesTenant(t, client, &a)
+	user, token := tenantUser(t, client, a, key, "Alice", "alice@a.test", "roles-alice-update-unknown")
+	giveRolesPermissions(t, client, a, &user)
+
+	mustRunInTenant(t, client, a, func(ctx context.Context) error {
+		if _, err := seedRole(ctx, "lorem-ipsum-test"); err != nil {
+			return err
+		}
+		_, err := seedPermission(ctx, "permission_in")
+		return err
+	})
+
+	// permission_out does not exist: the sync fails on it.
+	unknown := client.Do(apiRequest(http.MethodPatch, "/api/admin/roles/lorem-ipsum-test", tenancytest.HostA, token, map[string]any{
+		"permissions": []string{"permission_in", "permission_out"},
+	}))
+	unknown.AssertNotFound()
+
+	decoded := unknown.JSON[sendErrorEnvelope]()
+	if decoded.Success {
+		t.Error("the unknown permission's answer carries success true, want false")
+	}
+	if !strings.Contains(decoded.Message, "There is no permission named `permission_out` for guard `api`.") {
+		t.Errorf("the unknown permission's answer carries message %q, want the spatie message", decoded.Message)
+	}
+}
+
+// TestUpdateOfTheAdminRoleAnswers404 ports
+// RolesUpdateTest::testAdminThrowUpdateRole: the "admin" role answers 404,
+// not 403 — the PHP update catches the AdminRoleException as a generic
+// Exception and answers sendError's default 404 — with the fragment
+// {"success": false, "message": "Admin role cannot be updated"}.
+func TestUpdateOfTheAdminRoleAnswers404(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+
+	key := rolesTenant(t, client, &a)
+	user, token := tenantUser(t, client, a, key, "Alice", "alice@a.test", "roles-alice-update-admin")
+	giveRolesPermissions(t, client, a, &user)
+
+	mustRunInTenant(t, client, a, func(ctx context.Context) error {
+		if _, err := seedRole(ctx, "admin"); err != nil {
+			return err
+		}
+		_, err := seedPermission(ctx, "permission_in")
+		return err
+	})
+
+	admin := client.Do(apiRequest(http.MethodPatch, "/api/admin/roles/admin", tenancytest.HostA, token, map[string]any{
+		"permissions": []string{"permission_in"},
+	}))
+	admin.AssertNotFound()
+
+	decoded := admin.JSON[sendErrorEnvelope]()
+	if decoded.Success {
+		t.Error("the admin role's answer carries success true, want false")
+	}
+	if decoded.Message != "Admin role cannot be updated" {
+		t.Errorf("the admin role's answer carries message %q, want %q", decoded.Message, "Admin role cannot be updated")
+	}
+}
+
+// TestUpdateOfAMissingRoleCreatesItAndAnswers404 ports
+// RolesUpdateTest::testAdminMissingRole: the service creates the role first
+// (find-or-create) and the sync then fails on the unknown permissions, so
+// the answer is 404 — and the role stays created, the PHP quirk the test
+// relies on.
+func TestUpdateOfAMissingRoleCreatesItAndAnswers404(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+
+	key := rolesTenant(t, client, &a)
+	user, token := tenantUser(t, client, a, key, "Alice", "alice@a.test", "roles-alice-update-missing")
+	giveRolesPermissions(t, client, a, &user)
+
+	// Neither permission exists: the find-or-create creates the role and
+	// the sync fails on the unknown permissions.
+	missing := client.Do(apiRequest(http.MethodPatch, "/api/admin/roles/lorem-ipsum-test-missing", tenancytest.HostA, token, map[string]any{
+		"permissions": []string{"permission_in", "permission_out"},
+	}))
+	missing.AssertNotFound()
+
+	// The role stays created even though the sync failed.
+	var created int
+	mustRunInTenant(t, client, a, func(ctx context.Context) error {
+		var err error
+		created, err = model.Query[permissions.Role]().WhereEq("name", "lorem-ipsum-test-missing").Count(ctx)
+		return err
+	})
+	if created != 1 {
+		t.Errorf("the missing role's rows count is %d, want 1: the find-or-create quirk leaves the role created", created)
+	}
+}
+
+// seedSharedRoleData creates the two roles and the two permissions the
+// isolation test needs and assigns permission_in to shared-update.
+func seedSharedRoleData(ctx context.Context) error {
+	if _, err := seedRole(ctx, "shared-delete"); err != nil {
+		return err
+	}
+
+	sharedUpdate, err := seedRole(ctx, "shared-update")
+	if err != nil {
+		return err
+	}
+
+	in, err := seedPermission(ctx, "permission_in")
+	if err != nil {
+		return err
+	}
+	if _, err := seedPermission(ctx, "permission_out"); err != nil {
+		return err
+	}
+
+	return model.Create(ctx, &permissions.RoleHasPermission{ID: in.ID, RoleID: sharedUpdate.ID})
+}
+
+// TestRoleDeleteAndUpdateAreScopedToTenants is the isolation test the
+// delete and update endpoints get: a role deleted on tenant a still exists
+// on tenant b, and a role whose permissions were replaced on tenant a keeps
+// its old list on tenant b.
+func TestRoleDeleteAndUpdateAreScopedToTenants(t *testing.T) {
+	client := tests.New(t)
+	a, b := tenancytest.TwoTenants(t, client)
+
+	keyA := rolesTenant(t, client, &a)
+	userA, tokenA := tenantUser(t, client, a, keyA, "Alice", "alice@a.test", "roles-iso-a")
+	giveRolesPermissions(t, client, a, &userA)
+
+	keyB := rolesTenant(t, client, &b)
+	userB, tokenB := tenantUser(t, client, b, keyB, "Bob", "bob@b.test", "roles-iso-b")
+	giveRolesPermissions(t, client, b, &userB)
+
+	// Both tenants carry the two roles and the two permissions; the
+	// shared-update role holds permission_in on both.
+	mustRunInTenant(t, client, a, seedSharedRoleData)
+	mustRunInTenant(t, client, b, seedSharedRoleData)
+
+	// Replace the shared-update role's permissions on tenant a...
+	updated := client.Do(apiRequest(http.MethodPatch, "/api/admin/roles/shared-update", tenancytest.HostA, tokenA, map[string]any{
+		"permissions": []string{"permission_out"},
+	}))
+	updated.AssertOK()
+
+	// ...and delete the shared-delete role on tenant a.
+	deleted := client.Do(apiRequest(http.MethodDelete, "/api/admin/roles/shared-delete", tenancytest.HostA, tokenA, nil))
+	deleted.AssertOK()
+
+	// The deleted role still exists on tenant b...
+	showB := client.Do(apiRequest(http.MethodGet, "/api/admin/roles/shared-delete", tenancytest.HostB, tokenB, nil))
+	showB.AssertOK()
+
+	// ...and the updated role keeps its old list on tenant b:
+	// permission_in still assigned, permission_out not.
+	showUpdateB := client.Do(apiRequest(http.MethodGet, "/api/admin/roles/shared-update", tenancytest.HostB, tokenB, nil))
+	showUpdateB.AssertOK()
+
+	decoded := showUpdateB.JSON[rolePermissionsEnvelope]()
+	byName := make(map[string]permissions.RolePermissionView, len(decoded.Data))
+	for _, view := range decoded.Data {
+		byName[view.Name] = view
+	}
+
+	if in := byName["permission_in"]; !in.Assigned {
+		t.Error("tenant b's shared-update role lost permission_in, want it still assigned")
+	}
+	if out := byName["permission_out"]; out.Assigned {
+		t.Error("tenant b's shared-update role gained permission_out, want it unassigned")
+	}
 }
