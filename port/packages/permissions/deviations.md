@@ -96,3 +96,63 @@ The admin service (task 101502) therefore reads the `name`, `order_by` and
 (`compat.Order`, `compat.Paginated`) plus plain query builders instead of
 core's `OrderDto`, `CriteriaDto` and `LikeCriterion`. No `contracts`
 interface is needed by this package: it calls no other ported package.
+
+## 5. The admin service (task 101502)
+
+- **`AdminRoleException` → Go sentinel errors.** PHP's
+  `Ulams\Permissions\Exceptions\AdminRoleException` becomes the sentinels
+  `permissions.ErrAdminRoleDeleted` ("Admin role cannot be deleted") and
+  `permissions.ErrAdminRoleUpdated` ("Admin role cannot be updated"). The
+  handler tasks map them onto the statuses the PHP controller answers: 403
+  for the delete (its `catch (AdminRoleException)` first) and 404 for the
+  update (its generic `catch (Exception)` answers sendError's default 404).
+- **The events are dispatched from the handlers, not the service.** PHP
+  dispatches `PermissionRoleChanged` in the create controller and in the
+  update service, and `PermissionRoleRemoved` in the delete service. The Go
+  service functions (`CreateRole`, `UpdateRolePermissions`, `DeleteRole`)
+  return the data and the handler tasks (101503/101504) dispatch both events
+  with `event.Dispatch` and `models.CurrentUser`. Same events, same payloads
+  (`PermissionRoleChanged{User, Role}` / `PermissionRoleRemoved{User, Role}`,
+  the Go counterparts of the PHP base event's user and role properties), same
+  timing within the request.
+- **The events are in-process.** No listener subscribes to either event
+  anywhere in the PHP application, so the dispatches are fast notifications
+  whose loss on a crash costs nothing: `laravel.Listen` kind, no queue.
+- **core's `OrderDto`, `CriteriaDto` and `LikeCriterion` are not used.**
+  `app/permissions` cannot import `app/core` (cycle: core imports
+  app/permissions). The service takes the parsed filter (`nameFilter *string`)
+  and the parsed order (`orderBy`, `order` — the handler validates and parses
+  them with `compat.Order`) and applies them with the framework's query
+  builder: `WhereLike("name", "%"+value+"%", false)` for the contains filter
+  (the `LikeCriterion` semantics, case-insensitive like core's port) and
+  `OrderBy`/`OrderByDesc` for the order, applied only for the "name" and "id"
+  columns the PHP `RoleListingRequest` allows.
+- **The dead second `return $permission;` is skipped.**
+  `PermissionsService::rolePermissions` carries an unreachable
+  `return $permission;` after the mapped return
+  (api/packages/permissions/src/Services/PermissionsService.php:45); the Go
+  port has the single return.
+- **The unknown-permission error is a typed error.** Spatie's
+  `PermissionDoesNotExist` ("There is no permission named `<name>` for guard
+  `<guard>`.") becomes `permissions.PermissionDoesNotExistError`, which
+  carries the message and `StatusCode() 404`, the status the PHP controller's
+  generic catch answers (sendError's default). The handler tasks answer the
+  sendError envelope with the same message and 404.
+- **`ListRoles` answers page 1.** PHP's `paginate()` reads the page number
+  from the request's `page` parameter; the task's service signature
+  (`ListRoles(ctx, nameFilter, orderBy, order)`) carries no page parameter,
+  so the service paginates with `pagination.Page{Number: 1, Size:
+  compat.DefaultPerPage}` — the default page size 15 the PHP `paginate()`
+  uses. The PHP feature tests never request a page beyond the first.
+- **The sync runs in one transaction.** `UpdateRolePermissions` deletes the
+  role's `role_has_permissions` rows and inserts one per resolved permission
+  inside `db.Transaction`, so a failed insert cannot leave the role without
+  its permissions. PHP's `syncPermissions` gives and revokes without an
+  explicit transaction around the pair; the outcome the API answers is the
+  same.
+- **The six permission-name constants** (`PermissionRoleManage`,
+  `PermissionRoleList`, `PermissionRoleRead`, `PermissionRoleCreate`,
+  `PermissionRoleUpdate`, `PermissionRoleDelete`, the port of
+  `PermissionsPermissionsEnum`) are declared in `admin_service.go`; the
+  handler tasks pass them to `permissions.Require` and the package declares
+  them with `Define` when its routes land.
