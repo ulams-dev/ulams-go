@@ -18,6 +18,17 @@ import (
 	"app/permissions"
 )
 
+// filesListeners lists the files package's event listeners, registered with
+// app.Listeners. The PHP EventServiceProvider
+// (api/packages/files/src/Providers/EventServiceProvider.php) maps seven
+// events to closure listeners that add or remove an access_to_directories
+// entry on a user. listeners.go fills this list with laravel.Listen
+// entries; all seven are in-process (the classification is recorded in
+// port/packages/files/deviations.md), and only the AccountConfirmed
+// listener registers until the courses, webinar and stationary-events
+// packages land with their event types.
+var filesListeners []laravel.Listener
+
 // Package installs the files package: its migration, its seeder and its
 // permission declarations.
 type Package struct{}
@@ -55,6 +66,13 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// through the contract once they are ported. No ported package consumes
 	// it yet.
 	contracts.Provide[contracts.Files](app, filesService{})
+
+	// The package's event listeners (listeners.go): the AccountConfirmed
+	// listener that grants the confirmed user access to their avatars
+	// directory. The six listeners whose events belong to the unported
+	// courses, webinar and stationary-events packages register when those
+	// packages land.
+	app.Listeners(filesListeners...)
 
 	return nil
 }

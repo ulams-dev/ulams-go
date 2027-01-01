@@ -445,3 +445,61 @@ deviation 29). The files package's `EventServiceProvider` listens to
 events of other packages (account confirmed, tutor and author assignment)
 to create directories; those listeners belong to the packages that fire
 the events, not to the file endpoints.
+
+## 39. The seven listeners are in-process (task 101706)
+
+The PHP `EventServiceProvider`
+(`api/packages/files/src/Providers/EventServiceProvider.php`) registers
+seven closure listeners with plain `Event::listen`; each is a synchronous
+closure, a fast database update, no `tries`/`backoff`. All seven are
+**in-process** (notes §7): the Go port registers them with
+`laravel.Listen` (after the response), no queue. One line per listener:
+
+- `AccountConfirmed` closure listener — in-process — synchronous PHP
+  closure, one `access_to_directories` update, no external effect.
+- `CourseTutorAssigned` closure listener — in-process — synchronous PHP
+  closure, one `access_to_directories` update, no external effect.
+- `CourseTutorUnassigned` closure listener — in-process — synchronous PHP
+  closure, one `access_to_directories` update, no external effect.
+- `WebinarTrainerAssigned` closure listener — in-process — synchronous PHP
+  closure, one `access_to_directories` update, no external effect.
+- `WebinarTrainerUnassigned` closure listener — in-process — synchronous PHP
+  closure, one `access_to_directories` update, no external effect.
+- `StationaryEventAuthorAssigned` closure listener — in-process —
+  synchronous PHP closure, one `access_to_directories` update, no external
+  effect.
+- `StationaryEventAuthorUnassigned` closure listener — in-process —
+  synchronous PHP closure, one `access_to_directories` update, no external
+  effect.
+
+## 40. The six listeners whose events are not ported yet (task 101706)
+
+Only the `AccountConfirmed` listener registers today (`api-go/files/
+listeners.go`); its event lives in `api-go/auth`. The six listeners whose
+events belong to packages that are not ported yet stay as commented stubs
+in `listeners.go`, naming the event and the directory path; their tests
+land with the packages that provide the events:
+
+- `Ulams\Courses\Events\CourseTutorAssigned` (add `course/<courseId>`) and
+  `Ulams\Courses\Events\CourseTutorUnassigned` (remove `course/<courseId>`)
+  — not yet ported; the courses package provides the events.
+- `Ulams\Webinar\Events\WebinarTrainerAssigned` (add `webinar/<webinarId>`)
+  and `Ulams\Webinar\Events\WebinarTrainerUnassigned` (remove
+  `webinar/<webinarId>`) — not yet ported; the webinar package provides
+  the events.
+- `Ulams\StationaryEvents\Events\StationaryEventAuthorAssigned` (add
+  `stationary-events/<id>`) and
+  `Ulams\StationaryEvents\Events\StationaryEventAuthorUnassigned` (remove
+  `stationary-events/<id>`) — not yet ported; the stationary-events
+  package provides the events.
+
+## 41. The files → app/auth import exception (task 101706)
+
+- **Go** — the files package's `AccountConfirmed` listener imports
+  `app/auth` for the `AccountConfirmed` event type, an exception to the
+  default import rule (port/CONTRACTS.md lists it).
+- **Why** — the event type lives in the auth package and auth imports no
+  files code, so no cycle; the identity package already imports
+  `app/auth` the same way. The PHP listener imports
+  `Ulams\Auth\Events\AccountConfirmed` directly, so the import mirrors
+  the PHP dependency graph.
