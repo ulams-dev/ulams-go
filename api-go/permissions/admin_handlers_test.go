@@ -486,9 +486,13 @@ func TestDeleteOfTheAdminRoleAnswers403(t *testing.T) {
 // RolesUpdateTest::testAdminCanUpdateExistingByName: an authenticated user
 // holding the permission reads a role's permissions, syncs two permissions
 // onto it — the answer is the permission list with the assigned flags and
-// the "role permissions list updated successfully" message — and the
+// the "role permissions list updated successfully" message — the
 // PermissionRoleChanged event goes out with the authenticated user and the
-// role.
+// role, and the role's role_has_permissions rows carry exactly the two
+// permissions after the sync. The PHP test's post-patch assigned
+// assertions reuse the objects fetched before the patch (stale, trivially
+// true); the database-state assertion is the meaningful counterpart
+// (deviations.md section 11).
 func TestAdminCanUpdateRolePermissions(t *testing.T) {
 	client := tests.New(t)
 	a, _ := tenancytest.TwoTenants(t, client)
@@ -497,20 +501,34 @@ func TestAdminCanUpdateRolePermissions(t *testing.T) {
 	user, token := tenantUser(t, client, a, key, "Alice", "alice@a.test", "roles-alice-update")
 	giveRolesPermissions(t, client, a, &user)
 
+	var roleID, inID, outID int64
 	mustRunInTenant(t, client, a, func(ctx context.Context) error {
-		if _, err := seedRole(ctx, "lorem-ipsum-test"); err != nil {
+		role, err := seedRole(ctx, "lorem-ipsum-test")
+		if err != nil {
 			return err
 		}
-		if _, err := seedPermission(ctx, "permission_in"); err != nil {
+		roleID = role.ID
+
+		in, err := seedPermission(ctx, "permission_in")
+		if err != nil {
 			return err
 		}
-		_, err := seedPermission(ctx, "permission_out")
-		return err
+		inID = in.ID
+
+		out, err := seedPermission(ctx, "permission_out")
+		if err != nil {
+			return err
+		}
+		outID = out.ID
+
+		return nil
 	})
 
 	// The role holds no permission before the update: the PHP
 	// testAdminCanUpdateExistingByName reads the role first and asserts
-	// both assigned flags false.
+	// both assigned flags false. The PHP findPermissionByName fails the
+	// test when a permission is missing from the answer, so the Go test
+	// requires both to be present.
 	before := client.Do(apiRequest(http.MethodGet, "/api/admin/roles/lorem-ipsum-test", tenancytest.HostA, token, nil))
 	before.AssertOK()
 
@@ -519,8 +537,14 @@ func TestAdminCanUpdateRolePermissions(t *testing.T) {
 	for _, view := range beforeDecoded.Data {
 		beforeByName[view.Name] = view
 	}
-	if in, ok := beforeByName["permission_in"]; ok && in.Assigned {
-		t.Error("permission_in holds no permission but answers assigned true before the update")
+	for _, name := range []string{"permission_in", "permission_out"} {
+		view, ok := beforeByName[name]
+		if !ok {
+			t.Fatalf("the role answers no %s before the update: %v", name, beforeDecoded.Data)
+		}
+		if view.Assigned {
+			t.Errorf("%s holds no permission but answers assigned true before the update", name)
+		}
 	}
 
 	dispatched := eventtest.New(client)
@@ -561,6 +585,26 @@ func TestAdminCanUpdateRolePermissions(t *testing.T) {
 	dispatched.AssertDispatched(func(e permissions.PermissionRoleChanged) bool {
 		return e.User != nil && e.User.ID == user.ID && e.Role.Name == "lorem-ipsum-test"
 	})
+
+	// The database state after the sync: the role carries exactly the two
+	// permissions the PATCH named, no others. This is the meaningful
+	// counterpart of the PHP test's post-patch assigned assertions, which
+	// reuse the objects fetched before the patch.
+	var granted []int64
+	mustRunInTenant(t, client, a, func(ctx context.Context) error {
+		rows, err := model.Query[permissions.RoleHasPermission]().WhereEq("role_id", roleID).Get(ctx)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			granted = append(granted, row.ID)
+		}
+		return nil
+	})
+	slices.Sort(granted)
+	if !slices.Equal(granted, []int64{inID, outID}) {
+		t.Errorf("the role carries permissions %v after the sync, want [%d %d]", granted, inID, outID)
+	}
 }
 
 // TestUpdateWithAnUnknownPermissionAnswers404 ports

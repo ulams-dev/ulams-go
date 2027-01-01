@@ -445,3 +445,61 @@ count of 10 test methods is verified against the three PHP files.
   recorded in section 6; the PHP test asserts the status only, and the Go
   test (`TestShowOfAMissingRoleAnswersTheSendError404`) asserts the status
   and the sendError envelope shape, not the exact message text.
+
+## 11. The roles update and delete feature tests (task 101508)
+
+Task 101508 ports the PHPUnit feature tests for the roles update and delete
+endpoints — the ten test methods of `RolesUpdateTest` (5) and
+`RolesDeleteTest` (5) (api/packages/permissions/tests/Api/) — as Go feature
+tests. The inventory count of 10 test methods is verified against the two
+PHP files. Nine of the ten methods already landed with task 101504 in
+`admin_handlers_test.go` (`TestAdminCanUpdateRolePermissions` ports
+testAdminCanUpdateExistingByName;
+`TestUpdateWithAnUnknownPermissionAnswers404` ports
+testAdminCannotUpdateMissingRole; `TestUpdateOfTheAdminRoleAnswers404`
+ports testAdminThrowUpdateRole;
+`TestUpdateOfAMissingRoleCreatesItAndAnswers404` ports testAdminMissingRole;
+`TestAdminCanDeleteRole` ports testAdminCanDeleteExistingRole;
+`TestDeleteOfTheAdminRoleAnswers403` ports testAdminCannotDeleteAdminRole;
+`TestRolesGuestsAreUnauthorized` ports the two guest cases). This task
+extends `TestAdminCanUpdateRolePermissions` with the direct database-state
+assertion the task names and records the test-shape deviations below. The
+two-tenant isolation test (`TestRoleDeleteAndUpdateAreScopedToTenants`,
+task 101504) already covers these endpoints and stays as it is.
+
+- **The stale-object quirk of the update test is not ported; the meaningful
+  assertions are.**
+  - **PHP** — `RolesUpdateTest::testAdminCanUpdateExistingByName` fetches
+    the two permission views before the PATCH (`$per1`, `$per2`), asserts
+    both `assigned === false`, PATCHes, and then asserts the same two
+    objects again — the objects fetched before the patch, so the post-patch
+    assertions are stale and trivially true.
+  - **Go** — `TestAdminCanUpdateRolePermissions` asserts the pre-update
+    answer (both permissions present, both unassigned — the PHP
+    findPermissionByName fails on a missing permission, so the Go test
+    requires both present), the 200 answer with the updated permission list
+    (both assigned), the `PermissionRoleChanged` event, and the database
+    state after the sync: the role's `role_has_permissions` rows are
+    exactly permission_in and permission_out.
+  - **Why** — the stale assertions carry no information; the post-patch
+    response and the database state prove the sync ran.
+
+- **The two near-identical missing-role delete tests are merged.**
+  - **PHP** — `RolesDeleteTest` carries `testAdminCanNotDeleteRole` (404 +
+    `Event::assertNotDispatched`) and `testAdminCannotDeleteMissingRole`
+    (404 only) for the same case: a delete of a role that does not exist.
+  - **Go** — `TestAdminCanDeleteRole` covers both in its second half: the
+    delete of `lorem-ipsum-test-missing` answers the sendError 404 and the
+    `PermissionRoleRemoved` event is not dispatched for it.
+  - **Why** — the two PHP tests assert the same status for the same
+    request; the Go test keeps the stronger assertion set (404 + no event).
+
+- **The guest cases are merged into `TestRolesGuestsAreUnauthorized`.**
+  - **PHP** — `RolesUpdateTest::testGuestCannotUpdateRole` and
+    `RolesDeleteTest::testGuestCannotDeleteExistingRole` each send one
+    unauthenticated request and assert 401.
+  - **Go** — `TestRolesGuestsAreUnauthorized` (task 101503) sends the
+    unauthenticated PATCH and DELETE and asserts 401 on both, the way it
+    already does for the index, show and create routes (section 10).
+  - **Why** — one test per guard behaviour across the five routes, the
+    shape the earlier guest merge already uses.
