@@ -28,6 +28,7 @@ import (
 	"app/settings"
 	"app/tags"
 	"app/tenancy"
+	"app/translations"
 )
 
 func Options() laravel.Options {
@@ -46,7 +47,7 @@ func Options() laravel.Options {
 			m.Proxies = []string{"*"}
 		},
 
-		Packages: []laravel.Package{core.New(), tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New(), tags.New(), pages.New(), bookmarksnotes.New(), settings.New(), ulamsauth.New(), identity.New()},
+		Packages: []laravel.Package{core.New(), tenancy.New(), permissions.New(), compat.New(), contracts.New(), example.New(), tags.New(), pages.New(), bookmarksnotes.New(), settings.New(), ulamsauth.New(), identity.New(), translations.New()},
 
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,
