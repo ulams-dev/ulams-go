@@ -46,12 +46,29 @@ func New() *Package {
 	return &Package{}
 }
 
-// Register installs the package's migrations, command and the cross-package
-// sync contract. Laravel may call it more than once; every call produces the
-// same registrations.
+// Register installs the package's migrations, command, admin API routes,
+// permission declarations and the cross-package sync contract. Laravel may
+// call it more than once; every call produces the same registrations.
 func (p *Package) Register(app *laravel.Registrar) error {
+	app.API(routes)
 	app.Migrations(migrations.All...)
 	app.Commands(&SyncPermissions{})
+
+	// The six admin-role permissions the admin API's routes require, the
+	// names the PHP PermissionTableSeeder
+	// (api/packages/permissions/database/seeders/PermissionTableSeeder.php)
+	// seeds with Permission::findOrCreate. Declaring them here lets the
+	// permissions:sync command insert the missing ones into the tenant
+	// databases; Define deduplicates, so repeated registrations record
+	// them once.
+	Define(
+		PermissionRoleManage,
+		PermissionRoleList,
+		PermissionRoleRead,
+		PermissionRoleCreate,
+		PermissionRoleUpdate,
+		PermissionRoleDelete,
+	)
 	// The tenancy provisioner's permissions step reaches the tenant sync
 	// through this contract: the permissions package imports tenancy, so
 	// tenancy cannot import it back (port/CONTRACTS.md).

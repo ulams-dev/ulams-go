@@ -156,3 +156,56 @@ interface is needed by this package: it calls no other ported package.
   `PermissionsPermissionsEnum`) are declared in `admin_service.go`; the
   handler tasks pass them to `permissions.Require` and the package declares
   them with `Define` when its routes land.
+
+## 6. The admin API handlers (task 101503)
+
+Task 101503 ports three of the five `/api/admin/roles` routes — index, show
+and create — with their FormRequest validation, permission checks, response
+envelopes and the `PermissionRoleChanged` event. The decisions below are
+deliberate differences from the PHP application.
+
+- **The create endpoint answers 200, not 201, for a newly created role.**
+  - **PHP** — `RoleResource::__construct`
+    (api/packages/permissions/src/Http/Resources/RoleResource.php) never
+    calls the parent constructor, so `sendResponseForResource` sees a null
+    `$resource->resource`, never `wasRecentlyCreated`, and always answers
+    200. The PHPUnit test (`RolesCreateTest::testAdminCanCreateRole`)
+    asserts 200.
+  - **Go** — `Create` answers `compat.OK(view, "role created successfully")`
+    with the default 200 status; the example package's 201 pattern does not
+    apply here.
+  - **Why** — parity with the PHP quirk.
+
+- **The 404 message for a missing role is the Go error text.**
+  - **PHP** — `PermissionsAdminApiController@show` catches the exception the
+    role lookup raises and answers `sendError($e->getMessage())`: Laravel's
+    "No query results for model [Spatie\Permission\Models\Role] …".
+  - **Go** — `Show` answers `compat.Error(404, err.Error(), nil)` with the
+    framework's `*db.NotFoundError` text.
+  - **Why** — the PHPUnit test (`RolesReadTest::testAdminMissingRole`)
+    asserts the status only; the sendError envelope shape
+    (`{"success": false, "message": ...}`) is kept.
+
+- **The six permission names are declared with `Define`, not a seeder.**
+  - **PHP** — `PermissionTableSeeder`
+    (api/packages/permissions/database/seeders/PermissionTableSeeder.php)
+    seeds the six `permission_role_*` names with `Permission::findOrCreate`
+    and grants them all to the admin role.
+  - **Go** — `Package.Register` declares the six constants of
+    `admin_service.go` with `Define`, so `permissions:sync` inserts the
+    missing ones into the tenant databases. The seeder's admin-role grant
+    has no Go seeder yet; the task's tests grant the permissions directly
+    with `GivePermission`, the house pattern.
+  - **Why** — the task decision: no seeder dependency; the section 5 note
+    anticipated the declaration when the routes land.
+
+### Not yet ported
+
+- **The Swagger operationIds.** The port has no OpenAPI layer yet. The
+  `@OA` annotations of `PermissionsAdminApiContract`
+  (api/packages/permissions/src/Http/Controllers/Contracts/PermissionsAdminApiContract.php)
+  carry the operationIds `admin.roles.get` (GET /api/admin/roles),
+  `admin.roles.by-name.get` (GET /api/admin/roles/{name}) and `roles.create`
+  (POST /api/admin/roles) for the routes task 101503 ports, and
+  `roles.update` (PATCH) and `roles.delete` (DELETE) for the routes task
+  101504 ports. A future OpenAPI task must carry all five.
