@@ -25,6 +25,10 @@ wait_for_model() {
 
 age() { echo $(( $(date +%s) - $(stat -c %Y "$1" 2>/dev/null || echo 0) )); }
 
+# A Go test binary or `go test` is running: a gate or the full suite takes longer than NOWRITE_S as the
+# port grows, and it changes no repo file while it runs. STALL_S and MAX_ITEM_S still apply.
+testing() { pgrep -f -- 'go test |\.test -test\.' >/dev/null; }
+
 # Seconds since the last change by the worker or a gate. The watchdog's own files do not count.
 idle_age() {
   local t
@@ -79,7 +83,7 @@ while true; do
       $D log "$sid" "port/logs/orch.$n.log"
       ia=$(idle_age); ca=$(code_age); wa=$(age port/state/item.started)
       if [ "$ia" -gt "$STALL_S" ] || [ "$wa" -gt "$MAX_ITEM_S" ] \
-         || { [ "$ca" -gt "$NOWRITE_S" ] && [ "$wa" -gt "$NOWRITE_S" ]; }; then
+         || { [ "$ca" -gt "$NOWRITE_S" ] && [ "$wa" -gt "$NOWRITE_S" ] && ! testing; }; then
         log "orchestrator $n stopped: no file change for ${ia}s, no repo change for ${ca}s, work item running ${wa}s; cancelling"
         $D close "$sid"; sleep 10
         start_orchestrator
