@@ -180,3 +180,79 @@ dispatches, so there is nothing to classify in this task.
 
 The admin list and show endpoints carry no PHP jobs, queued listeners or
 `afterResponse` dispatches, so there is nothing to classify in this task.
+
+## Task 101604 (admin create, update and delete): deviations
+
+## 10. A user without the write permission gets 403, not 404, for a missing id
+
+- **PHP** — `UpdateLanguageLineRequest::authorize()` and
+  `DeleteLanguageLineRequest::authorize()`
+  (`api/packages/translations/src/Http/Requests/UpdateLanguageLineRequest.php`
+  and `DeleteLanguageLineRequest.php`) run
+  `LanguageLine::findOrFail($this->route('id'))` before the Gate check, so a
+  user without the permission asking for a missing id gets a 404.
+- **Go** — `permissions.Require(PermissionUpdate)` and
+  `permissions.Require(PermissionDelete)` answer 403 before the handler loads
+  the row, so the same request answers 403.
+- **Why** — the skill's accepted policy-mapping resolution (task 101603's
+  entry 8, pages, bookmarks_notes): the permission middleware cannot run
+  after a model load; the 403-first order is the house pattern.
+
+## 11. The delete failure path answers the sendError 404 in the handler
+
+- **PHP** — `TranslationAdminApiController::delete` calls
+  `LanguageLineService::delete`, which returns the repository result; when it
+  is falsy the controller answers `sendError(__('Error while deleting a
+  language line'))`, the sendError envelope with the 404 default status.
+- **Go** — the `Delete` service reports whether a row was deleted
+  (`model.Delete` answers a `*db.NotFoundError` when the row is already
+  gone); the `Destroy` handler answers `compat.Error(404, "Error while
+  deleting a language line", nil)` when the service reports false. The
+  handler loads the row with `model.FromRoute` first, so the false path only
+  fires on a row that vanished between the load and the delete.
+- **Why** — the task's specified shape; the Go service has no repository
+  whose result could be null the way the PHP one can.
+
+## 12. The service's update function is named UpdateLine
+
+- **PHP** — `LanguageLineService::update`.
+- **Go** — `translations.UpdateLine` (service.go), not `Update`: the package
+  also declares the `Update` HTTP handler, and Go forbids two functions with
+  the same name in one package. The example package resolves the same
+  collision with the `Note` suffix (`UpdateNote`).
+- **Why** — a naming collision, not a behaviour change; the handler merges
+  the request's present fields over the row's current values and the service
+  writes only the columns that differ, the way the PHP repository writes the
+  dirty attributes.
+
+## 13. The update key-uniqueness check reads the request's group
+
+- **PHP** — `UpdateLanguageLineRequest`'s unique rule is
+  `unique:language_lines,key,<id>,id,group,<group>` with `<group>` taken from
+  `$this->input('group')`; when the request carries no group the rule
+  compares against an empty group value, which matches no row, so the check
+  passes.
+- **Go** — `UpdateLanguageLine.Rules` expresses the same rule with
+  `model.Unique[LanguageLine]("key").Where("group", f.Group.Value).Ignore(id)`;
+  when the request carries no group, `f.Group.Value` is empty and the check
+  passes the same way.
+- **Why** — parity, recorded because the check's group source is a request
+  input rather than the row's stored group: updating a key without sending
+  the group skips the uniqueness check, exactly as PHP does.
+
+## 14. The public field accepts only JSON booleans
+
+- **PHP** — the `public` field's `boolean` rule accepts `true`, `false`, `1`,
+  `0`, `"1"`, `"0"`, `"true"`, `"false"`, `"on"`, `"off"`, `"yes"`, `"no"`.
+- **Go** — the input struct's `bool`/`validation.Sometimes[bool]` field
+  accepts the JSON booleans `true` and `false`; any other JSON value fails
+  the request binding before validation runs.
+- **Why** — the Go field types enforce the shape (the validation-and-input
+  skill); the string spellings PHP accepts are a form-input convenience the
+  JSON API clients do not use.
+
+## Durable or in-process (task 101604)
+
+The admin create, update and delete endpoints carry no PHP jobs, queued
+listeners or `afterResponse` dispatches, so there is nothing to classify in
+this task.

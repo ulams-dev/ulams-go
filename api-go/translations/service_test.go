@@ -170,7 +170,7 @@ func TestLanguageLineServiceCreateUpdateDelete(t *testing.T) {
 	}
 
 	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
-		return translations.Update(ctx, &line, translations.LanguageLineInput{
+		return translations.UpdateLine(ctx, &line, translations.LanguageLineInput{
 			Group:  "validation",
 			Key:    "attributes.last_name",
 			Text:   map[string]string{"en": "surname", "pl": "nazwisko"},

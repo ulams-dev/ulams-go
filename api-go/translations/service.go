@@ -131,10 +131,11 @@ func Create(ctx context.Context, data LanguageLineInput) (LanguageLine, error) {
 	return line, nil
 }
 
-// Update writes the given line's columns. model.Update writes only the columns
-// whose values differ from the line's fields and stamps updated_at, the port
-// of LanguageLineService::update.
-func Update(ctx context.Context, line *LanguageLine, data LanguageLineInput) error {
+// UpdateLine writes the given line's columns. model.Update writes only the
+// columns whose values differ from the line's fields and stamps updated_at,
+// the port of LanguageLineService::update. The name carries the Line suffix
+// because the package's Update handler takes the bare Update name.
+func UpdateLine(ctx context.Context, line *LanguageLine, data LanguageLineInput) error {
 	return model.Update(ctx, line, db.Values{
 		"group":  data.Group,
 		"key":    data.Key,

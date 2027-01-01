@@ -2,6 +2,8 @@ package translations
 
 import (
 	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/compat"
@@ -74,4 +76,150 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	return compat.OK(line, "")
+}
+
+// CreateLanguageLine is the input Store validates into, the Go counterpart
+// of the PHP CreateLanguageLineRequest: the group and key are required text,
+// the key must stay unique within its group, the text is a non-empty object
+// of locale-to-translation strings, and public is an optional boolean. The
+// Go field types enforce the string and boolean shapes, so only the
+// required, size and uniqueness rules remain.
+type CreateLanguageLine struct {
+	Group  string            `json:"group"`
+	Key    string            `json:"key"`
+	Text   map[string]string `json:"text"`
+	Public bool              `json:"public"`
+}
+
+// Rules validates the input the way the PHP CreateLanguageLineRequest does:
+// group required text max 255; key required text max 255 unique within the
+// group (the PHP unique:language_lines,key,NULL,id,group,<group> rule, which
+// model.Unique expresses as a Where on the group column); text required with
+// at least one entry, each entry a string max 255 (the PHP text.* rule).
+func (f *CreateLanguageLine) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Group, rule.Required, rule.Max(255)),
+		rule.Field(&f.Key, rule.Required, rule.Max(255), model.Unique[LanguageLine]("key").Where("group", f.Group)),
+		rule.Field(&f.Text, rule.Required, rule.Min(1), rule.Each(rule.Required, rule.Max(255))),
+	)
+}
+
+// Store creates a language line and answers the 201 the PHP
+// sendResponseForResource uses for a wasRecentlyCreated model, the port of
+// TranslationAdminApiController::store.
+func Store(r *web.Request) *web.Response {
+	form, err := r.Validate[CreateLanguageLine]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	line, err := Create(r, LanguageLineInput{
+		Group:  form.Group,
+		Key:    form.Key,
+		Text:   form.Text,
+		Public: form.Public,
+	})
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(line, "Language line saved successfully").WithStatus(compat.StatusCreated)
+}
+
+// UpdateLanguageLine is the input Update validates into, the Go counterpart
+// of the PHP UpdateLanguageLineRequest: every field is sometimes, so a field
+// the request leaves out keeps the row's current value.
+type UpdateLanguageLine struct {
+	Group  validation.Sometimes[string]            `json:"group"`
+	Key    validation.Sometimes[string]            `json:"key"`
+	Text   validation.Sometimes[map[string]string] `json:"text"`
+	Public validation.Sometimes[bool]              `json:"public"`
+}
+
+// Rules validates the input the way the PHP UpdateLanguageLineRequest does:
+// every field is sometimes — a field the request leaves out keeps the row's
+// current value — and the key must stay unique within its group, excluding
+// the row being updated (the PHP unique:language_lines,key,<id>,id,group,
+// <group> rule). The group the uniqueness check uses is the request's group;
+// when the request carries none, the PHP rule compares against an empty
+// group value, which matches no row, so the check passes the same way here.
+func (f *UpdateLanguageLine) Rules(r *web.Request) (validation.Rules, error) {
+	id, err := r.PathInt("id")
+	if err != nil {
+		return validation.Rules{}, err
+	}
+
+	return validation.For(f,
+		rule.Field(&f.Group, rule.Max(255)),
+		rule.Field(&f.Key, rule.Max(255), model.Unique[LanguageLine]("key").Where("group", f.Group.Value).Ignore(id)),
+		rule.Field(&f.Text, rule.Min(1), rule.Each(rule.Max(255))),
+	), nil
+}
+
+// Update changes a language line, the port of
+// TranslationAdminApiController::update: the PHP request loads the row
+// (findOrFail, a 404 when missing) and the service writes the validated
+// fields. Every field is sometimes, so the handler merges the fields the
+// request carries over the row's current values; the service writes only the
+// columns that differ, the way the PHP repository writes the dirty
+// attributes.
+func Update(r *web.Request) *web.Response {
+	form, err := r.Validate[UpdateLanguageLine]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	line, err := model.FromRoute[LanguageLine](r, "id")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	input := LanguageLineInput{
+		Group:  line.Group,
+		Key:    line.Key,
+		Text:   line.Text.V,
+		Public: line.Public,
+	}
+	if form.Group.Present {
+		input.Group = form.Group.Value
+	}
+	if form.Key.Present {
+		input.Key = form.Key.Value
+	}
+	if form.Text.Present {
+		input.Text = form.Text.Value
+	}
+	if form.Public.Present {
+		input.Public = form.Public.Value
+	}
+
+	if err := UpdateLine(r, &line, input); err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(line, "Language line updated successfully")
+}
+
+// Destroy deletes a language line, the port of
+// TranslationAdminApiController::delete: the PHP request loads the row
+// (findOrFail, a 404 when missing) and the controller answers the sendError
+// envelope when the service deleted nothing. The Go Delete service reports
+// whether a row was deleted; the handler answers the 404 compat.Error when
+// it is false.
+func Destroy(r *web.Request) *web.Response {
+	line, err := model.FromRoute[LanguageLine](r, "id")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	deleted, err := Delete(r, &line)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	if !deleted {
+		return compat.Error(404, "Error while deleting a language line", nil)
+	}
+
+	return compat.OK(nil, "Language line deleted successfully")
 }
