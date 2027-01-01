@@ -312,3 +312,85 @@ counterpart.
   `SeedPermissionTable` implements the find-or-create and the
   `role_has_permissions` attach locally with `model.FirstOrCreate`, copying
   the shape of `api-go/core/seeders.go` without importing it.
+
+## 9. The remaining package pieces (task 101506)
+
+The last pieces of the package — the two events, the policy, the service
+providers and the translation files. The package has no jobs, no queued
+listeners, no artisan commands and no scheduled tasks (the inventory
+confirms); this task writes no Go code.
+
+- **The two events are in-process; the structs are ported, no listeners.**
+  - **PHP** — `PermissionRoleChanged` and `PermissionRoleRemoved` extend the
+    abstract base event `Ulams\Permissions\Events\Permission`
+    (api/packages/permissions/src/Events/Permission.php), which carries the
+    authenticated user and the role behind `getUser()`/`getRole()`. All three
+    dispatches are synchronous `event()` calls: the create controller
+    (PermissionsAdminApiController.php:54), the update service
+    (PermissionsService.php:72) and the delete service
+    (PermissionsService.php:60). No listener for either event exists anywhere
+    in `api/`.
+  - **Go** — the two event structs live in `api-go/permissions/events.go`
+    (task 101502) with the same two fields, and the handler tasks
+    (101503/101504) dispatch them with `event.Dispatch` at the same points
+    within the request (sections 5 and 7). No listeners are registered.
+  - **Why** — classification per `port/LARAVEL-GO-NOTES.md` §7 "Durable or
+    in-process": with no listener, the dispatch is pure fan-out and nothing
+    is lost on a crash, so the events are in-process, not queued. The
+    structs stay ported so the ported PHPUnit event assertions remain
+    portable.
+  - **Note on the PHP base event's dynamic property.** The base event
+    declares `private Authenticatable $user` but assigns `$this->role`
+    without declaring it — a dynamic property (deprecated as of PHP 8.2),
+    which `getRole()` reads back. The Go structs declare both fields
+    explicitly; the dynamic-property quirk carries no behaviour.
+
+- **The PermissionsPolicy is never enforced; it is not ported.**
+  - **PHP** — `PermissionsPolicy`
+    (api/packages/permissions/src/Policies/PermissionsPolicy.php) maps the
+    six `UserAdmin` methods (administrate, list, read, create, update,
+    delete) to the six `permission_role_*` permissions via
+    `$user->can(...)`, and `AuthServiceProvider.php:12-14` registers it for
+    `UserAdmin`. It is never invoked in the request flow: the routes carry no
+    policy middleware and the authorization happens in the FormRequests'
+    `Gate::check()` calls.
+  - **Go** — the routes use `permissions.Require` route middleware
+    (tasks 101503/101504), which checks the same six permission names. The
+    policy has no Go counterpart.
+  - **Why** — porting a policy nothing calls would add code with no
+    observable behaviour; the `Gate::check()` semantics are kept by the
+    middleware.
+
+- **The service providers have no Go counterpart.**
+  - **PHP** — `UlamsPermissionsServiceProvider` binds
+    `PermissionsServiceContract` to `PermissionsService` as a singleton,
+    registers `AuthServiceProvider` (the policy), loads `routes.php` and
+    loads the translations under the namespace `permission`.
+    `AuthServiceProvider` registers the policy only.
+  - **Go** — the Go app has no container bindings: the service functions
+    live in the package (task 101502), the routes register in
+    `Package.Register` (tasks 101503/101504) and the seeder registers in
+    `Package.Register` (task 101505). The policy registration is moot (the
+    policy is not ported).
+  - **Why** — Laravel Go resolves services by construction, not by container
+    binding; each provider's work already landed with its task.
+
+- **The translation files are not ported.**
+  - **PHP** — `resources/lang/en/permissions.php` and
+    `resources/lang/pl/permissions.php` map the six `permission_role_*`
+    names to human-readable labels ("Manage role" / "Zarządzaj rolami",
+    "Role list" / "Lista ról", …) and are loaded under the namespace
+    `permission` by `UlamsPermissionsServiceProvider::boot`. Nothing reads
+    them at runtime: the only user-facing string,
+    `PermissionsService.php:67`, uses `__("Admin role cannot be updated")`
+    without the namespace, and the error strings are hardcoded in the Go
+    port (`ErrAdminRoleUpdated`, section 5).
+  - **Go** — no translation files; the labels the namespace would serve are
+    not part of any API answer.
+  - **Why** — dead weight: the namespace is loaded but never read, and the
+    hardcoded strings the Go port carries are the ones the API actually
+    answers.
+
+- **Jobs, queued listeners, commands and the schedule: none.** The package
+  contains no job, no queued listener, no artisan command and no scheduled
+  task; there is nothing to classify and nothing to port.
