@@ -179,7 +179,10 @@ func Delete(ctx context.Context, line *LanguageLine) (bool, error) {
 //
 // A key that resolves to one string answers one Translation; a key that names
 // a group answers one Translation per leaf, each Key the full leaf key, the
-// way Arr::dot and the array_map in TranslationService.retrieve do.
+// way Arr::dot and the array_map in TranslationService.retrieve do. A dotted
+// key that resolves to nothing answers the key itself, the way Laravel's __()
+// returns the requested key for a missing translation; a bare group key with
+// no lines answers the empty list.
 func Retrieve(ctx context.Context, key string, replace map[string]string) ([]Translation, error) {
 	flatKey := stripNamespace(key)
 	locale := compat.Locale(ctx)
@@ -275,6 +278,15 @@ func Retrieve(ctx context.Context, key string, replace map[string]string) ([]Tra
 	}
 	for leaf, value := range dbLeaves {
 		merged[leaf] = value
+	}
+
+	// A dotted key that resolves to nothing answers the key itself, the way
+	// Laravel's __() returns the requested key when no translation exists
+	// (TranslationService::retrieve then wraps that string in one
+	// TranslationDto). A bare group key answers the empty list instead, the
+	// way the translator answers an empty or absent group.
+	if rest != "" && len(merged) == 0 {
+		return []Translation{{Key: key, Value: key}}, nil
 	}
 
 	leaves := make([]string, 0, len(merged))

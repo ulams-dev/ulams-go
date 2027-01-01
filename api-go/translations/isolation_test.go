@@ -99,9 +99,12 @@ func TestPublicTranslationEndpointsAreInvisibleAcrossTenants(t *testing.T) {
 	retrieveA.AssertJSONCount("data", 1)
 	retrieveA.AssertJSONFragment(map[string]any{"key": "iso.secret", "value": "a secret"})
 
-	// ...and not on b: the key resolves to nothing there.
+	// ...and not on b: the key resolves to nothing there, so the answer
+	// carries the key itself, the way Laravel's __() answers a missing key
+	// and TranslationService::retrieve wraps it in one TranslationDto.
 	retrieveB := client.Do(apiRequest(http.MethodPost, "/api/admin/translations/retrieve", tenancytest.HostB, tokenB,
 		map[string]any{"key": "iso.secret"}))
 	retrieveB.AssertOK()
-	retrieveB.AssertJSONCount("data", 0)
+	retrieveB.AssertJSONCount("data", 1)
+	retrieveB.AssertJSONFragment(map[string]any{"key": "iso.secret", "value": "iso.secret"})
 }

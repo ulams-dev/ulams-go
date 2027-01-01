@@ -367,6 +367,48 @@ func TestLanguageLineServiceRetrieve(t *testing.T) {
 	}
 }
 
+// TestLanguageLineServiceRetrieveOfAMissingKey proves the resolver's
+// missing-key behaviour: a dotted key that resolves to nothing answers the
+// key itself, the way Laravel's __() returns the requested key and
+// TranslationService::retrieve wraps it in one TranslationDto; a bare group
+// key with no lines answers the empty list, the way the translator answers an
+// empty or absent group.
+func TestLanguageLineServiceRetrieveOfAMissingKey(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+
+	useTestLang(t, map[string]map[string]string{
+		"en": {"auth.failed": "These credentials do not match our records."},
+	})
+
+	// A dotted key that resolves to nothing answers the key itself.
+	var result []translations.Translation
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		var err error
+		result, err = translations.Retrieve(ctx, "missing.key", nil)
+
+		return err
+	}); err != nil {
+		t.Fatalf("retrieving missing.key: %v", err)
+	}
+	if len(result) != 1 || result[0].Key != "missing.key" || result[0].Value != "missing.key" {
+		t.Errorf("retrieving missing.key = %+v, want one Translation with the key as its value", result)
+	}
+
+	// A bare group key with no lines answers the empty list.
+	if err := tenancy.Run(client.Context(), a, func(ctx context.Context) error {
+		var err error
+		result, err = translations.Retrieve(ctx, "nogroup", nil)
+
+		return err
+	}); err != nil {
+		t.Fatalf("retrieving nogroup: %v", err)
+	}
+	if len(result) != 0 {
+		t.Errorf("retrieving nogroup = %+v, want an empty list", result)
+	}
+}
+
 // TestLanguageLineServiceIsTenantScoped proves the service is tenant scoped: a
 // language line stored on tenant a is invisible to tenant b.
 func TestLanguageLineServiceIsTenantScoped(t *testing.T) {
