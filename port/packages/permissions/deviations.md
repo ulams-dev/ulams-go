@@ -394,3 +394,54 @@ confirms); this task writes no Go code.
 - **Jobs, queued listeners, commands and the schedule: none.** The package
   contains no job, no queued listener, no artisan command and no scheduled
   task; there is nothing to classify and nothing to port.
+
+## 10. The roles feature tests (task 101507)
+
+Task 101507 ports the PHPUnit feature tests for the roles create, read and
+list endpoints — the ten test methods of `RolesCreateTest` (4),
+`RolesReadTest` (3) and `RolesListTest` (3)
+(api/packages/permissions/tests/Api/) — as Go feature tests. Nine of the
+ten methods landed with task 101503 in `admin_handlers_test.go`
+(`TestAdminCanListReadAndCreateRoles` ports testAdminCanCreateRole,
+testAdminCanReadExistingByName and testAdminCanList;
+`TestRolesGuestsAreUnauthorized` ports the three guest cases;
+`TestRolesUsersWithoutThePermissionGet403` ports testTutorCantCreateRole;
+`TestRoleCreateValidatesItsInput` ports testAdminCannotCreateRoleWithoutName;
+`TestShowOfAMissingRoleAnswersTheSendError404` ports testAdminMissingRole).
+This task adds the missing HTTP-level port of
+`RolesListTest::testFilterAndSortList` as `TestRoleListFiltersAndSorts`. The
+two-tenant isolation tests already exist (task 101503,
+`TestRolesAreInvisibleAcrossTenants`) and stay as they are; the inventory
+count of 10 test methods is verified against the three PHP files.
+
+- **The PHP test's role-deletion step has no counterpart.**
+  - **PHP** — `RolesListTest::testFilterAndSortList` deletes every role
+    except tutor, student and admin first
+    (`Role::query()->whereNotIn('name', [...])->delete()`), because the
+    shared PHP test database carries roles other tests and seeders leave
+    behind.
+  - **Go** — the tenant database starts empty per test (RefreshDatabase,
+    one transaction per test), so the test seeds the three roles with
+    `core.SeedRoles` and the end state matches the PHP delete's result;
+    there is nothing to delete.
+  - **Why** — the per-tenant database layout removes the shared-database
+    pollution the PHP delete exists for. The assertion set is identical:
+    the `name=tut` filter answers exactly one result ("tutor") and the four
+    order assertions hold.
+
+- **The id order comes from the core seeder's creation order.**
+  - **PHP** — the test database's student, tutor and admin roles carry the
+    ids the core `RoleTableSeeder` created them with (student lowest, admin
+    highest); the test asserts the id ASC/DESC orders against that.
+  - **Go** — `core.SeedRoles` (api-go/core/seeders.go) find-or-creates the
+    three roles in the order student, tutor and admin, the same order, so
+    the id ASC/DESC assertions hold against the same names. The permissions
+    test package imports `app/core` the way the identity, auth, tags and
+    bookmarks_notes test packages do; core imports permissions, not the
+    test package, so there is no cycle.
+  - **Why** — parity; the creation order is the port of the PHP seeder's.
+
+- **The 404 message of a missing role stays the Go error text.** Already
+  recorded in section 6; the PHP test asserts the status only, and the Go
+  test (`TestShowOfAMissingRoleAnswersTheSendError404`) asserts the status
+  and the sendError envelope shape, not the exact message text.

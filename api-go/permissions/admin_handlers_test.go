@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
+	"app/core"
 	"app/models"
 	"app/permissions"
 	"app/tenancy"
@@ -106,6 +108,15 @@ type rolePermissionsEnvelope struct {
 	Success bool                             `json:"success"`
 	Message string                           `json:"message"`
 	Data    []permissions.RolePermissionView `json:"data"`
+}
+
+// roleListEnvelope decodes the compat.Paginated body around the role list:
+// the items under data, the envelope keys around them. The meta key is part
+// of the answer; the tests that assert it do so through AssertJSONPath.
+type roleListEnvelope struct {
+	Success bool                 `json:"success"`
+	Message string               `json:"message"`
+	Data    []permissions.RoleView `json:"data"`
 }
 
 // sendErrorEnvelope decodes the compat.Error body the PHP sendError builds.
@@ -728,5 +739,79 @@ func TestRoleDeleteAndUpdateAreScopedToTenants(t *testing.T) {
 	}
 	if out := byName["permission_out"]; out.Assigned {
 		t.Error("tenant b's shared-update role gained permission_out, want it unassigned")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The roles list filter and sort (task 101507).
+// ---------------------------------------------------------------------------
+
+// TestRoleListFiltersAndSorts ports RolesListTest::testFilterAndSortList:
+// the tenant holds the student, tutor and admin roles, the name filter "tut"
+// answers exactly one result, "tutor", and the order_by=name and order_by=id
+// orders answer both directions in the order the PHP test asserts.
+func TestRoleListFiltersAndSorts(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+
+	key := rolesTenant(t, client, &a)
+	user, token := tenantUser(t, client, a, key, "Alice", "alice@a.test", "roles-alice-sort")
+	giveRolesPermissions(t, client, a, &user)
+
+	// The PHP test database holds the student, tutor and admin roles the
+	// core RoleTableSeeder creates, and the test deletes every other role
+	// first (Role::query()->whereNotIn('name', [...])->delete()), because
+	// the shared PHP test database carries roles other tests and seeders
+	// leave behind. The Go tenant database starts empty per test, so the
+	// test runs the core seeder in the tenant context instead: it
+	// find-or-creates the three roles in the order student, tutor and
+	// admin — the id order the PHP test asserts against — and carries no
+	// other role, so the PHP delete step has nothing to remove here.
+	mustRunInTenant(t, client, a, core.SeedRoles)
+
+	// The name filter is a contains condition: "tut" matches exactly one
+	// role, "tutor" — the PHP assertJsonCount(1, 'data') and
+	// assertJsonFragment(['name' => 'tutor']).
+	filtered := client.Do(apiRequest(http.MethodGet, "/api/admin/roles?name=tut", tenancytest.HostA, token, nil))
+	filtered.AssertOK()
+	filtered.AssertJSONPath("meta.total", 1)
+	filtered.AssertJSONPath("data.0.name", "tutor")
+
+	// listNames answers the role names of one list request, in the order
+	// the answer carries them.
+	listNames := func(query string) []string {
+		t.Helper()
+
+		response := client.Do(apiRequest(http.MethodGet, "/api/admin/roles"+query, tenancytest.HostA, token, nil))
+		response.AssertOK()
+
+		decoded := response.JSON[roleListEnvelope]()
+		names := make([]string, 0, len(decoded.Data))
+		for _, role := range decoded.Data {
+			names = append(names, role.Name)
+		}
+
+		return names
+	}
+
+	// order_by=name, order=DESC: tutor, student, admin.
+	if got := listNames("?order_by=name&order=DESC"); !slices.Equal(got, []string{"tutor", "student", "admin"}) {
+		t.Errorf("the name DESC order found %v, want [tutor student admin]", got)
+	}
+
+	// order_by=name, order=ASC: admin, student, tutor.
+	if got := listNames("?order_by=name&order=ASC"); !slices.Equal(got, []string{"admin", "student", "tutor"}) {
+		t.Errorf("the name ASC order found %v, want [admin student tutor]", got)
+	}
+
+	// order_by=id, order=DESC: admin, tutor, student — the admin role
+	// carries the highest id, the seeder created it last.
+	if got := listNames("?order_by=id&order=DESC"); !slices.Equal(got, []string{"admin", "tutor", "student"}) {
+		t.Errorf("the id DESC order found %v, want [admin tutor student]", got)
+	}
+
+	// order_by=id, order=ASC: student, tutor, admin.
+	if got := listNames("?order_by=id&order=ASC"); !slices.Equal(got, []string{"student", "tutor", "admin"}) {
+		t.Errorf("the id ASC order found %v, want [student tutor admin]", got)
 	}
 }
