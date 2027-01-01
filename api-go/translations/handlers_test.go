@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -504,4 +505,249 @@ func TestLanguageLineDeleteOfAMissingIdAnswers404(t *testing.T) {
 	// ...then ask for it again: the 404.
 	again := client.Do(apiRequest(http.MethodDelete, path, tenancytest.HostA, token, nil))
 	again.AssertNotFound()
+}
+
+// The PHP package's retrieve and public list endpoints are exercised over
+// HTTP the way api/packages/translations/tests/Api/RetrieveTranslationApiTest.php
+// and LanguageLinePublicListApiTest.php do.
+
+// retrieveListEnvelope decodes the compat.OK body around the retrieved
+// translations.
+type retrieveListEnvelope struct {
+	Data []translations.Translation `json:"data"`
+}
+
+// setUpPrivateLines stores the five private language lines the PHP public
+// list test's setUp creates and returns them.
+func setUpPrivateLines(t *testing.T, client *laraveltest.Client, tenant tenancy.Tenant) []translations.LanguageLine {
+	t.Helper()
+
+	lines := make([]translations.LanguageLine, 0, 5)
+	for i := 0; i < 5; i++ {
+		lines = append(lines, createStoredLine(t, client, tenant, "auth", "private."+strconv.Itoa(i),
+			map[string]string{"en": "private"}, false, time.Now()))
+	}
+
+	return lines
+}
+
+// TestRetrieveTranslationUnauthorized is the port of
+// testRetrieveTranslationUnauthorized: a request without a bearer token gets
+// the 401 the API guard answers on the admin retrieve route.
+func TestRetrieveTranslationUnauthorized(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupTenant(t, client, a, "Alice", "alice@a.test")
+
+	anonymous := client.Do(apiRequest(http.MethodPost, "/api/admin/translations/retrieve", tenancytest.HostA, "",
+		map[string]any{"key": "auth.failed"}))
+	anonymous.AssertUnauthorized()
+}
+
+// TestRetrieveTranslationByFullKey is the port of
+// testRetrieveTranslationByFullKey: an authenticated user — the route sits in
+// the admin group but carries no permission check — retrieves a full
+// translation key, and the answer carries one {key, value} whose value is the
+// file translation. The namespace prefix is stripped for the lookup and the
+// original key is echoed.
+func TestRetrieveTranslationByFullKey(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	_, token, _ := setupTenant(t, client, a, "Alice", "alice@a.test")
+
+	useTestLang(t, map[string]map[string]string{
+		"en": {
+			"permissions.translation_list": "List translations",
+		},
+	})
+
+	key := "translation::permissions.translation_list"
+	retrieve := client.Do(apiRequest(http.MethodPost, "/api/admin/translations/retrieve", tenancytest.HostA, token,
+		map[string]any{"key": key}))
+	retrieve.AssertOK()
+	retrieve.AssertJSONPath("success", true)
+	retrieve.AssertJSONPath("message", "Retrieve translation successfully")
+	retrieve.AssertJSONCount("data", 1)
+	retrieve.AssertJSONFragment(map[string]any{"key": key, "value": "List translations"})
+}
+
+// TestRetrieveTranslationsByPartialKey is the port of
+// testRetrieveTranslationsByPartialKey: a group key resolves to one {key,
+// value} per permission leaf, each Key the full leaf key under the original
+// key.
+func TestRetrieveTranslationsByPartialKey(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	_, token, _ := setupTenant(t, client, a, "Alice", "alice@a.test")
+
+	useTestLang(t, map[string]map[string]string{
+		"en": {
+			"permissions.translation_list":   "List translations",
+			"permissions.translation_create": "Create translations",
+			"permissions.translation_read":   "Read translations",
+		},
+	})
+
+	retrieve := client.Do(apiRequest(http.MethodPost, "/api/admin/translations/retrieve", tenancytest.HostA, token,
+		map[string]any{"key": "translation::permissions"}))
+	retrieve.AssertOK()
+	retrieve.AssertJSONCount("data", 3)
+
+	// Every item carries the full leaf key under the original key.
+	body := retrieve.JSON[retrieveListEnvelope]()
+	for _, item := range body.Data {
+		if !strings.HasPrefix(item.Key, "translation::permissions.") {
+			t.Errorf("the retrieved item's key %q does not start with the original key", item.Key)
+		}
+	}
+
+	retrieve.AssertJSONFragment(map[string]any{"key": "translation::permissions.translation_list", "value": "List translations"})
+	retrieve.AssertJSONFragment(map[string]any{"key": "translation::permissions.translation_create", "value": "Create translations"})
+	retrieve.AssertJSONFragment(map[string]any{"key": "translation::permissions.translation_read", "value": "Read translations"})
+}
+
+// TestPublicListReturnsOnlyPublicLines is the port of
+// testGetOnlyPublicLanguageTranslationList: the public list answers only the
+// public lines, each under the LanguageLineResource shape {id, group, key,
+// text} without the public flag and the timestamps.
+func TestPublicListReturnsOnlyPublicLines(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupTenant(t, client, a, "Alice", "alice@a.test")
+	private := setUpPrivateLines(t, client, a)
+
+	public := make([]translations.LanguageLine, 0, 10)
+	for i := 0; i < 10; i++ {
+		public = append(public, createStoredLine(t, client, a, "auth", "public."+strconv.Itoa(i),
+			map[string]string{"en": "public"}, true, time.Now()))
+	}
+
+	list := client.Do(apiRequest(http.MethodGet, "/api/translations", tenancytest.HostA, "", nil))
+	list.AssertOK()
+	list.AssertJSONPath("success", true)
+	list.AssertJSONPath("message", "Language lines retrieved successfully")
+	list.AssertJSONCount("data", 10)
+
+	// The public item shape: id, group, key and text.
+	list.AssertJSONStructure(map[string]any{
+		"data": map[string]any{"*": []any{"id", "group", "key", "text"}},
+	})
+
+	// The public flag and the timestamps are dropped, unlike the admin
+	// resource.
+	list.AssertJSONMissingPath("data.0.public")
+	list.AssertJSONMissingPath("data.0.created_at")
+	list.AssertJSONMissingPath("data.0.updated_at")
+
+	// Every public id is present, no private id is.
+	for _, line := range public {
+		list.AssertJSONFragment(map[string]any{"id": line.ID})
+	}
+	for _, line := range private {
+		list.AssertJSONMissing(map[string]any{"id": line.ID})
+	}
+}
+
+// TestPublicListEmptyWhenNone is the port of
+// testGetEmptyPublicLanguageTranslationList: with only private lines, the
+// public list answers an empty data array.
+func TestPublicListEmptyWhenNone(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupTenant(t, client, a, "Alice", "alice@a.test")
+	setUpPrivateLines(t, client, a)
+
+	list := client.Do(apiRequest(http.MethodGet, "/api/translations", tenancytest.HostA, "", nil))
+	list.AssertOK()
+	list.AssertJSONCount("data", 0)
+}
+
+// TestPublicListPublicParamCannotWiden is the port of
+// testShouldNotFilterByPublic: the criteria always force public = true, so a
+// public query parameter cannot widen the list — with only private lines,
+// public=false still answers nothing.
+func TestPublicListPublicParamCannotWiden(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupTenant(t, client, a, "Alice", "alice@a.test")
+	setUpPrivateLines(t, client, a)
+
+	list := client.Do(apiRequest(http.MethodGet, "/api/translations?public=false", tenancytest.HostA, "", nil))
+	list.AssertOK()
+	list.AssertJSONCount("data", 0)
+}
+
+// TestPublicListFilterByGroup is the port of
+// testFilterByGroupPublicLanguageTranslationList: the group[] filter narrows
+// the public list to the group's lines.
+func TestPublicListFilterByGroup(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupTenant(t, client, a, "Alice", "alice@a.test")
+	setUpPrivateLines(t, client, a)
+
+	line := createStoredLine(t, client, a, "group123", "some.key", map[string]string{"en": "value"}, true, time.Now())
+
+	list := client.Do(apiRequest(http.MethodGet, "/api/translations?group[]=group123", tenancytest.HostA, "", nil))
+	list.AssertOK()
+	list.AssertJSONCount("data", 1)
+	list.AssertJSONPath("data.0.id", line.ID)
+	list.AssertJSONPath("data.0.group", "group123")
+}
+
+// TestPublicListFilterByKey is the port of
+// testFilterByKeyPublicLanguageTranslationList: the key[] filter narrows the
+// public list to the key's lines.
+func TestPublicListFilterByKey(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupTenant(t, client, a, "Alice", "alice@a.test")
+	setUpPrivateLines(t, client, a)
+
+	line := createStoredLine(t, client, a, "auth", "key123", map[string]string{"en": "value"}, true, time.Now())
+
+	list := client.Do(apiRequest(http.MethodGet, "/api/translations?key[]=key123", tenancytest.HostA, "", nil))
+	list.AssertOK()
+	list.AssertJSONCount("data", 1)
+	list.AssertJSONPath("data.0.id", line.ID)
+	list.AssertJSONPath("data.0.key", "key123")
+}
+
+// TestPublicListFilterByMultipleKeys is the port of
+// testFilterByMultipleKeyPublicLanguageTranslationList: several key[] values
+// filter the public list to the union of the keys.
+func TestPublicListFilterByMultipleKeys(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupTenant(t, client, a, "Alice", "alice@a.test")
+	setUpPrivateLines(t, client, a)
+
+	k1 := createStoredLine(t, client, a, "auth", "k1", map[string]string{"en": "one"}, true, time.Now())
+	k2 := createStoredLine(t, client, a, "auth", "k2", map[string]string{"en": "two"}, true, time.Now())
+
+	list := client.Do(apiRequest(http.MethodGet, "/api/translations?key[]=k1&key[]=k2", tenancytest.HostA, "", nil))
+	list.AssertOK()
+	list.AssertJSONCount("data", 2)
+	list.AssertJSONFragment(map[string]any{"id": k1.ID, "key": "k1"})
+	list.AssertJSONFragment(map[string]any{"id": k2.ID, "key": "k2"})
+}
+
+// TestPublicListFilterByKeyOnly is the port of
+// testFilterByKeyOnlyPublicLanguageTranslationList: the key[] filter answers
+// the public line only — the private line stays out.
+func TestPublicListFilterByKeyOnly(t *testing.T) {
+	client := tests.New(t)
+	a, _ := tenancytest.TwoTenants(t, client)
+	setupTenant(t, client, a, "Alice", "alice@a.test")
+	setUpPrivateLines(t, client, a)
+
+	k1 := createStoredLine(t, client, a, "auth", "k1", map[string]string{"en": "one"}, true, time.Now())
+	k2 := createStoredLine(t, client, a, "auth", "k2", map[string]string{"en": "two"}, false, time.Now())
+
+	list := client.Do(apiRequest(http.MethodGet, "/api/translations?key[]=k1", tenancytest.HostA, "", nil))
+	list.AssertOK()
+	list.AssertJSONCount("data", 1)
+	list.AssertJSONPath("data.0.id", k1.ID)
+	list.AssertJSONPath("data.0.key", "k1")
+	list.AssertJSONMissing(map[string]any{"id": k2.ID})
 }

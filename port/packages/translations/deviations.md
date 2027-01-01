@@ -256,3 +256,53 @@ The admin list and show endpoints carry no PHP jobs, queued listeners or
 The admin create, update and delete endpoints carry no PHP jobs, queued
 listeners or `afterResponse` dispatches, so there is nothing to classify in
 this task.
+
+## Task 101605 (retrieve and public list): deviations
+
+## 15. The public list has no Go resource layer; the handler shapes the item
+
+- **PHP** — `LanguageLineResource`
+  (`api/packages/translations/src/Http/Resources/LanguageLineResource.php`)
+  reshapes the model into `{id, group, key, text}` — no `public` and no
+  timestamps, unlike `LanguageLineAdminResource`.
+- **Go** — the `LanguageLine` model's json tags carry `public`, `created_at`
+  and `updated_at`, so the public list cannot answer the model directly. The
+  `PublicIndex` handler maps each row through the unexported
+  `publicLanguageLine` response struct (`api-go/translations/handlers.go`),
+  which carries exactly `{id, group, key, text}`, both on the paginated path
+  (`paginator.Map(LanguageLine.toPublic)`) and on the whole-collection path.
+  There is no resource struct per se; the handler owns the shape.
+- **Why** — the skill's resource mapping: when the PHP resource drops fields
+  the model carries, the port needs a narrower response shape; the handler is
+  the one place that builds it. The admin list keeps answering the model
+  because its resource copies the model's fields without reshaping
+  (entry 9).
+
+## 16. The retrieve endpoint resolves keys through the Retrieve resolver
+
+- **PHP** — `TranslationAdminApiController::translate` calls
+  `TranslationService::retrieve($key, $replace)`, which calls `__($key,
+  $replace)`; the `TranslationLoaderManager` merges the converted language
+  files with the tenant's database translations.
+- **Go** — the `Translate` handler calls the `Retrieve` service function
+  (task 101602, entry 6), which merges the converted language files
+  (`compat.Load`) with the tenant's `language_lines` and lets the database
+  win. A Laravel namespace prefix (`translation::`) is stripped for the file
+  and database lookup while the answer echoes the original key, and a group
+  key answers one `{key, value}` per leaf with the full leaf key.
+- **Why** — parity with the PHP `__()` merge; the resolver is the one place
+  that answers translations in the Go port (entry 6).
+
+## Not yet ported (task 101605)
+
+- The Swagger annotation interface `TranslationApiSwagger`
+  (`api/packages/translations/src/Http/Controllers/Swagger/TranslationApiSwagger.php`,
+  90 lines) has no OpenAPI layer in the port; its operationId, for a future
+  OpenAPI task: `translations.get` (GET /api/translations). The retrieve
+  endpoint's operationId `admin.translations.retrieve.post` is already
+  recorded under task 101603's "Not yet ported".
+
+## Durable or in-process (task 101605)
+
+The retrieve and public list endpoints carry no PHP jobs, queued listeners or
+`afterResponse` dispatches, so there is nothing to classify in this task.

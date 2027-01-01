@@ -1,6 +1,9 @@
 package translations
 
 import (
+	"net/url"
+
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -222,4 +225,121 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	return compat.OK(nil, "Language line deleted successfully")
+}
+
+// RetrieveTranslation is the input the Translate handler validates into, the
+// Go counterpart of the PHP RetrieveTranslationRequest: the key is required
+// text, and the replace is an optional object of replacement pairs the PHP
+// __($key, $replace) call feeds into str_replace.
+type RetrieveTranslation struct {
+	Key     string                                  `json:"key"`
+	Replace validation.Sometimes[map[string]string] `json:"replace"`
+}
+
+// Rules validates the input the way the PHP RetrieveTranslationRequest does:
+// the key is required text and the replace is a sometimes array. The Go field
+// types enforce the string and object shapes, so only the required rule
+// remains.
+func (f *RetrieveTranslation) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Key, rule.Required, rule.String),
+	)
+}
+
+// Translate resolves a translation key, the port of
+// TranslationAdminApiController::translate: the PHP retrieve endpoint sits in
+// the admin group behind auth:api but carries no permission check —
+// RetrieveTranslationRequest::authorize() defaults to true — so the route
+// requires the bearer token and nothing else. The handler validates the key,
+// resolves it through the Retrieve service, which merges the converted
+// language files with the tenant's database translations, and answers the
+// RetrieveTranslationResource collection ({key, value} per item) under
+// compat.OK.
+func Translate(r *web.Request) *web.Response {
+	form, err := r.Validate[RetrieveTranslation]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	var replace map[string]string
+	if form.Replace.Present {
+		replace = form.Replace.Value
+	}
+
+	translations, err := Retrieve(r, form.Key, replace)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(translations, "Retrieve translation successfully")
+}
+
+// publicLanguageLine is the public shape of a language line, the port of the
+// PHP LanguageLineResource: id, group, key and text only. The LanguageLine
+// model's json tags carry public and the timestamps, so the handler drops
+// them for the public list.
+type publicLanguageLine struct {
+	ID    int64                      `json:"id"`
+	Group string                     `json:"group"`
+	Key   string                     `json:"key"`
+	Text  db.JSON[map[string]string] `json:"text"`
+}
+
+// toPublic drops the fields the PHP LanguageLineResource leaves out.
+func (l LanguageLine) toPublic() publicLanguageLine {
+	return publicLanguageLine{ID: l.ID, Group: l.Group, Key: l.Key, Text: l.Text}
+}
+
+// queryFilter collects the values of a query parameter the way PHP's
+// $request->get does: the bracketed spelling (key[]=k1&key[]=k2) carries the
+// values under "key[]" and the bare spelling (key=k1) under "key"; the port
+// reads both, so a bare value acts as a single-element whereIn filter the way
+// the PHP InCriterion carries it.
+func queryFilter(values url.Values, name string) []string {
+	filter := make([]string, 0, len(values[name])+len(values[name+"[]"]))
+	filter = append(filter, values[name]...)
+	filter = append(filter, values[name+"[]"]...)
+
+	return filter
+}
+
+// PublicIndex lists the tenant's public language lines, the port of
+// TranslationApiController::index: the route carries no middleware at all —
+// PublicListLanguageLineRequest::authorize() returns true — the global
+// Identify middleware still resolves the tenant from the host. The criteria
+// always force public = true (the PHP EqualCriterion), so a public query
+// parameter cannot widen the list; group and key become whereIn filters when
+// present. A per_page of zero or less answers the whole collection under
+// compat.OK, the way the PHP controller answers a Collection; a positive
+// per_page answers one page under the sendResponseWithMeta envelope
+// compat.Paginated builds. Each item is the LanguageLineResource shape
+// {id, group, key, text}.
+func PublicIndex(r *web.Request) *web.Response {
+	values := r.URL.Query()
+
+	orderBy, order := compat.Order(r, sortableColumns, DefaultSort, DefaultSortDirection)
+	perPage := compat.PerPage(r, PerPage)
+
+	query := PublicList(r, queryFilter(values, "key"), queryFilter(values, "group"), orderBy, order, perPage)
+
+	if perPage <= 0 {
+		lines, err := query.Get(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+
+		items := make([]publicLanguageLine, 0, len(lines))
+		for _, line := range lines {
+			items = append(items, line.toPublic())
+		}
+
+		return compat.OK(items, "Language lines retrieved successfully")
+	}
+
+	paginator, err := query.Paginate(r, r.Page(perPage))
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.Paginated(r, paginator.Map(LanguageLine.toPublic), "Language lines retrieved successfully")
 }

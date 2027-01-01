@@ -57,3 +57,51 @@ func TestAdminTranslationEndpointsAreInvisibleAcrossTenants(t *testing.T) {
 	del := client.Do(apiRequest(http.MethodDelete, path, tenancytest.HostB, tokenB, nil))
 	del.AssertNotFound()
 }
+
+// TestPublicTranslationEndpointsAreInvisibleAcrossTenants extends the
+// isolation proof to the public list and the retrieve endpoint: a public line
+// stored on tenant a is invisible to tenant b — b's public list does not
+// carry it — and a key resolved through the database on tenant a is not found
+// on tenant b. The two tenants run on separate databases the tenancytest
+// helper provisions; the handlers carry no tenancy code, the Identify
+// middleware binds the database.
+func TestPublicTranslationEndpointsAreInvisibleAcrossTenants(t *testing.T) {
+	client := tests.New(t)
+	a, b := tenancytest.TwoTenants(t, client)
+
+	_, tokenA, _ := setupTenant(t, client, a, "Alice", "alice@a.test")
+	_, tokenB, _ := setupTenant(t, client, b, "Bob", "bob@b.test")
+
+	// The language files hold neither key, so every resolved value comes
+	// from the tenant's database alone.
+	useTestLang(t, map[string]map[string]string{"en": {}})
+
+	// A public line and a database-only translation on tenant a.
+	createStoredLine(t, client, a, "auth", "only_on_a",
+		map[string]string{"en": "only on a"}, true, time.Now())
+	createStoredLine(t, client, a, "iso", "secret",
+		map[string]string{"en": "a secret"}, true, time.Now())
+
+	// The public list on a carries both lines...
+	listA := client.Do(apiRequest(http.MethodGet, "/api/translations", tenancytest.HostA, "", nil))
+	listA.AssertOK()
+	listA.AssertJSONCount("data", 2)
+
+	// ...and b's public list does not.
+	listB := client.Do(apiRequest(http.MethodGet, "/api/translations", tenancytest.HostB, "", nil))
+	listB.AssertOK()
+	listB.AssertJSONCount("data", 0)
+
+	// The retrieve endpoint resolves the database translation on a...
+	retrieveA := client.Do(apiRequest(http.MethodPost, "/api/admin/translations/retrieve", tenancytest.HostA, tokenA,
+		map[string]any{"key": "iso.secret"}))
+	retrieveA.AssertOK()
+	retrieveA.AssertJSONCount("data", 1)
+	retrieveA.AssertJSONFragment(map[string]any{"key": "iso.secret", "value": "a secret"})
+
+	// ...and not on b: the key resolves to nothing there.
+	retrieveB := client.Do(apiRequest(http.MethodPost, "/api/admin/translations/retrieve", tenancytest.HostB, tokenB,
+		map[string]any{"key": "iso.secret"}))
+	retrieveB.AssertOK()
+	retrieveB.AssertJSONCount("data", 0)
+}
