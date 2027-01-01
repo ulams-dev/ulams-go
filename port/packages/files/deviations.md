@@ -266,3 +266,82 @@ notes §7 has nothing to record for this task. The package's
 - **Why** — the Go engine reports a field's failures as a list of messages;
   joining the failures preserves every message. With a single nested rule —
   the common case — the reported message is identical to the PHP one.
+
+## 22. The manual pagination envelope is built by hand (task 101704)
+
+- **PHP** — `FileApiController::list` and `findByName`
+  (`api/packages/files/src/Http/Controllers/FileApiController.php`) build
+  the pagination envelope by hand: `{"success": true, "message": "file list
+  fetched successfully", "data": {"current_page": …, "per_page": …,
+  "last_page": ceil(total/perPage), "total": …, "data": […]}}` — the keys
+  and the nested `data` array, not the framework paginator's envelope.
+- **Go** — `api-go/files/handlers.go` builds the same envelope by hand
+  (`fileListPage` + `newFileListPage`), not the framework paginator or
+  `compat.Paginated`.
+- **Why** — a client could tell the two envelopes apart (the framework
+  paginator answers `meta`/`links`, PHP answers `current_page`/`per_page`/
+  `last_page`/`total`); the hand-built envelope is the parity one.
+
+## 23. The Swagger operationIds are not ported (task 101704)
+
+- **PHP** — `FileApiSwagger`
+  (`api/packages/files/src/Http/Controllers/Swagger/FileApiSwagger.php`)
+  annotates the two read endpoints with operationIds `admin.file.list.get`
+  and `admin.file.find.get`.
+- **Go** — the port has no OpenAPI layer yet; the operationIds are recorded
+  here for a future OpenAPI task, as deviation 5 already commits to.
+
+## 24. The out-of-bounds directory status matches the service's 405 (task 101704)
+
+- **PHP** — `DirectoryOutsideOfRootException` renders 405 with its message;
+  the controller lets it propagate.
+- **Go** — the handlers let `DirectoryOutsideOfRootError` propagate; the
+  framework renders its `StatusCode()` (405) with the PHP message. The
+  status matches the service's 405 — recorded for completeness, no
+  deviation.
+
+## 25. An invalid page or perPage answers 422, not the redirect-back 302 (task 101704)
+
+- **PHP** — the FormRequest validation failure on the web-shaped request
+  redirects back (302) for a non-JSON client; the PHP tests assert the 302.
+- **Go** — the API group always answers JSON, so an invalid `page` or
+  `perPage` answers 422 with the validation failures
+  (`web.Invalid`), the shape the PHP JSON client receives.
+- **Why** — the Go port has one JSON API surface; the redirect-back branch
+  has no counterpart.
+
+## 26. perPage=0 answers last_page=0, not the PHP divide-by-zero 500 (task 101704)
+
+- **PHP** — `perPage` passes `min:0`, and `last_page = ceil($total /
+  $perPage)` divides by zero: PHP 8 answers a `DivisionByZeroError`, a 500.
+- **Go** — the hand-built envelope computes `last_page` as an integer
+  division of the float ceiling; `perPage=0` answers `last_page=0` with the
+  200 envelope.
+- **Why** — the Go port answers the envelope instead of crashing; the PHP
+  500 is an accident of the divide, not a designed response.
+
+## 27. The service's findByName carries the Entries suffix (task 101704)
+
+- **Go** — the task 101704 handler for GET api/admin/file/find carries the
+  `FindByName` name (the PHP controller method), so the service function
+  carries the `Entries` suffix (`files.FindByNameEntries`): Go forbids two
+  package-level functions with the same name.
+- **Why** — naming only; the service behaviour is unchanged.
+
+## 28. The directory is normalised before it reaches the Go disk (task 101704)
+
+- **PHP** — `FileService` hands the raw `directory` to Flysystem, which
+  normalises a leading slash and a `..` segment away.
+- **Go** — the Go disk's `clean` rejects a leading slash and a `..` segment
+  ("storage paths are relative"), so `listEntries` normalises the directory
+  first (`normalizeDirectory`, the PHP `isOfBounds` collapsing with the
+  slashes trimmed); `IsOfBounds` has already checked the bounds, so the
+  collapsed path stays in bounds.
+- **Why** — the two disks normalise differently; the port normalises where
+  the PHP disk normalises, keeping the listing parity.
+
+## 29. The two read endpoints carry no jobs, listeners or dispatches (task 101704)
+
+The `list` and `findByName` endpoints dispatch no PHP job, queued listener
+or `afterResponse` hook, so the durable/in-process classification of notes
+§7 has nothing to record for them (as with the service, deviation 14).

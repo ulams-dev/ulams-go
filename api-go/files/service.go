@@ -142,11 +142,14 @@ func ListInfo(ctx context.Context, directory string) ([]Entry, error) {
 	return listEntries(ctx, disk, user, directory, false)
 }
 
-// FindByName is the Go port of FileService::findByName: everything below
-// directory whose name matches, directories first. The name filter is the
-// PHP one: the basename contains the raw name, the slug of the name, or
-// the cleaned filename string.
-func FindByName(ctx context.Context, directory, name string) ([]Entry, error) {
+// FindByNameEntries is the Go port of FileService::findByName: everything
+// below directory whose name matches, directories first. The name filter is
+// the PHP one: the basename contains the raw name, the slug of the name, or
+// the cleaned filename string. The task 101704 handler for GET
+// api/admin/file/find carries the FindByName name (the PHP controller
+// method), so the service function carries the Entries suffix — Go forbids
+// two package-level functions with the same name.
+func FindByNameEntries(ctx context.Context, directory, name string) ([]Entry, error) {
 	if err := IsOfBounds(directory); err != nil {
 		return nil, NewDirectoryOutsideOfRootError(directory)
 	}
@@ -343,6 +346,18 @@ func CheckUserAccessToFile(ctx context.Context, disk *storage.Disk, user *models
 // DirectoryOutsideOfRootException; the Go port answers nil or the
 // sentinel and the callers build the exception.
 func IsOfBounds(p string) error {
+	if strings.Contains(collapseSegments(p), "../") {
+		return errOutOfBounds
+	}
+
+	return nil
+}
+
+// collapseSegments is the PHP isOfBounds collapsing, shared by IsOfBounds
+// (which checks the result for a remaining ../) and normalizeDirectory (which
+// hands the result to the Go disk): collapse /./ and x/../ segments until
+// none is left, and answer the path with a leading slash.
+func collapseSegments(p string) string {
 	abs := "/" + strings.Trim(p, "/")
 
 	for {
@@ -364,11 +379,18 @@ func IsOfBounds(p string) error {
 		abs = next
 	}
 
-	if strings.Contains(abs, "../") {
-		return errOutOfBounds
-	}
+	return abs
+}
 
-	return nil
+// normalizeDirectory answers the path the Go disk accepts for p: the
+// segments the PHP isOfBounds rules collapse, collapsed, and the leading and
+// trailing slashes trimmed. The Go disk rejects a leading slash and a ".."
+// segment (clean: "storage paths are relative"), while the PHP Flysystem
+// disk normalises both away; IsOfBounds has already checked the bounds, so
+// the collapsed path stays in bounds. The PHP service hands the raw
+// directory to Flysystem, which normalises it; the Go port normalises it here.
+func normalizeDirectory(p string) string {
+	return strings.Trim(collapseSegments(p), "/")
 }
 
 var (
@@ -392,6 +414,11 @@ var errOutOfBounds = errors.New("files: the path climbs above the disk root")
 // per surviving path and sort directories first (PHP's sortByDesc('isDir')).
 func listEntries(ctx context.Context, disk *storage.Disk, user *models.User, directory string, recursive bool) ([]Entry, error) {
 	entries := []Entry{}
+
+	// The Go disk rejects a leading slash and a ".." segment while the PHP
+	// Flysystem disk normalises them away; IsOfBounds has already checked
+	// the bounds, so the collapsed path stays in bounds.
+	directory = normalizeDirectory(directory)
 
 	files := disk.Files(ctx, directory)
 	if recursive {
