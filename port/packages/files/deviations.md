@@ -345,3 +345,103 @@ notes §7 has nothing to record for this task. The package's
 The `list` and `findByName` endpoints dispatch no PHP job, queued listener
 or `afterResponse` hook, so the durable/in-process classification of notes
 §7 has nothing to record for them (as with the service, deviation 14).
+
+## 30. A duplicate upload answers 409, the PHP 200 (task 101705)
+
+- **PHP** — `FileApiController@upload` builds the 409 `sendError` response
+  for the existing files but never returns it (the `return` is missing), so
+  the request falls through to `putAll` and `sendResponse` and answers 200;
+  `FilesApiUploadTest::testSingleDuplicateFileUpload` asserts the 200.
+- **Go** — the handler answers the 409 the task specifies
+  (`compat.Error(409, "Following files already exist: …", nil)`), and the
+  Go test asserts the 409.
+- **Why** — the task prompt specifies the 409 envelope explicitly; the PHP
+  200 is an accident of the missing return, and re-storing the files a
+  second time is not a behaviour worth reproducing.
+
+## 31. The write endpoints' validation failures answer 422, not the redirect-back 302 (task 101705)
+
+- **PHP** — the FormRequest validation failures (excluded extensions,
+  missing `target` or `file`, over-size files) redirect back (302) for the
+  non-JSON test client; `FilesApiUploadTest` asserts the 302 for the
+  excluded extensions and the missing fields.
+- **Go** — the API group has no session, so every validation failure
+  answers the 422 `{"message":…, "errors":{…}}` envelope (deviation 25
+  covers the same shift for the read endpoints).
+- **Why** — the Go port has one JSON API surface; the redirect-back branch
+  has no counterpart.
+
+## 32. The directory-traversal target answers 500 in both ports (task 101705)
+
+- **PHP** — `target=../../` answers 500
+  (`FilesApiUploadTest::testSingleFileDirectoryTraversalUpload`); the
+  inventory records the exact cause as undocumented.
+- **Go** — the same target answers 500 as well: the Go disk's path
+  cleaning rejects the `..` segment and the error propagates as a 500.
+- **Why** — the statuses match; the entry records the shared 500 and the
+  Go cause for completeness, as deviation 24 does for the 405.
+
+## 33. An invalid content type answers 400, the PHP 302 (task 101705)
+
+- **PHP** — `FilesApiUploadTest::testSingleFileUploadInvalidContentType`
+  sends a multipart body with an `application/json` Content-Type and
+  asserts the 302 redirect-back (Laravel parses the empty input, the
+  validation fails).
+- **Go** — the framework parses the body as JSON because the Content-Type
+  says so; the multipart body is not valid JSON, so the framework answers
+  the 400 it answers for an unparseable JSON body, before validation runs.
+- **Why** — the file never binds in either port; the failure surfaces one
+  layer earlier in Go (body parsing) than in PHP (validation).
+
+## 34. A wmv upload answers 422, the PHP 200 (task 101705)
+
+- **PHP** — `wmv` is in `files.mimes`, and
+  `FilesApiUploadTest::testAllowedFileExtensions` asserts the 200 for it.
+- **Go** — the `mimes` rule is content-based (it reads the extension the
+  mimetype detector reports, not the file name), and the detector reports
+  `.asf` for ASF content — the `x-ms-wmv` alias is MIME-only, not an
+  extension — so a wmv upload fails the rule and answers the 422. The Go
+  test records the wmv entry as this exception.
+- **Why** — the Go mimetype library cannot separate wmv from asf by
+  content; accepting wmv would mean trusting the file name, which the
+  content-based rule deliberately does not do.
+
+## 35. The S3 delete tests run against an in-memory httptest fake (task 101705)
+
+- **PHP** — `FilesApiDeleteS3Test` runs against the real S3 disk driver
+  configured with the test AWS credentials.
+- **Go** — the tests point the tenant's S3 disk at an in-memory httptest
+  server (`filesS3Store` in `handlers_test.go`) through `AWS_ENDPOINT`,
+  with `AWS_USE_PATH_STYLE_ENDPOINT`; the fake serves the object PUT,
+  HEAD, DELETE and the ListObjectsV2 XML the delete path uses.
+- **Why** — no S3-compatible service is reachable from the test run; the
+  fake covers exactly the operations the delete path performs, so the
+  handler and service logic under test is the real one.
+
+## 36. The write endpoints' Swagger operationIds are not ported (task 101705)
+
+- **PHP** — `FileApiSwagger` annotates the three write endpoints with the
+  operationIds `admin.file.upload.post`, `admin.file.move.post` and
+  `admin.file.delete.delete`.
+- **Go** — the port has no OpenAPI layer yet; the operationIds are
+  recorded here for a future OpenAPI task, as deviation 23 commits for the
+  read endpoints.
+
+## 37. The service's move and delete carry the File suffix (task 101705)
+
+- **PHP** — the service methods are `move` and `delete`.
+- **Go** — the service functions carry the `File` suffix (`MoveFile`,
+  `DeleteFile`), as deviation 27 records for `FindByNameEntries`: Go
+  forbids two package-level functions with the same name and the package
+  already carries other `Move`/`Delete` names.
+- **Why** — naming only; the service behaviour is unchanged.
+
+## 38. The three write endpoints carry no jobs, listeners or dispatches (task 101705)
+
+The `upload`, `move` and `delete` endpoints dispatch no PHP job, queued
+listener or `afterResponse` hook, so the durable/in-process classification
+of notes §7 has nothing to record for them (as with the read endpoints,
+deviation 29). The files package's `EventServiceProvider` listens to
+events of other packages (account confirmed, tutor and author assignment)
+to create directories; those listeners belong to the packages that fire
+the events, not to the file endpoints.

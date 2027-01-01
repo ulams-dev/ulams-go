@@ -1,8 +1,11 @@
 package files
 
 import (
+	"fmt"
 	"math"
+	"net/http"
 	"strconv"
+	"strings"
 
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -19,12 +22,15 @@ import (
 // UlamsBaseController::sendResponse; this is NOT the framework paginator
 // envelope (compat.Paginated's data/meta shape), because the PHP endpoints
 // never paginated with Eloquent — they listed the disk and sliced the
-// collection with forPage. The write methods (upload, move, delete) belong
-// to task 101705.
+// collection with forPage. The write methods (upload, move, delete) port in
+// task 101705 and live below, each behind the single permission its
+// FormRequest's authorize() checks — file_create, file_update and
+// file_delete — as route middleware (routes.go), the Go counterpart of the
+// AuthorizationException the PHP authorize() throws.
 //
-// The permission check the two FormRequests' authorize() carries — file_list
-// OR file_list_self — is route middleware (routes.go), the Go counterpart of
-// the AuthorizationException the PHP authorize() throws.
+// The permission check the two read FormRequests' authorize() carries —
+// file_list OR file_list_self — is route middleware (routes.go), the Go
+// counterpart of the AuthorizationException the PHP authorize() throws.
 
 // FileListing is the input the List handler validates into, the Go
 // counterpart of Ulams\Files\Http\Requests\FileListingRequest: the
@@ -222,4 +228,197 @@ func newFileListPage(entries []Entry, page, perPage *int) fileListPage {
 		Total:       total,
 		Data:        data,
 	}
+}
+
+// --- POST /api/admin/file/upload ---------------------------------------------
+
+// mimesExtensions splits the files.mimes config value into the extension list
+// the rule.Mimes check carries — the Go counterpart of the "mimes:" rule
+// string FileHelper::getMimesRule builds and Laravel parses into extensions.
+// An empty config answers no extensions, and the upload rules skip the mimes
+// check the way FileUploadRequest's array_filter drops the null rule.
+func mimesExtensions() []string {
+	raw := Mimes()
+	if raw == "" {
+		return nil
+	}
+
+	parts := strings.Split(raw, ",")
+	exts := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			exts = append(exts, trimmed)
+		}
+	}
+
+	return exts
+}
+
+// FileUpload is the input the Upload handler validates into, the Go
+// counterpart of Ulams\Files\Http\Requests\FileUploadRequest: the target
+// directory (required) and the file uploads (required, an array, each a file
+// of one of the configured mimes and at most files.max_size_kb kilobytes).
+// The PHP request's authorize() checks the file_create permission; the route
+// middleware carries it (routes.go).
+type FileUpload struct {
+	Target string        `json:"target"`
+	Files  []*web.Upload `json:"file"`
+}
+
+// Rules validates the input the way FileUploadRequest::rules does: the target
+// required, the file uploads required, and each upload a file of one of the
+// configured mimes and at most files.max_size_kb kilobytes. The mimes rule is
+// content-based in the Go framework (rule.Mimes reads the detected format),
+// the counterpart of Laravel's mimes rule guessing the type from the bytes.
+func (f *FileUpload) Rules() validation.Rules {
+	// The PHP file.* rules: required, a file, one of the configured mimes and
+	// at most files.max_size_kb kilobytes. The mimes rule is absent when the
+	// config holds no mimes, the port skips it the same way.
+	elements := []validation.Rule{rule.Required, rule.File}
+	if mimes := mimesExtensions(); len(mimes) > 0 {
+		elements = append(elements, rule.Mimes(mimes...))
+	}
+	elements = append(elements, rule.Max(MaxSizeKB()))
+
+	return validation.For(f,
+		rule.Field(&f.Target, rule.Required),
+		rule.Field(&f.Files, rule.Required, rule.Each(elements...)),
+	)
+}
+
+// Upload answers POST api/admin/file/upload, the Go port of
+// FileApiController@upload: it validates the multipart upload, answers the
+// 409 the PHP controller builds when files already exist at the target, and
+// otherwise stores every upload and answers the result array inside the
+// "files uploaded successfully" envelope.
+func Upload(r *web.Request) *web.Response {
+	form, err := r.Validate[FileUpload]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	// The PHP controller hands the raw target to findAll and putAll and
+	// Flysystem normalises it; the Go disk rejects a leading slash and a ".."
+	// segment, so the port normalises the target the way the service's
+	// listInfo does. A target that climbs above the disk root ("../../")
+	// keeps its ".." segments and the disk rejects the path, which answers
+	// the 500 the PHP test asserts.
+	target := normalizeDirectory(form.Target)
+
+	existing, err := FindAll(r, target, form.Files)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	// The PHP controller calls sendError(..., 409) without return, so the
+	// 409 is built and discarded and the upload falls through to putAll and
+	// the 200 — the PHP duplicate test asserts 200 twice. The port answers
+	// the 409 the PHP sendError builds (see deviations.md).
+	if len(existing) > 0 {
+		return compat.Error(http.StatusConflict,
+			fmt.Sprintf("Following files already exist: %s", strings.Join(existing, ", ")), nil)
+	}
+
+	results, err := PutAll(r, target, form.Files)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(results, "files uploaded successfully")
+}
+
+// --- POST /api/admin/file/move -----------------------------------------------
+
+// FileMove is the input the Move handler validates into, the Go counterpart
+// of Ulams\Files\Http\Requests\FileMoveRequest: the source and destination
+// URLs, both required strings. The PHP request's authorize() checks the
+// file_update permission; the route middleware carries it (routes.go).
+type FileMove struct {
+	SourceURL      string `json:"source_url"`
+	DestinationURL string `json:"destination_url"`
+}
+
+// Rules validates the input the way FileMoveRequest::rules does: the source
+// and destination URLs both required strings.
+func (f *FileMove) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.SourceURL, rule.Required, rule.String),
+		rule.Field(&f.DestinationURL, rule.Required, rule.String),
+	)
+}
+
+// Move answers POST api/admin/file/move, the Go port of
+// FileApiController@move: it validates the source and destination URLs,
+// moves the file and answers the boolean result inside the "file moved
+// successfully" envelope. A failed move answers the 422 the MoveException
+// renders.
+func Move(r *web.Request) *web.Response {
+	form, err := r.Validate[FileMove]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	success, err := MoveFile(r, form.SourceURL, form.DestinationURL)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(success, "file moved successfully")
+}
+
+// --- DELETE /api/admin/file/delete -------------------------------------------
+
+// FileDelete is the input the Delete handler validates into, the Go
+// counterpart of Ulams\Files\Http\Requests\FileDeleteRequest: the url of the
+// file or directory to delete, a required string. The PHP request's
+// authorize() checks the file_delete permission; the route middleware carries
+// it (routes.go).
+type FileDelete struct {
+	URL string `json:"url"`
+}
+
+// Rules validates the input the way FileDeleteRequest::rules does: the url a
+// required string.
+func (f *FileDelete) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.URL, rule.Required, rule.String),
+	)
+}
+
+// checkFileDeleteQuery validates the raw url query parameter the way
+// FileDeleteRequest::rules does and answers the 422 the PHP FormRequest does.
+// The framework's r.Query answers a 400 for a failed required field, so the
+// port checks the raw parameter first, the way the read endpoints'
+// checkFileListingQuery does.
+func checkFileDeleteQuery(r *web.Request) *web.Response {
+	query := r.URL.Query()
+	if raw, ok := query["url"]; !ok || raw[0] == "" {
+		return web.Invalid("url", "The url field is required.")
+	}
+
+	return nil
+}
+
+// Delete answers DELETE api/admin/file/delete, the Go port of
+// FileApiController@delete: it validates the url query parameter, deletes the
+// file or directory and answers the boolean result inside the "file deleted
+// successfully" envelope. A path that holds nothing answers the 400 the
+// CannotDeleteFile renders; a path that climbs above the disk root answers
+// the 405 the DirectoryOutsideOfRoot renders.
+func Delete(r *web.Request) *web.Response {
+	if res := checkFileDeleteQuery(r); res != nil {
+		return res
+	}
+
+	form, err := r.Query[FileDelete]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	success, err := DeleteFile(r, form.URL)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return compat.OK(success, "file deleted successfully")
 }

@@ -67,7 +67,16 @@ func FindAll(ctx context.Context, directory string, uploads []*web.Upload) ([]st
 
 	found := []string{}
 	for _, upload := range uploads {
-		p := directory + "/" + cleanFilenameString(upload.Name)
+		// The PHP findAll joins $directory . '/' . $name and hands the path
+		// to Flysystem, which normalises it; the Go disk rejects a leading
+		// slash, so the port joins the way Upload.StoreAs does — the bare
+		// name at the disk root when the directory is empty. The upload
+		// handler answers the normalized directory (normalizeDirectory), so
+		// the empty directory is the disk root.
+		p := cleanFilenameString(upload.Name)
+		if directory != "" {
+			p = directory + "/" + p
+		}
 
 		exists, err := disk.Exists(ctx, p)
 		if err != nil {
@@ -179,12 +188,16 @@ func FindByNameEntries(ctx context.Context, directory, name string) ([]Entry, er
 	return matched, nil
 }
 
-// Delete is the Go port of FileService::delete: strips the disk's URL
+// DeleteFile is the Go port of FileService::delete: strips the disk's URL
 // prefix from url, bounds-checks the path, and removes the directory or
 // the file. A path that climbs above the disk root answers
 // DirectoryOutsideOfRootError; a path that holds nothing answers
-// CannotDeleteFileError.
-func Delete(ctx context.Context, url string) (bool, error) {
+// CannotDeleteFileError. The task 101705 handler for DELETE
+// api/admin/file/delete carries the Delete name (the PHP controller
+// method), so the service function carries the File suffix — Go forbids
+// two package-level functions with the same name (the FindByNameEntries
+// precedent, deviations.md 27).
+func DeleteFile(ctx context.Context, url string) (bool, error) {
 	disk, err := tenancy.Disk(ctx)
 	if err != nil {
 		return false, err
@@ -234,12 +247,16 @@ func Delete(ctx context.Context, url string) (bool, error) {
 	return true, nil
 }
 
-// Move is the Go port of FileService::move: moves the file at sourceURL to
-// destinationURL on the tenant's disk. A failed move answers MoveError,
+// MoveFile is the Go port of FileService::move: moves the file at sourceURL
+// to destinationURL on the tenant's disk. A failed move answers MoveError,
 // the PHP MoveException (the PHP method also answers it for Flysystem's
 // FileNotFoundException; the Go disk answers an error for a missing source
-// the same way).
-func Move(ctx context.Context, sourceURL, destinationURL string) (bool, error) {
+// the same way). The task 101705 handler for POST api/admin/file/move
+// carries the Move name (the PHP controller method), so the service
+// function carries the File suffix — Go forbids two package-level
+// functions with the same name (the FindByNameEntries precedent,
+// deviations.md 27).
+func MoveFile(ctx context.Context, sourceURL, destinationURL string) (bool, error) {
 	disk, err := tenancy.Disk(ctx)
 	if err != nil {
 		return false, err
