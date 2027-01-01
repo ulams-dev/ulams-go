@@ -53,6 +53,7 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	app.API(routes)
 	app.Migrations(migrations.All...)
 	app.Commands(&SyncPermissions{})
+	app.Seeders(seeders...)
 
 	// The six admin-role permissions the admin API's routes require, the
 	// names the PHP PermissionTableSeeder

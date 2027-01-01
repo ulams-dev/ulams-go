@@ -260,3 +260,55 @@ application, or parity worth flagging.
   (POST /api/admin/roles) for the routes task 101503 ports, and
   `roles.update` (PATCH) and `roles.delete` (DELETE) for the routes task
   101504 ports. A future OpenAPI task must carry all five.
+
+## 8. The PermissionTableSeeder (task 101505)
+
+Task 101505 ports `PermissionTableSeeder`
+(api/packages/permissions/database/seeders/PermissionTableSeeder.php) as
+`permissions.SeedPermissionTable` (api-go/permissions/seeders.go), registered
+as the seeder `permissions:permission-table`. It find-or-creates the admin
+role and the six `permission_role_*` permissions on the api guard and grants
+all six to the admin role; every write is a find-or-create, so running it
+twice changes nothing. This supersedes the section 6 note "the seeder's
+admin-role grant has no Go seeder yet". The seeder carries no job, queued
+listener or `afterResponse` dispatch: it runs synchronously, like its PHP
+counterpart.
+
+- **The spatie permission cache forget is skipped.**
+  - **PHP** — the seeder calls
+    `app()[PermissionRegistrar::class]->forgetCachedPermissions()` before
+    seeding.
+  - **Go** — the port skips it: the permissions package invalidates its
+    per-user cache on assignment, and the seeder runs against an empty
+    cache. The same note `api-go/core/seeders.go` carries for the core
+    seeder.
+  - **Why** — the cache the PHP call clears does not exist in the Go port.
+
+- **The `@todo remove neccesity of using 'web' guard` comment is resolved.**
+  The PHP seeder carries the comment above the class; the Go port has a
+  single guard constant (`permissions.Guard`, "api") and every row the
+  seeder writes carries it, so the comment's intent is fulfilled and the
+  port records no todo.
+
+- **The six names are declared with `Define`, and the grant stays in the
+  seeder.**
+  - **PHP** — the global seed
+    (api/database/seeds/PermissionsSeeder.php l.43) runs the seeder as part
+    of the application seed; its `Permission::findOrCreate` loop inserts
+    the six names into the application database.
+  - **Go** — `Package.Register` declares the six constants with
+    `Define` (already the case since task 101503), so the
+    `permissions:sync` command — the Go counterpart of the global seed's
+    find-or-create loop — inserts them into every tenant database. The
+    grant to the admin role stays in `SeedPermissionTable`, the way the
+    PHP seeder's `$apiAdmin->givePermissionTo($permissions)` stays in the
+    seeder.
+  - **Why** — the tenant-per-database layout splits the PHP global seed in
+    two: the name declarations sync to every tenant, the admin-role grant
+    seeds each tenant database.
+
+- **The grant helpers are local, not core's.** `app/permissions` cannot
+  import `app/core` (core imports permissions — cycle), so
+  `SeedPermissionTable` implements the find-or-create and the
+  `role_has_permissions` attach locally with `model.FirstOrCreate`, copying
+  the shape of `api-go/core/seeders.go` without importing it.
