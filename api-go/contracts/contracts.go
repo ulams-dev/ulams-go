@@ -31,6 +31,7 @@ package contracts
 import (
 	"context"
 
+	"go.laravel.com/storage"
 	"go.laravel.com/web"
 )
 
@@ -319,6 +320,47 @@ type Files interface {
 	// stored path — the GetFilePath upload branch, the PHP
 	// storePubliclyAs call. It answers an error when the disk write fails.
 	StorePublicly(ctx context.Context, file *web.Upload, dir string) (string, error)
+}
+
+// Uploads is the interface the uploads package provides and the consumer
+// packages (scorm, cmi5, courses-import-export, interactive, course-builder,
+// liascript) call: the Go counterpart of the Ulams\Uploads\UploadGuard
+// singleton and the zip inspector and extractor the other packages reach
+// through the container (api/packages/uploads/src/UploadGuard.php). A
+// consumer cannot import app/uploads, so it reads this contract with
+// contracts.Use and calls these methods.
+type Uploads interface {
+	// Check validates an upload against the policy of its kind (the PHP
+	// UploadGuard::check): the size limit, the allowed extensions, the MIME
+	// type sniffed from the content, the virus scan and, for a .zip with a
+	// zip profile, the zip inspection. The originalName is the name the
+	// extension is checked against; an empty originalName answers the
+	// upload's client name. It answers a *UploadRejected with the reason
+	// "missing", "too_large", "wrong_type", "infected", "scan_failed" or
+	// the inspector's reasons ("zip_slip", "symlink", "zip_bomb", ...) when
+	// the file fails the policy, and a plain error for an unknown kind.
+	Check(ctx context.Context, file *web.Upload, kind, originalName string) error
+	// LimitsFor answers the zip limits of a kind's zip profile (the PHP
+	// UploadGuard::limitsFor): the limits the scorm, cmi5 and
+	// courses-import-export services pass to Inspect and ExtractToDisk. It
+	// answers a plain error for an unknown kind.
+	LimitsFor(ctx context.Context, kind string) (ZipLimits, error)
+	// Inspect opens the zip at zipPath read-only and inspects it against
+	// the limits (the PHP ZipInspector::inspect). It answers the entries in
+	// archive order, directories included, or a *UploadRejected naming the
+	// first hostile thing the archive holds.
+	Inspect(ctx context.Context, zipPath string, limits ZipLimits) ([]ZipEntry, error)
+	// ExtractToDisk extracts the zip entry by entry under prefix/ on the
+	// disk (the PHP SafeExtractor::extractToDisk) and answers the written
+	// paths, relative to the disk root. A nil limits answers the PHP
+	// defaults. It answers a *UploadRejected when an entry is hostile or
+	// the archive expands beyond the limits.
+	ExtractToDisk(ctx context.Context, zipPath string, disk *storage.Disk, prefix string, limits *ZipLimits) ([]string, error)
+	// ExtractToDirectory extracts the zip into a local directory, created
+	// when missing (the PHP SafeExtractor::extractToDirectory), and answers
+	// the written paths, relative to the directory. A nil limits answers
+	// the PHP defaults.
+	ExtractToDirectory(ctx context.Context, zipPath, directory string, limits *ZipLimits) ([]string, error)
 }
 
 // ZipLimits are the zip-hardening limits the uploads package applies to an

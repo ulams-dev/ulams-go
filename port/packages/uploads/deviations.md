@@ -94,13 +94,101 @@ is nothing to classify as durable or in-process.
 
 ## Not yet ported
 
-- **`ZipLimits::fromConfig`** (task 101802) — the PHP reads
-  `ulams_uploads.zip.<profile>` from the config; the Go config loader lives in
-  task 101802. Until then `uploads.DefaultLimits()` answers the PHP defaults
-  and a nil `*contracts.ZipLimits` in the extractor falls back to them (the
-  PHP `?ZipLimits $limits = null` falls back to `ZipLimits::fromConfig()`).
-- **The `contracts.Uploads` interface** (task 101802) — added there together
-  with the guard and the `contracts.Provide` call.
+- **The ClamdScanner** (task 101803) — the clamd branch of the scanner
+  selection (`newScanner`) is a clearly-marked TODO: until the ClamAV client
+  lands it answers `NullScanner`, so this package compiles and its gate
+  passes on its own.
 - **Swagger/OpenAPI annotations** — the port has no OpenAPI layer yet; the
   uploads endpoints (task 101805) will record their operationIds for a future
   OpenAPI task.
+
+## Task 101802: the upload guard, the config and the contracts provider
+
+## 6. The SafeUpload rule is a contracts.Uploads.Check call in each consumer
+
+- **PHP** — `Ulams\Uploads\Rules\SafeUpload` is a `ValidationRule` the
+  consumer FormRequests import and use
+  (`'zip' => ['required', 'file', new SafeUpload('scorm')]`); it resolves the
+  `UploadGuard` from the container and fails validation with the rejection
+  message (`api/packages/uploads/src/Rules/SafeUpload.php`).
+- **Go** — a consumer package (scorm, cmi5, courses-import-export,
+  interactive, course-builder, liascript) may not import `app/uploads` (the
+  import rule, `port/CONTRACTS.md`), so it cannot use a rule type the uploads
+  package exports. Each consumer writes a small validation rule of its own
+  that reads the `contracts.Uploads` implementation with `contracts.Use` and
+  calls its `Check` method, failing the field with the rejection message.
+  `api-go/uploads/rules.go` carries the uploads package's own copy of the
+  pattern (`uploads.SafeUpload`), which checks through the package guard
+  directly; the file documents the consumer pattern.
+- **Why** — the import rule forbids the cross-package import the PHP rule
+  relies on; the contract is the only way across. The rule's behaviour (fail
+  the field with the rejection message) is unchanged.
+
+## 7. MIME sniffing uses gabriel-vasile/mimetype, not libmagic
+
+- **PHP** — `new finfo(FILEINFO_MIME_TYPE)->file($path)` sniffs the content
+  with libmagic (`api/packages/uploads/src/UploadGuard.php`).
+- **Go** — `uploads.sniffMime` sniffs with `github.com/gabriel-vasile/
+  mimetype` (`mimetype.DetectFile`), the detector the framework's own
+  `web.Upload.ContentType` uses, cutting the parameters (`; charset=...`) the
+  same way. The module is recorded in `port/DEPENDENCIES.md` (MIT).
+- **Why** — the framework already carries the detector, so the port adds no
+  new dependency tree and the sniffing matches what `web.Upload` reports.
+  The trade-off: the mimetype database differs from libmagic's for some text
+  types (for example a C or Java source file may sniff as `text/plain` where
+  libmagic answers `text/x-c` / `text/x-java`), so the liascript policy's
+  libmagic-specific MIME entries may not all be reachable. The policy lists
+  keep the PHP values; the practical effect is that a few content types the
+  PHP accepts by their libmagic type are accepted by the port only through a
+  broader type (`text/plain`, `application/octet-stream` is not in the lists,
+  so an unrecognised file is still rejected).
+
+## 8. The guard takes *web.Upload or a path, not UploadedFile
+
+- **PHP** — `UploadGuard::check(UploadedFile|string $file, ...)`; an
+  `UploadedFile` contributes its real path and client name.
+- **Go** — `Guard.Check(ctx, file any, kind, originalName string)` takes a
+  `*web.Upload` (the framework upload, whose `Path()` is the temporary file
+  and whose `Name` is the client name) or a `string` path (the base name is
+  the default original name). The `contracts.Uploads.Check` signature carries
+  `*web.Upload` only; the path branch serves the package's own callers.
+- **Why** — `*web.Upload` is the framework's upload type (the
+  `contracts.Files` interface carries it too); the string branch keeps the
+  PHP `UploadedFile|string` union for files that already live on disk.
+
+## 9. LimitsFor answers an error for an unknown kind
+
+- **PHP** — `UploadGuard::limitsFor($kind)` reads
+  `config('ulams_uploads.policies.' . $kind . '.zip') ?: 'package'`, so an
+  unknown kind silently falls back to the `package` profile.
+- **Go** — `Guard.LimitsFor` answers the unknown-kind error the PHP `check`
+  throws (`Unknown upload kind [<kind>].`) for a kind the config does not
+  carry, instead of falling back silently.
+- **Why** — the Go contract is typed and the error return exists; a silent
+  fallback would hide a configuration typo. The known kinds (scorm, cmi5,
+  liascript, interactive, course-import) all carry a `zip` profile, so the
+  fallback only ever mattered for a typo.
+
+## 10. The config reads the process environment on every access
+
+- **PHP** — `mergeConfigFrom` loads `config.php` once; `env()` reads the
+  process environment at load time.
+- **Go** — there are no config files; `api-go/uploads/config.go` reads the
+  process environment on every accessor call (`os.LookupEnv` + the PHP
+  defaults), the way `api-go/files/config.go` does. The application exports
+  its `.env` at startup, so the values match PHP's `env()`.
+- **Why** — the house pattern for a package config in the Go port; it also
+  lets a test lower a limit with `t.Setenv` (the PHP test lowers
+  `policies.scorm.max_size` through the container).
+
+## 11. The SafeUpload rule copies a validation.File to a temporary path
+
+- **PHP** — the rule receives an `UploadedFile`, which carries its real path.
+- **Go** — through a request the framework wraps the upload in its own
+  unexported `validation.File` adapter (`web.uploadFile`), which carries no
+  path; `uploads.SafeUpload.Validate` copies the file to a temporary path and
+  checks the path. A `*web.Upload` value (direct struct validation) is
+  checked directly.
+- **Why** — the guard needs a local path (the MIME sniff, the zip inspector
+  and the virus scanner all read the file); the `validation.File` adapter is
+  the only thing a rule sees through a request.
