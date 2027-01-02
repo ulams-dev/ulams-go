@@ -453,7 +453,15 @@ The PHP `EventServiceProvider`
 seven closure listeners with plain `Event::listen`; each is a synchronous
 closure, a fast database update, no `tries`/`backoff`. All seven are
 **in-process** (notes §7): the Go port registers them with
-`laravel.Listen` (after the response), no queue. One line per listener:
+`laravel.ListenAtDispatch`, no queue. `ListenAtDispatch` is the
+counterpart of the PHP synchronous closure — the `access_to_directories`
+write takes part in the dispatching transaction instead of waiting for the
+commit (task 101799). A plain `laravel.Listen` would defer the write to
+after the commit; the SCIM user create dispatches `AccountConfirmed`
+inside its transaction and then answers the resource, so a deferred write
+would leave the answered `meta.lastModified`/`version` one update behind
+the row a later GET reads, and the If-Match precondition would answer the
+412. One line per listener:
 
 - `AccountConfirmed` closure listener — in-process — synchronous PHP
   closure, one `access_to_directories` update, no external effect.

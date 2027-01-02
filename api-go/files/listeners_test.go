@@ -80,9 +80,9 @@ func TestAccountConfirmedAddsAvatarDirectory(t *testing.T) {
 
 // TestAccountConfirmedListenerRunsInProcessNotQueued proves the listener's
 // durable/in-process classification (port/LARAVEL-GO-NOTES.md §7): the
-// AccountConfirmed listener registers with laravel.Listen and runs
-// in-process — the queue carries no job for it — and the column update
-// still lands.
+// AccountConfirmed listener registers with laravel.ListenAtDispatch and
+// runs in-process — the queue carries no job for it — and the column
+// update still lands.
 func TestAccountConfirmedListenerRunsInProcessNotQueued(t *testing.T) {
 	client := tests.New(t)
 	a, _ := tenancytest.TwoTenants(t, client)

@@ -3,11 +3,11 @@
 // column to the users table, the models.User field that maps it, the
 // permission seeder that creates the five file_* permissions on the api
 // guard and grants all five to the admin and tutor roles, the FileService
-// directory-access logic and the two read endpoints of the FileApiController
-// (GET /api/admin/file/list and GET /api/admin/file/find). The package has
-// no Eloquent models of its own; the only table it touches is users, owned
-// by core. The three write endpoints (upload, move, delete) port in task
-// 101705.
+// directory-access logic and the five endpoints of the FileApiController
+// (GET /api/admin/file/list, GET /api/admin/file/find, POST
+// /api/admin/file/upload, POST /api/admin/file/move, DELETE
+// /api/admin/file/delete). The package has no Eloquent models of its own;
+// the only table it touches is users, owned by core.
 package files
 
 import (
@@ -22,7 +22,7 @@ import (
 // app.Listeners. The PHP EventServiceProvider
 // (api/packages/files/src/Providers/EventServiceProvider.php) maps seven
 // events to closure listeners that add or remove an access_to_directories
-// entry on a user. listeners.go fills this list with laravel.Listen
+// entry on a user. listeners.go fills this list with laravel.ListenAtDispatch
 // entries; all seven are in-process (the classification is recorded in
 // port/packages/files/deviations.md), and only the AccountConfirmed
 // listener registers until the courses, webinar and stationary-events

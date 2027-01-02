@@ -1445,7 +1445,8 @@ func TestFileWriteEndpointsWithoutPermissionForbidden(t *testing.T) {
 
 // TestFileUploadIsInvisibleAcrossTenants is the isolation test for the write
 // endpoints: a file uploaded on tenant a is invisible on tenant b — the list
-// on b does not carry it, and deleting b's copy of the path answers 400.
+// on b does not carry it, deleting b's copy of the path answers 400, and
+// moving b's copy of the path answers the 422 the MoveException renders.
 func TestFileUploadIsInvisibleAcrossTenants(t *testing.T) {
 	client := newFilesClient(t)
 	a, b := tenancytest.TwoTenants(t, client)
@@ -1467,4 +1468,22 @@ func TestFileUploadIsInvisibleAcrossTenants(t *testing.T) {
 
 	delB := deleteRequest(client, tokenB, tenancytest.HostB, "secret.jpg")
 	delB.AssertBadRequest()
+
+	// A move of tenant a's file on tenant b fails: the source does not
+	// exist on b's disk, so the move answers the 422 the MoveException
+	// renders — the move endpoint is invisible across tenants too.
+	moveB := moveRequest(client, tokenB, tenancytest.HostB, map[string]string{
+		"source_url":      "secret.jpg",
+		"destination_url": "moved.jpg",
+	})
+	moveB.AssertUnprocessable()
+
+	// Tenant a's file is untouched: the failed move on b did not reach it.
+	listA := client.Do(apiRequest(http.MethodGet,
+		"/api/admin/file/list?"+fileQuery(map[string]string{"directory": "/"}),
+		tenancytest.HostA, tokenA, nil))
+	listA.AssertOK()
+	if _, ok := entryByName(listA.JSON[fileListEnvelope]().Data.Data, "secret.jpg"); !ok {
+		t.Errorf("tenant a lost secret.jpg after tenant b's move")
+	}
 }

@@ -21,8 +21,10 @@ import (
 // The durable/in-process classification (port/LARAVEL-GO-NOTES.md §7,
 // recorded in port/packages/files/deviations.md): all seven are
 // in-process — synchronous closure listeners in PHP, a fast database
-// update, no tries/backoff. They register with laravel.Listen (after the
-// response); there is no queue.
+// update, no tries/backoff. They register with laravel.ListenAtDispatch,
+// the counterpart of the PHP synchronous Event::listen closure: the write
+// takes part in the dispatching transaction instead of waiting for the
+// commit; there is no queue.
 //
 // Only the AccountConfirmed listener registers today: its event lives in
 // api-go/auth (the files → app/auth import exception in port/CONTRACTS.md).
@@ -39,8 +41,15 @@ func init() {
 	filesListeners = []laravel.Listener{
 		// The AccountConfirmed listener: a user whose account turns
 		// confirmed gains access to their avatars directory,
-		// avatars/<userId>.
-		laravel.Listen(AddAvatarDirectoryOnAccountConfirmed),
+		// avatars/<userId>. It registers with laravel.ListenAtDispatch,
+		// the counterpart of the PHP synchronous Event::listen closure:
+		// the access_to_directories write takes part in the dispatching
+		// transaction, so a create that dispatches AccountConfirmed and
+		// then answers the resource (the SCIM user create) answers the
+		// state the listener produced, the PHP behaviour. A plain
+		// laravel.Listen would defer the write to after the commit, and
+		// the answer would carry a stale user.updated_at.
+		laravel.ListenAtDispatch(AddAvatarDirectoryOnAccountConfirmed),
 
 		// --- the six listeners whose events are not ported yet -----------
 		//
@@ -51,30 +60,30 @@ func init() {
 		// packages (port/packages/files/deviations.md).
 
 		// Ulams\Courses\Events\CourseTutorAssigned (courses package):
-		// laravel.Listen(AddCourseDirectoryOnCourseTutorAssigned) —
-		// AddUserAccessToDirectory(user, "course/<courseId>").
+		// laravel.ListenAtDispatch(AddCourseDirectoryOnCourseTutorAssigned)
+		// — AddUserAccessToDirectory(user, "course/<courseId>").
 
 		// Ulams\Courses\Events\CourseTutorUnassigned (courses package):
-		// laravel.Listen(RemoveCourseDirectoryOnCourseTutorUnassigned) —
-		// RemoveUserAccessToDirectory(user, "course/<courseId>").
+		// laravel.ListenAtDispatch(RemoveCourseDirectoryOnCourseTutorUnassigned)
+		// — RemoveUserAccessToDirectory(user, "course/<courseId>").
 
 		// Ulams\Webinar\Events\WebinarTrainerAssigned (webinar package):
-		// laravel.Listen(AddWebinarDirectoryOnWebinarTrainerAssigned) —
-		// AddUserAccessToDirectory(user, "webinar/<webinarId>").
+		// laravel.ListenAtDispatch(AddWebinarDirectoryOnWebinarTrainerAssigned)
+		// — AddUserAccessToDirectory(user, "webinar/<webinarId>").
 
 		// Ulams\Webinar\Events\WebinarTrainerUnassigned (webinar package):
-		// laravel.Listen(RemoveWebinarDirectoryOnWebinarTrainerUnassigned) —
-		// RemoveUserAccessToDirectory(user, "webinar/<webinarId>").
+		// laravel.ListenAtDispatch(RemoveWebinarDirectoryOnWebinarTrainerUnassigned)
+		// — RemoveUserAccessToDirectory(user, "webinar/<webinarId>").
 
 		// Ulams\StationaryEvents\Events\StationaryEventAuthorAssigned
 		// (stationary-events package):
-		// laravel.Listen(AddStationaryEventDirectoryOnAuthorAssigned) —
-		// AddUserAccessToDirectory(user, "stationary-events/<id>").
+		// laravel.ListenAtDispatch(AddStationaryEventDirectoryOnAuthorAssigned)
+		// — AddUserAccessToDirectory(user, "stationary-events/<id>").
 
 		// Ulams\StationaryEvents\Events\StationaryEventAuthorUnassigned
 		// (stationary-events package):
-		// laravel.Listen(RemoveStationaryEventDirectoryOnAuthorUnassigned) —
-		// RemoveUserAccessToDirectory(user, "stationary-events/<id>").
+		// laravel.ListenAtDispatch(RemoveStationaryEventDirectoryOnAuthorUnassigned)
+		// — RemoveUserAccessToDirectory(user, "stationary-events/<id>").
 	}
 }
 
