@@ -320,3 +320,58 @@ type Files interface {
 	// storePubliclyAs call. It answers an error when the disk write fails.
 	StorePublicly(ctx context.Context, file *web.Upload, dir string) (string, error)
 }
+
+// ZipLimits are the zip-hardening limits the uploads package applies to an
+// archive, the Go counterpart of the PHP Ulams\Uploads\Zip\ZipLimits value
+// object (api/packages/uploads/src/Zip/ZipLimits.php). The PHP defaults are
+// 5000 entries, 2 GiB of total uncompressed data, 1 GiB per entry and a
+// compression ratio of 200. StripLeadingSlash treats "/a/b" as "a/b" instead
+// of rejecting it: only for course exports made before the exporter was
+// fixed (it wrote every entry with a leading slash).
+type ZipLimits struct {
+	MaxEntries        int64
+	MaxUncompressed   int64
+	MaxEntrySize      int64
+	MaxRatio          int
+	StripLeadingSlash bool
+}
+
+// ZipEntry is one archive entry that passed the inspector, the Go
+// counterpart of the PHP Ulams\Uploads\Zip\ZipEntry value object
+// (api/packages/uploads/src/Zip/ZipEntry.php). Path is the normalised
+// relative path (forward slashes, no "." segments, no trailing slash) under
+// which the entry may be written.
+type ZipEntry struct {
+	Index          int
+	Name           string
+	Path           string
+	IsDirectory    bool
+	Size           int64
+	CompressedSize int64
+}
+
+// UploadRejected is the Go counterpart of the PHP
+// Ulams\Uploads\Exceptions\UploadRejected
+// (api/packages/uploads/src/Exceptions/UploadRejected.php): an upload or
+// archive failed the upload guard. Reason is a stable machine code (e.g.
+// "zip_slip", "zip_bomb", "too_large"); Message is safe to show to the
+// author. The PHP policy-lifecycle and living-course packages catch this
+// error, so it lives in contracts: a ported package may not import
+// app/uploads.
+type UploadRejected struct {
+	Reason  string
+	Message string
+}
+
+// NewUploadRejected builds the rejection: reason is the stable machine code,
+// message the author-safe text.
+func NewUploadRejected(reason, message string) *UploadRejected {
+	return &UploadRejected{Reason: reason, Message: message}
+}
+
+// Error implements the error interface; the message is the author-safe text.
+// The rejection is found with errors.As:
+//
+//	var rejected *contracts.UploadRejected
+//	errors.As(err, &rejected)
+func (e *UploadRejected) Error() string { return e.Message }
