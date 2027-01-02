@@ -11,5 +11,6 @@ if [ -n "${1:-}" ]; then
   find "$1" -name '*_test.go' | grep -q . || { echo "api-go/$1 has no tests"; exit 1; }
   go test -timeout 40m "./$1/..."
 else
-  go test -timeout 90m ./...
+  # The full suite runs every package at once; under that load identity alone passed 90 minutes (2027-01-02).
+  go test -timeout 150m ./...
 fi

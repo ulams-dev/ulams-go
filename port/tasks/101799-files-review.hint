@@ -1,0 +1,10 @@
+Two separate problems failed attempt 2; neither is in the review text.
+1. Three identity SCIM tests fail on the committed code, without any change from this review:
+   TestScimUsersIfMatchGuardsPutPatchDelete, TestScimUsersIfMatchGuardsPutPatchAndDelete and
+   TestScimUsersPatchFailingOperationChangesNothing answer 412 "The resource changed since the version in
+   If-Match". They passed when identity was done (be7f85cb0), so a files commit after that changed a user
+   row or its version (look at the files listeners and the access_to_directories field first). Reproduce
+   with `go test -count=1 -run 'TestScimUsers(IfMatchGuards|PatchFailingOperation)' ./identity/`, fix the
+   cause in files (not the test), and keep the identity tests as they are.
+2. In the full gate, identity hit the old 90-minute test timeout. The gate now allows 150 minutes. Run the
+   full gate once, after the SCIM tests pass by name.

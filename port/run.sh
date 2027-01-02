@@ -9,7 +9,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 . port/lib.sh
 STALL_S="${STALL_S:-2700}"            # no file changed for 45 min: the worker is stuck
-MAX_ITEM_S="${MAX_ITEM_S:-14400}"     # one work item may take at most 4 hours
+MAX_ITEM_S="${MAX_ITEM_S:-18000}"     # one work item may take at most 5 hours (a review gate alone can take 2.5)
 NOWRITE_S="${NOWRITE_S:-5400}"       # 90 min without a repo change, transcript aside: the worker only reads
 HEADLESS_TIMEOUT="${HEADLESS_TIMEOUT:-5h}"
 D="python3 port/qwen_daemon.py"
