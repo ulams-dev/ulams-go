@@ -94,10 +94,6 @@ is nothing to classify as durable or in-process.
 
 ## Not yet ported
 
-- **The ClamdScanner** (task 101803) — the clamd branch of the scanner
-  selection (`newScanner`) is a clearly-marked TODO: until the ClamAV client
-  lands it answers `NullScanner`, so this package compiles and its gate
-  passes on its own.
 - **Swagger/OpenAPI annotations** — the port has no OpenAPI layer yet; the
   uploads endpoints (task 101805) will record their operationIds for a future
   OpenAPI task.
@@ -192,3 +188,60 @@ is nothing to classify as durable or in-process.
 - **Why** — the guard needs a local path (the MIME sniff, the zip inspector
   and the virus scanner all read the file); the `validation.File` adapter is
   the only thing a rule sees through a request.
+
+## Task 101803: the ClamdScanner
+
+The INSTREAM wire protocol (`zINSTREAM\0`, 4-byte big-endian length-prefixed
+chunks, zero-length terminator), the reply parsing (`stream: OK`,
+`stream: <sig> FOUND`), the reason codes (`infected`, `scan_failed`), the
+messages, the fail-closed/fail-open behaviour and the log lines match the
+PHP `ClamdScanner`
+(`api/packages/uploads/src/Scanning/ClamdScanner.php`).
+
+## 12. The test fake is a real TCP listener, not a socket pair
+
+- **PHP** — `ClamdScannerTest::socketPair` fakes clamd with
+  `stream_socket_pair` (a connected UNIX socket pair); the reply is written
+  up front.
+- **Go** — `scanner_clamd_test.go` starts a real TCP listener on
+  `127.0.0.1:0`; a goroutine accepts one connection, writes the reply and
+  records the scanner's bytes until the scanner closes. The scanner is
+  pointed at it through the injectable dial function.
+- **Why** — the Go port dials with `net`, so the fake is a listener the dial
+  function can reach; the wire bytes and the reply handling are asserted the
+  same.
+
+## 13. The connect closure is an injectable Dial field
+
+- **PHP** — the constructor takes `?Closure $connect` returning a stream
+  resource; the default closure dials `tcp://host:port` with the timeout.
+- **Go** — `ClamdScanner` carries a `Dial func(ctx context.Context, network,
+  address string) (net.Conn, error)` field with the `net.Dialer` signature;
+  nil dials `Host:Port` with a `net.Dialer` bounded by the configured
+  timeout. Tests set the field instead of passing a constructor argument.
+- **Why** — Go has no optional constructor arguments; an exported function
+  field is the idiomatic injection point and keeps the default dial in the
+  type.
+
+## 14. The timeout is one deadline over the exchange
+
+- **PHP** — `stream_set_timeout($socket, $timeout)` bounds every read and
+  write separately; the connect closure passes the timeout to
+  `stream_socket_client`.
+- **Go** — the dial uses a `net.Dialer` with the timeout, and the connection
+  gets a single `SetDeadline` covering the whole INSTREAM exchange.
+- **Why** — one deadline bounds the same operations (a hanging read or write
+  fails the scan) with one mechanism; the difference only shows when the
+  exchange takes longer than the timeout in total, which a healthy clamd
+  never does.
+
+## 15. The warnings go through slog, not the Log facade
+
+- **PHP** — `Log::warning('[uploads] virus scan failed', [...])` and the two
+  sibling warnings write to the configured log channel.
+- **Go** — the same lines go through `slog.WarnContext(ctx, ...)` (the
+  framework's logger, `port/LARAVEL-GO-NOTES.md` §8), carrying the request
+  context; the fail-open test swaps the default slog handler to assert the
+  warning.
+- **Why** — the framework logs with `slog`; the channel and level come from
+  `LOG_CHANNEL`/`LOG_LEVEL` the way the PHP facade's do.

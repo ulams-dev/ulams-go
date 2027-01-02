@@ -31,13 +31,12 @@ func (NullScanner) Scan(context.Context, string) error {
 // unless UPLOADS_SCANNER=clamd.
 func newScanner() VirusScanner {
 	if ScannerName() == scannerClamd {
-		// TODO(101803): answer the ClamdScanner here —
-		// &ClamdScanner{Host: ClamdHost(), Port: ClamdPort(),
-		// Timeout: ClamdTimeout(), FailClosed: ClamdFailClosed()} — it
-		// streams the file to the clamd daemon and answers the infected /
-		// scan_failed rejections. Until it lands, the clamd branch answers
-		// NullScanner so this package compiles and its gate passes on its
-		// own.
+		return &ClamdScanner{
+			Host:       ClamdHost(),
+			Port:       ClamdPort(),
+			Timeout:    ClamdTimeout(),
+			FailClosed: ClamdFailClosed(),
+		}
 	}
 
 	return NullScanner{}
